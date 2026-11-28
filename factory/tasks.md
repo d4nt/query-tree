@@ -2,7 +2,7 @@
 
 Goal: revive this stale open-source ad-hoc reporting app. Update all dependencies to current LTS versions, modernize the stack, and replace the jQuery-based UI with a React frontend.
 
-Current state (as of repo checkout): .NET 6.0, ASP.NET Identity 2.2-era packages mixed with EF Core 6, Hangfire 1.7, jQuery MVC views, CircleCI, xUnit 2.4, Docker on dotnet:6.0 images.
+Current state (updated as phases complete): **Phase 1 done** — .NET 10 (LTS), EF Core 10.0.15 (regenerated Initial migration), current ASP.NET Identity, Hangfire 1.8.25, Microsoft.Data.SqlClient 8.0.0, Npgsql 11, MySql.Data 26.10.0, SSH.NET 2026.0.1, MailKit 5, System.Text.Json everywhere, Dapper 2.1.100 pinned, zero vulnerable packages, AES-GCM secret storage, GitHub Actions CI, Docker on dotnet:10.0 images. jQuery MVC views still in place (Phase 3).
 
 ---
 

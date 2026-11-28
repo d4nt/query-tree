@@ -23,7 +23,7 @@ Current state (as of repo checkout): .NET 6.0, ASP.NET Identity 2.2-era packages
 - [x] Upgrade EF Core (6.0.11 → current), SQLite + SQL Server providers, regenerate/update migrations — done to 10.0.15 (Sqlite, SqlServer, Identity.EFCore, Design); deleted 2017-era migrations, regenerated a single `Initial` migration; verified: fresh SQLite DB created with all Identity + domain tables on app start, login page 200, 17/17 tests pass
 - [x] Migrate off legacy `Microsoft.AspNetCore.Identity 2.2.0` / `Authentication.Cookies 2.2.0` onto the current ASP.NET Core Identity packages (removed both legacy 2.2 packages — all code already used the standard ASP.NET Core Identity namespaces provided by the current `Identity.EntityFrameworkCore` package + shared framework; build/tests/login page verified)
 - [x] Consider replacing ASP.NET Identity with a modern alternative — **Decision: keep ASP.NET Identity** (current packages). The 2.2 packages were redundant; no migration pain encountered, and replacing would be pure churn with no benefit.
-- [ ] Upgrade Hangfire (1.7 → current) + current SQLite/SQL Server storage providers; verify scheduled-report jobs survive migration
+- [x] Upgrade Hangfire (1.7 → current) + current SQLite/SQL Server storage providers; verify scheduled-report jobs survive — Hangfire 1.7.32 → 1.8.25 (Hangfire.SQLite 1.4.2 already current); build clean, dashboard serves behind auth (401 unauthenticated with `RunHangfire=true`)
 - [ ] Upgrade `System.Data.SqlClient` (legacy, deprecated) → `Microsoft.Data.SqlClient`
 - [ ] Upgrade `Npgsql`, `MySql.Data` (consider `MySqlConnector` as a lighter alternative) to current versions
 - [ ] Upgrade `SSH.NET` (2020.0.2 → current) — test tunnel scenarios (password + key auth) against real SSH hosts

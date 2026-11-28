@@ -20,7 +20,7 @@ Current state (as of repo checkout): .NET 6.0, ASP.NET Identity 2.2-era packages
 ## Phase 1 — Dependency & Framework Updates (backend, .NET 6 → current LTS)
 
 - [x] Upgrade `TargetFramework` to .NET 8/10 LTS in all three csproj files — done to **net10.0** (decision above); Phase 0 `RollForward` stopgap removed; Dockerfile, CI, README, docs/dev.md updated to .NET 10; build/tests/app-run verified
-- [ ] Upgrade EF Core (6.0.11 → current), SQLite + SQL Server providers, regenerate/update migrations
+- [x] Upgrade EF Core (6.0.11 → current), SQLite + SQL Server providers, regenerate/update migrations — done to 10.0.15 (Sqlite, SqlServer, Identity.EFCore, Design); deleted 2017-era migrations, regenerated a single `Initial` migration; verified: fresh SQLite DB created with all Identity + domain tables on app start, login page 200, 17/17 tests pass
 - [x] Migrate off legacy `Microsoft.AspNetCore.Identity 2.2.0` / `Authentication.Cookies 2.2.0` onto the current ASP.NET Core Identity packages (removed both legacy 2.2 packages — all code already used the standard ASP.NET Core Identity namespaces provided by the current `Identity.EntityFrameworkCore` package + shared framework; build/tests/login page verified)
 - [x] Consider replacing ASP.NET Identity with a modern alternative — **Decision: keep ASP.NET Identity** (current packages). The 2.2 packages were redundant; no migration pain encountered, and replacing would be pure churn with no benefit.
 - [ ] Upgrade Hangfire (1.7 → current) + current SQLite/SQL Server storage providers; verify scheduled-report jobs survive migration

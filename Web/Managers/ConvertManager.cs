@@ -82,7 +82,8 @@ namespace QueryTree.Managers
             
             PopulateData(data, spreadsheet);
 
-            spreadsheet.Close();
+            spreadsheet.Save();
+            spreadsheet.Dispose();
             
             stream.Flush();
 

@@ -36,8 +36,8 @@
     <PackageReference Include="Hangfire.SQLite" Version="1.4.2" />
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="6.0.1" />
     <PackageReference Include="System.Reflection" Version="4.3.0" />
-    <PackageReference Include="Npgsql" Version="6.0.7" />
-    <PackageReference Include="MySql.Data" Version="8.0.31" />
+    <PackageReference Include="Npgsql" Version="11.0.0" />
+    <PackageReference Include="MySql.Data" Version="26.10.0" />
     <PackageReference Include="Hangfire" Version="1.8.25" />
     <PackageReference Include="SSH.NET" Version="2020.0.2" />
     <PackageReference Include="MailKit" Version="2.1.3" />

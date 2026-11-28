@@ -1,7 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace QueryTree.Engine
 {
@@ -15,12 +15,12 @@ namespace QueryTree.Engine
 
             if (settings.ContainsKey("SortColumns"))
             {
-                SortColumns = JsonConvert.DeserializeObject<List<string>>(settings["SortColumns"].ToString());
+                SortColumns = EngineJson.Deserialize<List<string>>(settings["SortColumns"].ToString());
             }
 
             if (settings.ContainsKey("SortDirections"))
             {
-                SortDirections = JsonConvert.DeserializeObject<List<bool>>(settings["SortDirections"].ToString());
+                SortDirections = EngineJson.Deserialize<List<bool>>(settings["SortDirections"].ToString());
             }
         }
 

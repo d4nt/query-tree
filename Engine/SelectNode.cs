@@ -1,5 +1,5 @@
-﻿using System;
-using Newtonsoft.Json;
+using System;
+using System.Text.Json;
 using System.Collections.Generic;
 
 namespace QueryTree.Engine
@@ -18,12 +18,12 @@ namespace QueryTree.Engine
 
             if (settings.ContainsKey("IncludedColumnIndexes") && settings["IncludedColumnIndexes"] != null)
             {
-                IncludedColumnIndexes = JsonConvert.DeserializeObject<List<int>>(settings["IncludedColumnIndexes"].ToString());
+                IncludedColumnIndexes = EngineJson.Deserialize<List<int>>(settings["IncludedColumnIndexes"].ToString());
             }
 
             if (settings.ContainsKey("ColumnAliases") && settings["ColumnAliases"] != null)
             {
-                ColumnAliases = JsonConvert.DeserializeObject<List<string>>(settings["ColumnAliases"].ToString());
+                ColumnAliases = EngineJson.Deserialize<List<string>>(settings["ColumnAliases"].ToString());
             }
         }
 

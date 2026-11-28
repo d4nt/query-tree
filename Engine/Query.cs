@@ -1,6 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json;
 using System.Linq;
 
 namespace QueryTree.Engine
@@ -11,7 +11,9 @@ namespace QueryTree.Engine
         
         public Query(DatabaseType type, string queryJson, IList<ITableInfo> tables)
         {
-            var nodeSettings = JsonConvert.DeserializeObject<List<Dictionary<string, object>>>(queryJson);
+            var nodeSettings = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(queryJson)
+                .Select(ns => ns.ToDictionary(kv => kv.Key, kv => NormalizeValue(kv.Value)))
+                .ToList();
             Nodes = new List<NodeBase>();
             Nodes.AddRange(nodeSettings.Select(ns => CreateNode(ns, tables, type)));
 
@@ -76,5 +78,27 @@ namespace QueryTree.Engine
 
             return node.GetCountQuerySql();
 		}
+
+        // System.Text.Json materializes `object` as JsonElement (unlike Newtonsoft's CLR
+        // values). Normalize to the CLR types the node classes expect: scalars become
+        // string/long/bool/null, arrays/objects become raw JSON text (nodes re-parse
+        // arrays themselves via the serializer).
+        internal static object NormalizeValue(object value)
+        {
+            if (value is JsonElement el)
+            {
+                switch (el.ValueKind)
+                {
+                    case JsonValueKind.String: return el.GetString();
+                    case JsonValueKind.Number: return el.TryGetInt64(out long l) ? (object)l : el.GetDouble();
+                    case JsonValueKind.True: return true;
+                    case JsonValueKind.False: return false;
+                    case JsonValueKind.Null:
+                    case JsonValueKind.Undefined: return null;
+                    default: return el.GetRawText();
+                }
+            }
+            return value;
+        }
     }
 }

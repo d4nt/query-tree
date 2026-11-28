@@ -1,5 +1,5 @@
-﻿using System;
-using Newtonsoft.Json;
+using System;
+using System.Text.Json;
 using System.Linq;
 using System.Collections.Generic;
 
@@ -34,7 +34,7 @@ namespace QueryTree.Engine
             base.UpdateSettings(settings);
             if (settings.ContainsKey("GroupByColumnIndexes"))
             {
-                GroupByColumnIndexes = JsonConvert.DeserializeObject<List<int>>(settings["GroupByColumnIndexes"].ToString());
+                GroupByColumnIndexes = EngineJson.Deserialize<List<int>>(settings["GroupByColumnIndexes"].ToString());
             }
             else
             {
@@ -43,7 +43,7 @@ namespace QueryTree.Engine
 
             if (settings.ContainsKey("GroupByFunctions"))
             {
-                GroupByFunctions = JsonConvert.DeserializeObject<List<GroupByFunction?>>(settings["GroupByFunctions"].ToString());
+                GroupByFunctions = EngineJson.Deserialize<List<GroupByFunction?>>(settings["GroupByFunctions"].ToString());
             }
             else
             {
@@ -52,12 +52,12 @@ namespace QueryTree.Engine
 
             if (settings.ContainsKey("AggFunctions"))
             {
-                AggFunctions = JsonConvert.DeserializeObject<List<AggregationFunction>>(settings["AggFunctions"].ToString());
+                AggFunctions = EngineJson.Deserialize<List<AggregationFunction>>(settings["AggFunctions"].ToString());
             }
 
             if (settings.ContainsKey("AggColumnIndexes"))
             {
-                AggColumnIndexes = JsonConvert.DeserializeObject<List<int>>(settings["AggColumnIndexes"].ToString());
+                AggColumnIndexes = EngineJson.Deserialize<List<int>>(settings["AggColumnIndexes"].ToString());
             }
         }
 

@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+
 using QueryTree.Enums;
 using QueryTree.Managers;
 using QueryTree.Models;
@@ -448,9 +448,9 @@ namespace QueryTree.Controllers
 
             if (query != null && CanUserAccessDatabase(query.DatabaseConnection))
             {
-                var queryDefinition = JsonConvert.DeserializeObject<dynamic>(query.QueryDefinition);
-                var nodes = JsonConvert.SerializeObject(queryDefinition.Nodes);
-                var selectedNodeId = queryDefinition.SelectedNodeId.ToString();
+                var queryDefinition = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
+                var nodes = queryDefinition["Nodes"].ToJsonString();
+                var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
 
                 var data = _dbMgr.GetData(query.DatabaseConnection, nodes, selectedNodeId, req.Start, req.Length);
                 var rows = data.Rows;
@@ -474,9 +474,9 @@ namespace QueryTree.Controllers
             
             if (query != null && CanUserAccessDatabase(query.DatabaseConnection))
             {
-                var queryDefinition = JsonConvert.DeserializeObject<dynamic>(query.QueryDefinition);
-                var nodes = JsonConvert.SerializeObject(queryDefinition.Nodes);
-                var selectedNodeId = queryDefinition.SelectedNodeId.ToString();
+                var queryDefinition = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
+                var nodes = queryDefinition["Nodes"].ToJsonString();
+                var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
 
                 var data = _dbMgr.GetData(query.DatabaseConnection, nodes, selectedNodeId, 0, 0);
 
@@ -496,9 +496,9 @@ namespace QueryTree.Controllers
 
             if (query != null && CanUserAccessDatabase(query.DatabaseConnection))
             {
-                var queryDefinition = JsonConvert.DeserializeObject<dynamic>(query.QueryDefinition);
-                var nodes = JsonConvert.SerializeObject(queryDefinition.Nodes);
-                var selectedNodeId = queryDefinition.SelectedNodeId.ToString();
+                var queryDefinition = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
+                var nodes = queryDefinition["Nodes"].ToJsonString();
+                var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
 
                 var data = _dbMgr.GetData(query.DatabaseConnection, nodes, selectedNodeId, null, null);
 

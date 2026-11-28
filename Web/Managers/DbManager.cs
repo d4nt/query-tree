@@ -1,6 +1,4 @@
-﻿using MySql.Data.MySqlClient;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using MySql.Data.MySqlClient;
 using Npgsql;
 using QueryTree.Models;
 using System;
@@ -732,27 +730,16 @@ namespace QueryTree.Managers
         private static List<string> ExtractTableNamesFromNodes(string nodeJson)
         {
             List<string> results = new List<string>();
-            JArray nodes = JsonConvert.DeserializeObject(nodeJson) as JArray;
-            if (nodes != null)
+            if (System.Text.Json.Nodes.JsonNode.Parse(nodeJson) is System.Text.Json.Nodes.JsonArray nodes)
             {
-                for (int i = 0; i < nodes.Count; i++)
+                foreach (var node in nodes.OfType<System.Text.Json.Nodes.JsonObject>())
                 {
-                    var node = nodes[i] as JObject;
-
-                    if (node != null)
+                    if (node["Type"]?.GetValue<string>() == "Data Table")
                     {
-                        JValue nodeType = node["Type"] as JValue;
-                        if (nodeType != null && nodeType.Value != null && nodeType.Value.ToString() == "Data Table")
+                        string tableNameStr = node["Table"]?.GetValue<string>();
+                        if (tableNameStr != null && !results.Contains(tableNameStr))
                         {
-                            JValue tableName = node["Table"] as JValue;
-                            if (tableName != null && tableName.Value != null)
-                            {
-                                string tableNameStr = tableName.Value.ToString();
-                                if (results.Contains(tableNameStr) == false)
-                                {
-                                    results.Add(tableNameStr);
-                                }
-                            }
+                            results.Add(tableNameStr);
                         }
                     }
                 }

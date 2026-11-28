@@ -3,7 +3,7 @@ using System.Linq;
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Hosting;
 using QueryTree.Models;
-using Newtonsoft.Json;
+
 using MimeKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -67,9 +67,9 @@ namespace QueryTree.Managers
                 
             if (query != null && query.QueryDefinition != null)
             {
-                var queryDefinition = JsonConvert.DeserializeObject<dynamic>(query.QueryDefinition);
-                var nodes = JsonConvert.SerializeObject(queryDefinition.Nodes);
-                var selectedNodeId = queryDefinition.SelectedNodeId.ToString();
+                var queryDefinition = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
+                var nodes = queryDefinition["Nodes"].ToJsonString();
+                var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
 
                 var data = _dbMgr.GetData(query.DatabaseConnection, nodes, selectedNodeId, null, null);
 

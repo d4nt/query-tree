@@ -1,0 +1,103 @@
+# QueryTree Revival — Task List
+
+Goal: revive this stale open-source ad-hoc reporting app. Update all dependencies to current LTS versions, modernize the stack, and replace the jQuery-based UI with a React frontend.
+
+Current state (as of repo checkout): .NET 6.0, ASP.NET Identity 2.2-era packages mixed with EF Core 6, Hangfire 1.7, jQuery MVC views, CircleCI, xUnit 2.4, Docker on dotnet:6.0 images.
+
+---
+
+## Phase 0 — Foundations & Risk Reduction (do first)
+
+- [x] Get a reliable local dev loop working (verified build/test/run on .NET 9/10 SDKs via `RollForward=Major` in all csproj files)
+- [x] Add a working CI (GitHub Actions) that builds, tests, and builds the Docker image — `.github/workflows/ci.yml` (CircleCI retired: remove `.circleci/` once GH Actions is green — done in Phase 5 or with this PR)
+- [x] Get the full test suite green before making changes (17/17 passing); baseline coverage added via `coverlet.collector` — **baseline: Engine line coverage ~44.7%**
+- [x] Add a local dev environment file: `docker-compose.yml` (QueryTree + MSSQL + PostgreSQL + MySQL + MailHog)
+- [x] Write/update a dev README — `docs/dev.md` (run, test, coverage, compose env, settings overrides)
+- [x] Decide and document the target .NET version — **Decision: .NET 10 (LTS)**. Rationale: only current LTS; .NET 8 reaches EOL Nov 2026 while .NET 10 is supported to Nov 2028. Phase 1 retargets all projects + CI images.
+
+> Phase 0 status (2025-11): all items done on branch `phase-0-foundation`. Remaining follow-ups noted inline (CircleCI removal, EPPlus license, Identity strategy) are tracked in later phases / Open Decisions.
+
+## Phase 1 — Dependency & Framework Updates (backend, .NET 6 → current LTS)
+
+- [ ] Upgrade `TargetFramework` to .NET 8/10 LTS in all three csproj files
+- [ ] Upgrade EF Core (6.0.11 → current), SQLite + SQL Server providers, regenerate/update migrations
+- [ ] Migrate off legacy `Microsoft.AspNetCore.Identity 2.2.0` / `Authentication.Cookies 2.2.0` onto the current ASP.NET Core Identity packages (this is the riskiest package change — do it in its own PR with tests)
+- [ ] Consider replacing ASP.NET Identity with a modern alternative if the upgrade is painful (e.g. keep Identity but current packages, or Abp/IdentityServer — decide deliberately)
+- [ ] Upgrade Hangfire (1.7 → current) + current SQLite/SQL Server storage providers; verify scheduled-report jobs survive migration
+- [ ] Upgrade `System.Data.SqlClient` (legacy, deprecated) → `Microsoft.Data.SqlClient`
+- [ ] Upgrade `Npgsql`, `MySql.Data` (consider `MySqlConnector` as a lighter alternative) to current versions
+- [ ] Upgrade `SSH.NET` (2020.0.2 → current) — test tunnel scenarios (password + key auth) against real SSH hosts
+- [ ] Upgrade MailKit to current; review TLS/STARTTLS handling against modern mail servers
+- [ ] Replace EPPlus v1/OfficeOpenXml combo with current Excel export library (EPPlus 5+ requires a non-commercial license or paid license — decide; alternatives: ClosedXML (MIT), or Aspose (paid)). Verify xlsx import/export still works
+- [ ] Upgrade Newtonsoft.Json → System.Text.Json across Engine + Web (note: `Engine/Query.cs` uses JsonConvert directly; also `Microsoft.AspNetCore.Mvc.NewtonsoftJson` must be removed and serialization behavior re-tested)
+- [ ] Audit and remove dead/unnecessary packages: `BuildBundlerMinifier`, `dotless`, `Respond`, `System.Reflection`, `Microsoft.DotNet.UpgradeAssistant...Analyzers`
+- [ ] Run .NET Upgrade Assistant (`.net upgrade` CLI) to catch framework-breaking changes
+- [ ] Address security advisories / run `dotnet list package --vulnerable` clean
+- [ ] Review and modernize `Program.cs` bootstrap (builder pattern is OK; check cookie/auth defaults, antiforgery, CORS)
+- [ ] Re-verify AES password storage in `Managers/PasswordManager.cs` uses a sound, modern scheme (key derivation, authenticated encryption, e.g. Aead or AES-GCM); ensure existing stored secrets still decrypt after the change or provide a migration path
+
+## Phase 2 — API Layer for the New Frontend
+
+- [ ] Audit existing `Web/Controllers/ApiController.cs` — likely incomplete; define a full REST API surface:
+  - [ ] Auth: signup, login, logout, current user, password change, email verification
+  - [ ] Database connections CRUD + test-connection + list tables/columns/relationships
+  - [ ] Query/report CRUD (the node-graph JSON), execute-query, preview results
+  - [ ] Report scheduling CRUD (Hangfire), distribution lists
+  - [ ] Teams/orgs: invitations, membership, permissions
+  - [ ] SSH key file management
+  - [ ] Export endpoints (xlsx/csv) and email template preview
+- [ ] Enforce JSON contracts: add DTOs/records + validation (FluentValidation or DataAnnotations) per endpoint
+- [ ] Standardize error responses and status codes; add OpenAPI/Swagger document for the API (Swashbuckle) to guide frontend development
+- [ ] Add rate limiting + proper authN (cookie or switch to token-based for the SPA — decide; if SPA is same-origin, cookie auth with proper CORS is simplest)
+- [ ] Ensure antiforgery/CORS config works with the React origin (dev proxy or same-host static serving)
+
+## Phase 3 — New React Frontend
+
+- [ ] Choose and scaffold tooling (recommend: Vite + React + TypeScript, or Next.js if SSR is wanted — decide deliberately; keep it a separate `Web/Client/` or new repo folder)
+- [ ] Decide UI component library (e.g. shadcn/ui, Mantine, or MUI) and a charting library (Recharts/Chart.js/visx)
+- [ ] State/data layer: TanStack Query for server state; React Router for navigation
+- [ ] **Port feature by feature** (each with manual test against the old UI):
+  - [ ] Auth pages: login, signup, password reset, profile management
+  - [ ] Database connections: create/edit/test connection, SSH tunnel fields, key file upload
+  - [ ] **Report builder** (the core piece — highest effort):
+    - [ ] Table picker + auto-join suggestions UI
+    - [ ] Visual node-graph editor (Join/Filter/Sort/Select/Summarize/Extract/Append nodes) — decide: keep the node-graph paradigm and pick a graph-editor lib (React Flow), or simplify to a step wizard; both frontend and `Engine/` JSON contract must stay compatible
+    - [ ] Advanced/raw SQL mode (gated by `AllowAdvancedQuery`)
+    - [ ] Live results grid with pagination/virtualization for large result sets
+    - [ ] Summarize panel (aggregates, grouping)
+    - [ ] Chart builder + chart display
+  - [ ] Reports list + sharing (invitations) + scheduling UI (cron-like or friendly scheduler, distribution lists)
+  - [ ] Teams/organization management + invitations
+  - [ ] Customization (logo, system name, extra CSS) admin UI
+  - [ ] Report execution history / email preview
+- [ ] Accessibility pass (keyboard navigation, ARIA) and basic responsive layout
+- [ ] i18n decision: keep English-only for v1 (recommend) or add resource pipeline
+- [ ] E2E tests for the critical flows (Playwright): login → connect DB → build report → schedule
+- [ ] Serve the built SPA from ASP.NET Core (`wwwroot`) in production; dev via Vite proxy
+
+## Phase 4 — Engine Review (while we have the tests)
+
+- [ ] Ensure `Tests/` still pass after the .NET/JSON upgrades; expand coverage for the node types
+- [ ] Test matrix against real databases: MSSQL, PostgreSQL, MySQL × (plain + SSH tunnel)
+- [ ] Review SQL generation for correctness + injection safety (parameterization, identifier quoting) across all three dialects
+- [ ] Performance: review large-table introspection and query preview paging in `Managers/DbManager.cs`
+- [ ] Consider a versioned query JSON schema so old saved reports keep working after engine changes
+
+## Phase 5 — Ops, Packaging & Release
+
+- [ ] Update `Dockerfile` to current base images; re-test volume/`/var/lib/querytree` layout, keyfile, and email template copying
+- [ ] Update `docs/docker.md` and all `docs/*` guides to match the new UI/stack
+- [ ] Add GitHub Actions release workflow: tag → publish → Docker image → GitHub release notes
+- [ ] Migration guide: how existing users upgrade (SQLite db migrations, saved queries, Hangfire jobs, keyfile)
+- [ ] LICENSE/COMPLIANCE: re-verify EPPlus license decision; refresh LICENSE text references (LGPLv3 header says GPLv3 in places — reconcile)
+- [ ] Add `CONTRIBUTING.md`, update code of conduct if desired, refresh badges in README
+- [ ] Security review before 1.0: auth defaults, CSRF, CORS, secrets handling, dependency scan in CI
+
+## Open Decisions (resolve before or during Phase 1/2)
+
+1. ~~Target .NET version~~ **Decided: .NET 10 LTS** (Phase 0).
+2. Keep ASP.NET Identity (upgraded) or replace?
+3. Cookie-based same-origin auth for the SPA, or token-based API?
+4. Excel lib: EPPlus licensing vs ClosedXML?
+5. Node-graph editor (React Flow) vs simplified wizard for the report builder?
+6. One repo (mono) or split `factory/web-client` into its own repo?

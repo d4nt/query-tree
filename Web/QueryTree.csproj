@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
+    <!-- Allows building/running with a newer installed .NET SDK/runtime (Phase 0 stopgap until we retarget in Phase 1) -->
+    <RollForward>Major</RollForward>
     <UserSecretsId>aspnet-QueryTree-46E61BB7-4239-4527-BA0C-1B66D664CC58</UserSecretsId>
     <Version>0.0.0</Version>
     <Authors>D4 Software Ltd</Authors>

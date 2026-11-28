@@ -19,3 +19,6 @@ querytree.db
 */wwwroot/js/*
 
 **/usersettings.json
+Tests/TestResults/
+Web/querytree.db*
+Web/querytree.key

@@ -1,0 +1,81 @@
+# Local development environment for QueryTree.
+#
+# Usage:
+#   docker compose up -d --build
+#
+#   QueryTree  -> http://localhost:54182
+#   MailHog UI -> http://localhost:8025   (SMTP on localhost:1025)
+#
+# Database targets for testing connections from QueryTree:
+#   MSSQL      -> localhost:1433   (sa / QueryTree!dev)
+#   PostgreSQL -> localhost:5432   (querytree / querytree)
+#   MySQL      -> localhost:3306   (querytree / querytree)
+
+name: querytree-dev
+
+services:
+  querytree:
+    build: .
+    ports:
+      - "54182:54182"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:54182
+      ConnectionStrings__DefaultConnection: "Filename=/var/lib/querytree/querytree.db;"
+      Passwords__Keyfile: /var/lib/querytree/querytree.key
+      Email__SmtpHost: mailhog
+      Email__SmtpPort: "1025"
+      Email__SenderAddress: querytree@localhost
+      Email__UseSSL: "false"
+      Email__UseAuthentication: "false"
+      Customization__AllowAdvancedQuery: "true"
+    volumes:
+      - querytree-data:/var/lib/querytree
+    depends_on:
+      - mailhog
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    ports:
+      - "8025:8025"   # web UI
+      - "1025:1025"   # SMTP
+    command: ["-API", ":1025"]
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "QueryTree!dev"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: querytree
+      POSTGRES_PASSWORD: querytree
+      POSTGRES_DB: querytree
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: querytree
+      MYSQL_USER: querytree
+      MYSQL_PASSWORD: querytree
+      MYSQL_DATABASE: querytree
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+volumes:
+  querytree-data:
+  mssql-data:
+  postgres-data:
+  mysql-data:

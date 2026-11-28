@@ -1,9 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-	  <TargetFramework>net6.0</TargetFramework>
-  <!-- Allows building/running with a newer installed .NET SDK/runtime (Phase 0 stopgap until we retarget in Phase 1) -->
-	  <RollForward>Major</RollForward>
+	  <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>

@@ -4,7 +4,7 @@ How to build, run, and test QueryTree locally.
 
 ## Prerequisites
 
-- **.NET SDK 6.0 or newer**. The solution currently targets `net6.0` (Phase 0 stopgap); each project sets `RollForward=Major`, so it builds and runs fine on a .NET 8/9/10 SDK. Phase 1 retargets the solution to **.NET 10 (LTS)** — that is the decided target.
+- **.NET SDK 10 (LTS)** — the solution targets `net10.0`. (Phase 1 decision; see `factory/tasks.md`.)
 - Docker (optional) for the full dev environment with databases and a mail server.
 
 ## Quick start (from source)

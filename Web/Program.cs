@@ -1,6 +1,7 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Hangfire;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -9,15 +10,14 @@ using QueryTree.Models;
 using QueryTree.Services;
 using QueryTree;
 using System;
-using System.Configuration;
 using Hangfire.SQLite;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddSingleton<IConfiguration>(builder.Configuration);
 
 builder.Services.Configure<CustomizationConfiguration>(builder.Configuration.GetSection("Customization"));
 builder.Services.Configure<PasswordsConfiguration>(builder.Configuration.GetSection("Passwords"));
@@ -52,6 +52,7 @@ builder.Services.AddAuthentication()
                     options.ExpireTimeSpan = TimeSpan.FromDays(150);
                     options.LoginPath = "/Account/LogIn";
                     options.LogoutPath = "/Account/LogOut";
+                    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
                 });
 
 builder.Services.Configure<IdentityOptions>(options =>
@@ -85,7 +86,20 @@ using (var scope = app.Services.CreateScope())
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    // Generic 500 handler: log the exception server-side, disclose nothing.
+    // (The old "/Home/Error" route did not exist, so unhandled errors in
+    // production fell through to a 404.)
+    app.UseExceptionHandler(errorApp =>
+    {
+        errorApp.Run(async ctx =>
+        {
+            var feature = ctx.Features.Get<IExceptionHandlerFeature>();
+            if (feature?.Error != null)
+                app.Logger.LogError(feature.Error, "Unhandled exception while handling {Path}", ctx.Request.Path);
+            ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await ctx.Response.WriteAsync("An unexpected error occurred.");
+        });
+    });
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }

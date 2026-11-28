@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -43,48 +43,73 @@ namespace QueryTree.Managers
             return bytes;
         }
 
+        // Secret blob formats (first 4 bytes are a little-endian version tag):
+        //   v1 (0x01): AES-GCM (AEAD) - 00 00 00 01 || nonce(12) || ciphertext || tag(16)
+        //   legacy:    unversioned AES-CBC - iv(16) || ciphertext (no authentication)
+        // The 4-byte tag makes it vanishingly unlikely (2^-32) that a legacy blob's
+        // random IV is misread as the v1 marker. New keys are 256-bit; existing
+        // 128-bit key files still work (AES-GCM accepts 128/192/256-bit keys).
+        private const byte FormatVersion1 = 0x01;
+        private const int GcmNonceSize = 12;
+        private const int GcmTagSize = 16;
+
         private string Encrypt(string val)
         {
-            byte[] iv = GetRandomBytes(16);
             byte[] key = GetKey();
+            byte[] nonce = GetRandomBytes(GcmNonceSize);
+            byte[] plaintext = Encoding.UTF8.GetBytes(val);
+            byte[] ciphertext = new byte[plaintext.Length];
+            byte[] tag = new byte[GcmTagSize];
 
-			using (var aesAlg = Aes.Create())
-			{
-				using (var encryptor = aesAlg.CreateEncryptor(key, iv))
-				{
-					using (var msEncrypt = new MemoryStream())
-					{
-						using (var csEncrypt = new CryptoStream(msEncrypt, encryptor, CryptoStreamMode.Write))
-						using (var swEncrypt = new StreamWriter(csEncrypt))
-						{
-							swEncrypt.Write(val);
-						}
+            using (var aes = new AesGcm(key, GcmTagSize))
+            {
+                aes.Encrypt(nonce, plaintext, ciphertext, tag);
+            }
 
-						var decryptedContent = msEncrypt.ToArray();
+            var result = new byte[4 + nonce.Length + ciphertext.Length + tag.Length];
+            result[0] = FormatVersion1;
+            Buffer.BlockCopy(nonce, 0, result, 4, nonce.Length);
+            Buffer.BlockCopy(ciphertext, 0, result, 4 + nonce.Length, ciphertext.Length);
+            Buffer.BlockCopy(tag, 0, result, 4 + nonce.Length + ciphertext.Length, tag.Length);
 
-						var result = new byte[iv.Length + decryptedContent.Length];
-
-						Buffer.BlockCopy(iv, 0, result, 0, iv.Length);
-						Buffer.BlockCopy(decryptedContent, 0, result, iv.Length, decryptedContent.Length);
-
-						return Convert.ToBase64String(result);
-					}
-				}
-			}
+            return Convert.ToBase64String(result);
         }
 
         private string Decrypt(string val)
         {
             byte[] key = GetKey();
+            var fullCipher = Convert.FromBase64String(val);
 
-			var fullCipher = Convert.FromBase64String(val);
+            if (fullCipher.Length > 4 && fullCipher[0] == FormatVersion1)
+            {
+                int nonceEnd = 4 + GcmNonceSize;
+                int tagStart = fullCipher.Length - GcmTagSize;
+                if (tagStart <= nonceEnd)
+                    throw new System.Security.Cryptography.CryptographicException("Malformed secret blob.");
 
-			var iv = new byte[16];
-			var cipher = new byte[fullCipher.Length-16];
+                byte[] nonce = fullCipher[4..nonceEnd];
+                byte[] tag = fullCipher[tagStart..];
+                byte[] ciphertext = fullCipher[nonceEnd..tagStart];
+                byte[] plaintext = new byte[ciphertext.Length];
 
-			Buffer.BlockCopy(fullCipher, 0, iv, 0, iv.Length);
-			Buffer.BlockCopy(fullCipher, iv.Length, cipher, 0, cipher.Length);
-			
+                using (var aes = new AesGcm(key, GcmTagSize))
+                {
+                    aes.Decrypt(nonce, ciphertext, tag, plaintext);
+                }
+
+                return Encoding.UTF8.GetString(plaintext);
+            }
+
+            // Legacy format: AES-CBC, iv(16) || ciphertext, no authentication tag.
+            if (fullCipher.Length <= 16)
+                throw new System.Security.Cryptography.CryptographicException("Malformed secret blob.");
+
+            var iv = new byte[16];
+            var cipher = new byte[fullCipher.Length - 16];
+
+            Buffer.BlockCopy(fullCipher, 0, iv, 0, iv.Length);
+            Buffer.BlockCopy(fullCipher, iv.Length, cipher, 0, cipher.Length);
+            
             using (var aes = Aes.Create())
             {
                 aes.Key = key;
@@ -123,7 +148,9 @@ namespace QueryTree.Managers
             }
             else 
             {
-                var key = GetRandomBytes(16);
+                // New key files are 256-bit. (Existing 128-bit files remain usable: AES-GCM
+                // accepts 128/192/256-bit keys, so no key migration is required.)
+                var key = GetRandomBytes(32);
                 using (var keyFile = File.OpenWrite(keyFilePath))
                 {
                     keyFile.Write(key, 0, key.Length);

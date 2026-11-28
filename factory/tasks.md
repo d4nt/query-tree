@@ -21,8 +21,8 @@ Current state (as of repo checkout): .NET 6.0, ASP.NET Identity 2.2-era packages
 
 - [ ] Upgrade `TargetFramework` to .NET 8/10 LTS in all three csproj files
 - [ ] Upgrade EF Core (6.0.11 → current), SQLite + SQL Server providers, regenerate/update migrations
-- [ ] Migrate off legacy `Microsoft.AspNetCore.Identity 2.2.0` / `Authentication.Cookies 2.2.0` onto the current ASP.NET Core Identity packages (this is the riskiest package change — do it in its own PR with tests)
-- [ ] Consider replacing ASP.NET Identity with a modern alternative if the upgrade is painful (e.g. keep Identity but current packages, or Abp/IdentityServer — decide deliberately)
+- [x] Migrate off legacy `Microsoft.AspNetCore.Identity 2.2.0` / `Authentication.Cookies 2.2.0` onto the current ASP.NET Core Identity packages (removed both legacy 2.2 packages — all code already used the standard ASP.NET Core Identity namespaces provided by the current `Identity.EntityFrameworkCore` package + shared framework; build/tests/login page verified)
+- [x] Consider replacing ASP.NET Identity with a modern alternative — **Decision: keep ASP.NET Identity** (current packages). The 2.2 packages were redundant; no migration pain encountered, and replacing would be pure churn with no benefit.
 - [ ] Upgrade Hangfire (1.7 → current) + current SQLite/SQL Server storage providers; verify scheduled-report jobs survive migration
 - [ ] Upgrade `System.Data.SqlClient` (legacy, deprecated) → `Microsoft.Data.SqlClient`
 - [ ] Upgrade `Npgsql`, `MySql.Data` (consider `MySqlConnector` as a lighter alternative) to current versions

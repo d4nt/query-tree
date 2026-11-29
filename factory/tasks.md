@@ -2,7 +2,7 @@
 
 Goal: revive this stale open-source ad-hoc reporting app. Update all dependencies to current LTS versions, modernize the stack, and replace the jQuery-based UI with a React frontend.
 
-Current state (updated as phases complete): **Phase 1 done** — .NET 10 (LTS), EF Core 10.0.15 (regenerated Initial migration), current ASP.NET Identity, Hangfire 1.8.25, Microsoft.Data.SqlClient 8.0.0, Npgsql 11, MySql.Data 26.10.0, SSH.NET 2026.0.1, MailKit 5, System.Text.Json everywhere, Dapper 2.1.100 pinned, zero vulnerable packages, AES-GCM secret storage, GitHub Actions CI, Docker on dotnet:10.0 images. jQuery MVC views still in place (Phase 3).
+Current state (updated as phases complete): **Phase 2 done** — .NET 10 (LTS), EF Core 10.0.15, current ASP.NET Identity, Hangfire 1.8.25, Microsoft.Data.SqlClient 8.0.0, Npgsql 11, MySql.Data 26.10.0, SSH.NET 2026.0.1, MailKit 5, System.Text.Json everywhere, Dapper 2.1.100 pinned, zero vulnerable packages, AES-GCM secret storage, GitHub Actions CI, Docker on dotnet:10.0 images. New versioned JSON API at `/api/v1` (sessions, connections, queries, schedules, orgs) with standardized error envelope, anti-forgery, 26 integration tests in `ApiTests/`, and `docs/api.md`. jQuery MVC views still in place (Phase 3).
 
 ---
 
@@ -36,20 +36,40 @@ Current state (updated as phases complete): **Phase 1 done** — .NET 10 (LTS), 
 - [x] Review and modernize `Program.cs` bootstrap — **bug fixed**: `UseExceptionHandler("/Home/Error")` pointed to a non-existent action/view (production 500s became 404s); replaced with an inline handler that logs server-side and returns a generic 500. Removed unused `using System.Configuration` and redundant `AddSingleton<IConfiguration>`. Made cookie `SameSite=Lax` explicit. Antiforgery confirmed properly applied (`[ValidateAntiForgeryToken]` on MVC POSTs; default auto-validation otherwise). CORS: not needed yet (same-origin MVC) — will be addressed with the Phase 2/3 API + React work. Verified: build + 17/17 tests, app boots, login 200
 - [x] Re-verify AES password storage in `Managers/PasswordManager.cs` — Finding: AES-CBC (random IV, file-based 128-bit key) but **unauthenticated** (malleable). Modernized to **AES-GCM (AEAD)** with a 4-byte version tag (v1: `00 00 00 01 || nonce(12) || ciphertext || tag(16)`); new key files are 256-bit while existing 128-bit key files remain usable (no key migration); legacy CBC blobs still decrypt (kept code path) and any secret re-saved is auto-upgraded to v1. Verified with a throwaway harness (real PasswordManager + EF/SQLite): new-format round-trip OK, v1 tag present, legacy CBC blob readable, upgrade-on-save OK, tampered blob throws CryptographicException
 
-## Phase 2 — API Layer for the New Frontend
+## Phase 2 — API Layer for the New Frontend  ✅ DONE
 
-- [ ] Audit existing `Web/Controllers/ApiController.cs` — likely incomplete; define a full REST API surface:
-  - [ ] Auth: signup, login, logout, current user, password change, email verification
-  - [ ] Database connections CRUD + test-connection + list tables/columns/relationships
-  - [ ] Query/report CRUD (the node-graph JSON), execute-query, preview results
-  - [ ] Report scheduling CRUD (Hangfire), distribution lists
-  - [ ] Teams/orgs: invitations, membership, permissions
-  - [ ] SSH key file management
-  - [ ] Export endpoints (xlsx/csv) and email template preview
-- [ ] Enforce JSON contracts: add DTOs/records + validation (FluentValidation or DataAnnotations) per endpoint
-- [ ] Standardize error responses and status codes; add OpenAPI/Swagger document for the API (Swashbuckle) to guide frontend development
-- [ ] Add rate limiting + proper authN (cookie or switch to token-based for the SPA — decide; if SPA is same-origin, cookie auth with proper CORS is simplest)
-- [ ] Ensure antiforgery/CORS config works with the React origin (dev proxy or same-host static serving)
+- [x] Audited existing `Web/Controllers/ApiController.cs` — it is the live backend of the
+      jQuery UI (`Web/Scripts/backend.js`), so it stays; the new versioned API is built
+      alongside it under `/api/v1` (legacy removed when the SPA ships, Phase 3).
+- [x] New JSON API surface (`Web/Controllers/Api/`, base class in `Web/Api/ApiV1Controller`):
+  - [x] Session bootstrap: `GET /api/v1/session`, `GET /api/v1/antiforgery`
+  - [x] Connections: CRUD + `POST /api/v1/connections/test` + status + tables
+  - [x] Queries: CRUD (node-graph JSON) + results (paginated) + columns + xlsx export
+  - [x] Scheduling: `GET/PUT /api/v1/queries/{id}/schedule` (Hangfire via
+        `Managers/ScheduleManager`, service-based `IRecurringJobManager`)
+  - [x] Orgs/teams: detail, members, invites (invite email send extracted to
+        `Managers/OrganisationInviteManager`, shared with the legacy TeamController)
+- [x] JSON contracts: DTO records + DataAnnotations validation per endpoint (`Web/Api/ApiDtos.cs`)
+- [x] Standardized error envelope `{ "error": { code, message, details? } }` on every path
+      (exception handler, 401 middleware, `InvalidModelStateResponseFactory`, controller helpers)
+- [x] AuthN/authZ: cookie auth (Identity) — same-origin SPA decision; anti-forgery on all
+      mutations via `X-XSRF-TOKEN` header + `XSRF-TOKEN` cookie; permission checks per endpoint
+      (404 for no-access, matching the legacy UI's behaviour)
+- [x] Fixed a legacy bug along the way: `UseExceptionHandler("/Home/Error")` pointed at a
+      non-existent route — replaced with an inline handler
+- [x] API integration tests: new `ApiTests/` project (WebApplicationFactory, real login
+      flow, temp SQLite) — 26 tests covering sessions, connections, queries, schedules,
+      organisations, error/validation conventions
+- [x] API documented: `docs/api.md`
+- [x] CI updated to build + run both test suites with coverage
+
+Deferred to Phase 3 (needed by the SPA, added as v1 grows):
+- Signup / password-change / email-confirmation endpoints (today the SPA can reuse the
+  existing `/Account/*` MVC endpoints or we add API wrappers)
+- SSH key file upload/list endpoints
+- Email template preview endpoint
+- OpenAPI/Swagger document (Swashbuckle) for API-first development
+- Rate limiting and CORS policy (only needed once the SPA is cross-origin in dev)
 
 ## Phase 3 — New React Frontend
 

@@ -29,7 +29,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
-    <PackageReference Include="Hangfire.SQLite" Version="1.4.2" />
+    <PackageReference Include="Hangfire.SQLite" Version="1.4.2" />
+
     <!-- Pin Dapper to 2.x (latest): Hangfire.SQLite 1.4.2 transitively pulls Dapper 1.50.2,
          which depends on vulnerable System.Data.SqlClient 4.1.0. Dapper 2.x is API-compatible and drops that dependency. -->
     <PackageReference Include="Dapper" Version="2.1.100" />
@@ -45,6 +46,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Engine\Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Expose the top-level-statements Program type so ApiTests can host the app via WebApplicationFactory -->
+    <InternalsVisibleTo Include="ApiTests" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Scripts\" />

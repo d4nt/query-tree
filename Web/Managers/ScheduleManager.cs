@@ -1,0 +1,105 @@
+using System;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Hangfire;
+using QueryTree.Enums;
+using QueryTree.Models;
+
+namespace QueryTree.Managers
+{
+    /// <summary>
+    /// Hangfire job management for scheduled reports, shared by the legacy MVC API and
+    /// the versioned /api/v1 surface. Keeps the cron-building and validation logic in one place.
+    /// </summary>
+    public sealed class ScheduleManager
+    {
+        private readonly IScheduledEmailManager _emailManager;
+        private readonly IRecurringJobManager _recurringJobs;
+
+        public ScheduleManager(IScheduledEmailManager emailManager, IRecurringJobManager recurringJobs)
+        {
+            _emailManager = emailManager;
+            _recurringJobs = recurringJobs;
+        }
+
+        /// <summary>Adds or updates the recurring job for a saved schedule.</summary>
+        public void AddOrUpdateJob(ScheduledReport schedule, string editUrl)
+        {
+            if (schedule.FrequencyScheduled == FrequencyScheduled.Daily)
+            {
+                AddOrUpdateJob(schedule, editUrl, $"{schedule.Time.Value.Minutes} {schedule.Time.Value.Hours} * * *");
+            }
+            else if (schedule.FrequencyScheduled == FrequencyScheduled.Weekly)
+            {
+                AddOrUpdateJob(schedule, editUrl, $"{schedule.Time.Value.Minutes} {schedule.Time.Value.Hours} * * {(int)schedule.DayOfWeek}");
+            }
+            else if (schedule.FrequencyScheduled == FrequencyScheduled.Monthly)
+            {
+                AddOrUpdateJob(schedule, editUrl, $"{schedule.Time.Value.Minutes} {schedule.Time.Value.Hours} {schedule.DayOfMonth} * *");
+            }
+        }
+
+        private void AddOrUpdateJob(ScheduledReport schedule, string editUrl, string period)
+        {
+            // Service-based Hangfire API (works whether or not the Hangfire server runs in-process),
+            // as opposed to the static RecurringJob class which requires JobStorage.Current to be set.
+            _recurringJobs.AddOrUpdate(
+                schedule.ScheduleID.ToString(),
+                Hangfire.Common.Job.FromExpression(() => _emailManager.BuildScheduledEmail(schedule.Query.Name, editUrl, schedule.Recipients, schedule.Query.QueryID)),
+                period,
+                new RecurringJobOptions());
+        }
+
+        /// <summary>Removes the recurring job for a schedule, if any.</summary>
+        public void RemoveJob(string scheduleId)
+        {
+            _recurringJobs.RemoveIfExists(scheduleId);
+        }
+
+        /// <summary>
+        /// Accepts 24-hour "HH:mm" (API convention) as well as the legacy 12-hour "h:mm tt" form.
+        /// </summary>
+        public static bool TryParseTime(string? value, out TimeSpan timeOfDay)
+        {
+            timeOfDay = default;
+            if (string.IsNullOrWhiteSpace(value)) return false;
+
+            if (DateTime.TryParseExact(value.Trim(), new[] { "HH:mm", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                timeOfDay = parsed.TimeOfDay;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Validates a comma-separated recipient list. Returns a normalized string, or null
+        /// along with a human-readable reason in <paramref name="error"/>.
+        /// </summary>
+        public static string? NormalizeRecipients(string? recipients, out string? error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(recipients))
+            {
+                error = "recipients is required.";
+                return null;
+            }
+
+            recipients = recipients.Replace(" ", string.Empty);
+            var emails = recipients.Split(',');
+
+            var emailRegex = new Regex(@"^([a-zA-Z0-9_\-\.]+)@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.)|(([a-zA-Z0-9\-]+\.)+))([a-zA-Z]{2,}|[0-9]{1,3})(\]?)$");
+
+            foreach (var email in emails)
+            {
+                if (!emailRegex.IsMatch(email))
+                {
+                    error = "recipients must be comma-separated email addresses.";
+                    return null;
+                }
+            }
+
+            return string.Join(", ", emails);
+        }
+    }
+}

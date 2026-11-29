@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using MailKit;
+using MailKit.Net.Smtp;
+using MimeKit;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+
+namespace QueryTree.Managers
+{
+    /// <summary>
+    /// Sends organisation-invite emails. Shared by the legacy TeamController and the
+    /// versioned /api/v1 organisation surface so the template logic lives in one place.
+    /// </summary>
+    public interface IOrganisationInviteManager
+    {
+        /// <summary>Sends the invitation email. <paramref name="inviteUrl"/> is the link for the invitee.</summary>
+        void SendInviteEmail(string fromEmail, string inviteEmail, bool inviteeAlreadyRegistered, string inviteUrl);
+    }
+
+    public sealed class OrganisationInviteManager : IOrganisationInviteManager
+    {
+        private readonly IEmailSender _emailSender;
+        private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _config;
+
+        public OrganisationInviteManager(
+            IEmailSender emailSender,
+            IWebHostEnvironment env,
+            IConfiguration config)
+        {
+            _emailSender = emailSender;
+            _env = env;
+            _config = config;
+        }
+
+        public void SendInviteEmail(string fromEmail, string inviteEmail, bool inviteeAlreadyRegistered, string inviteUrl)
+        {
+            var email = new MimeMessage();
+            email.From.Add(new MailboxAddress("QueryTree", _config.GetValue<string>("Email:SenderAddress")));
+            email.To.Add(new MailboxAddress("", inviteEmail));
+            email.Subject = string.Format("You have been invited to use QueryTree by {0}", fromEmail);
+
+            var templatePath = _env.ContentRootPath.TrimEnd('/') + '/';
+
+            // load template
+            string text, html;
+            if (inviteeAlreadyRegistered)
+            {
+                text = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.txt"));
+                html = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.html"));
+            }
+            else
+            {
+                text = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.txt"));
+                html = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.html"));
+            }
+
+            // set up replacements
+            var replacements = new Dictionary<string, string>();
+
+            replacements.Add("{sender}", fromEmail);
+            replacements.Add("{url}", inviteUrl);
+
+            // do replacement
+            foreach (var key in replacements.Keys)
+            {
+                text = text.Replace(key, replacements[key]);
+                html = html.Replace(key, replacements[key]);
+            }
+
+            email.Body = new TextPart("html") { Text = html };
+
+            _emailSender.SendMail(email);
+        }
+    }
+}

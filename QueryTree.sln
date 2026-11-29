@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tests", "Tests\Tests.csproj
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QueryTree", "Web\QueryTree.csproj", "{D9B429A4-CF3C-446D-B884-A7E6058514FB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4D-00C0-4F79EFBC}") = "ApiTests", "ApiTests\ApiTests.csproj", "{6BB3A681-39D8-4FDC-9865-FEBBAEB3F640}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -25,5 +27,9 @@ Global
 		{D9B429A4-CF3C-446D-B884-A7E6058514FB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D9B429A4-CF3C-446D-B884-A7E6058514FB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D9B429A4-CF3C-446D-B884-A7E6058514FB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6BB3A681-39D8-4FDC-9865-FEBBAEB3F640}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6BB3A681-39D8-4FDC-9865-FEBBAEB3F640}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6BB3A681-39D8-4FDC-9865-FEBBAEB3F640}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6BB3A681-39D8-4FDC-9865-FEBBAEB3F640}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

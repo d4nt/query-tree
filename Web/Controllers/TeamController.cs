@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -21,12 +21,14 @@ namespace QueryTree.Controllers
     public class TeamController : IdentityController
     {
         private IEmailSender _emailSender;
+        private IOrganisationInviteManager _inviteManager;
         private IWebHostEnvironment _env;
         private IConfiguration _config;
 
 		public TeamController(
             ApplicationDbContext dbContext,
             IEmailSender emailSender,
+            IOrganisationInviteManager inviteManager,
             IWebHostEnvironment env,
             IConfiguration config,
             UserManager<ApplicationUser> userManager)
@@ -35,6 +37,7 @@ namespace QueryTree.Controllers
             _env = env;
             _config = config;
             _emailSender = emailSender;
+            _inviteManager = inviteManager;
 		}
 
         public ActionResult Index()
@@ -478,50 +481,10 @@ namespace QueryTree.Controllers
 
 		public void SendOrganisationInviteEmail(string fromEmail, string inviteEmail, bool inviteeAlreadyRegistered)
 		{
-			var email = new MimeMessage();
-            email.From.Add(new MailboxAddress("QueryTree", _config.GetValue<string>("Email:SenderAddress")));
-			email.To.Add(new MailboxAddress("", inviteEmail));
-			email.Subject = string.Format("You have been invited to use QueryTree by {0}", fromEmail);
-
-            var templatePath = _env.ContentRootPath.TrimEnd('/') + '/';
-
-			// load template
-			string text, html;
-			if (inviteeAlreadyRegistered)
-			{
-				text = System.IO.File.ReadAllText(System.IO.Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.txt"));
-				html = System.IO.File.ReadAllText(System.IO.Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.html"));
-			}
-			else
-			{
-				text = System.IO.File.ReadAllText(System.IO.Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.txt"));
-				html = System.IO.File.ReadAllText(System.IO.Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.html"));
-			}
-
-			// set up replacements
-			var replacements = new Dictionary<string, string>();
-
-			replacements.Add("{sender}", fromEmail);
-
-			if (inviteeAlreadyRegistered)
-			{
-				replacements.Add("{url}", Url.Action("Index", "Invitations", new { }, Request.Scheme));
-			}
-			else
-			{
-				replacements.Add("{url}", Url.Action("Register", "Account", new { email = inviteEmail }, Request.Scheme));
-			}
-
-			// do replacement
-			foreach (var key in replacements.Keys)
-			{
-				text = text.Replace(key, replacements[key]);
-				html = html.Replace(key, replacements[key]);
-			}
-
-			email.Body = new TextPart("html") { Text = html };
-
-			_emailSender.SendMail(email);
+			string inviteUrl = inviteeAlreadyRegistered
+				? Url.Action("Index", "Invitations", new { }, Request.Scheme)
+				: Url.Action("Register", "Account", new { email = inviteEmail }, Request.Scheme);
+			_inviteManager.SendInviteEmail(fromEmail, inviteEmail, inviteeAlreadyRegistered, inviteUrl);
 		}
     }
 }

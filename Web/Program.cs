@@ -1,4 +1,4 @@
-﻿using Google.Protobuf.WellKnownTypes;
+using Google.Protobuf.WellKnownTypes;
 using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
@@ -10,6 +10,9 @@ using QueryTree.Models;
 using QueryTree.Services;
 using QueryTree;
 using System;
+using System.Linq;
+using System.Threading.Tasks;
+using QueryTree.Api;
 using Hangfire.SQLite;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +21,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthentication()
+                .AddCookie(options =>
+                {
+                    // Cookie settings
+                    options.ExpireTimeSpan = TimeSpan.FromDays(150);
+                    options.LoginPath = "/Account/LogIn";
+                    options.LogoutPath = "/Account/LogOut";
+                    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
+                });
+
 
 builder.Services.Configure<CustomizationConfiguration>(builder.Configuration.GetSection("Customization"));
 builder.Services.Configure<PasswordsConfiguration>(builder.Configuration.GetSection("Passwords"));
@@ -45,15 +59,14 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
-builder.Services.AddAuthentication()
-                .AddCookie(options =>
-                {
-                    // Cookie settings
-                    options.ExpireTimeSpan = TimeSpan.FromDays(150);
-                    options.LoginPath = "/Account/LogIn";
-                    options.LogoutPath = "/Account/LogOut";
-                    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
-                });
+builder.Services.AddAntiforgery(options =>
+{
+    // SPA + cookie auth pattern: the anti-forgery token is delivered in the XSRF-TOKEN
+    // cookie and sent back by the client in the X-XSRF-TOKEN request header.
+    options.HeaderName = "X-XSRF-TOKEN";
+    options.Cookie.Name = "XSRF-TOKEN";
+    options.Cookie.HttpOnly = true;
+});
 
 builder.Services.Configure<IdentityOptions>(options =>
 {
@@ -70,11 +83,33 @@ builder.Services.Configure<IdentityOptions>(options =>
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 
+// [ApiController] auto-400s (e.g. malformed JSON bodies) use the standard API error envelope.
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var details = context.ModelState
+            .Where(kvp => kvp.Value.Errors.Count > 0)
+            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Errors.Select(e => e.ErrorMessage).ToArray());
+        return new Microsoft.AspNetCore.Mvc.ObjectResult(
+            ApiConventions.Envelope(ApiConventions.Validation, "One or more validation errors occurred.", details))
+        {
+            StatusCode = StatusCodes.Status400BadRequest
+        };
+    };
+});
+
+// Unhandled exceptions on /api become the standard API error JSON.
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
 // Add application services.
 builder.Services.AddTransient<IEmailSenderService, EmailSenderService>();
 builder.Services.AddTransient<IEmailSender, EmailSender>();
 builder.Services.AddTransient<IPasswordManager, PasswordManager>(); // Allows controllers to set/get/delete database credentials
 builder.Services.AddTransient<IScheduledEmailManager, ScheduledEmailManager>();
+builder.Services.AddTransient<ScheduleManager>();
+builder.Services.AddTransient<IOrganisationInviteManager, OrganisationInviteManager>();
+builder.Services.AddTransient<DbManager>();
 builder.Services.AddMemoryCache();
 var app = builder.Build();
 
@@ -84,24 +119,31 @@ using (var scope = app.Services.CreateScope())
     context.Database.Migrate();
 }
 // Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
 {
-    // Generic 500 handler: log the exception server-side, disclose nothing.
-    // (The old "/Home/Error" route did not exist, so unhandled errors in
-    // production fell through to a 404.)
+    // Unhandled exceptions are routed through the registered IExceptionHandler services
+    // (ApiExceptionHandler returns the standard error JSON for /api requests).
     app.UseExceptionHandler(errorApp =>
     {
-        errorApp.Run(async ctx =>
+        errorApp.Run(async context =>
         {
-            var feature = ctx.Features.Get<IExceptionHandlerFeature>();
-            if (feature?.Error != null)
-                app.Logger.LogError(feature.Error, "Unhandled exception while handling {Path}", ctx.Request.Path);
-            ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            await ctx.Response.WriteAsync("An unexpected error occurred.");
+            var exceptionFeature = context.Features.Get<IExceptionHandlerFeature>();
+            if (exceptionFeature?.Error != null)
+            {
+                foreach (var handler in context.RequestServices.GetServices<IExceptionHandler>())
+                {
+                    if (await handler.TryHandleAsync(context, exceptionFeature.Error, context.RequestAborted))
+                        return;
+                }
+            }
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response.WriteAsync("An unexpected error occurred.");
         });
     });
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseHsts();
+    }
 }
 
 app.UseHttpsRedirection();
@@ -109,6 +151,23 @@ app.UseStaticFiles();
 
 app.UseRouting();
 app.UseAuthentication();
+
+// API requests (JSON clients) get a 401 JSON response when unauthenticated instead of
+// a redirect to the login page. Browsers on MVC pages keep the normal redirect flow.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api") &&
+        context.Request.Path.StartsWithSegments("/api/v1/antiforgery") == false &&
+        context.User.Identity?.IsAuthenticated != true)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(ApiConventions.ErrorJson(ApiConventions.Unauthorized, "Authentication is required."));
+        return;
+    }
+    await next();
+});
+
 app.UseAuthorization();
 if (builder.Configuration["RunHangfire"] == "true")
 {

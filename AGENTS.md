@@ -7,7 +7,7 @@ QueryTree is an open-source (LGPLv3) ad-hoc reporting web application built by D
 ## Repository Structure
 
 ```
-QueryTree.sln          # Visual Studio solution (3 C# projects)
+QueryTree.sln          # Visual Studio solution (4 C# projects)
 Engine/                # Pure query-execution engine (no web dependencies)
   Query.cs             # Builds a node graph from JSON and executes it
   NodeBase.cs          # Base class for all query nodes
@@ -16,72 +16,95 @@ Engine/                # Pure query-execution engine (no web dependencies)
   DatabaseTableNode.cs # Table source node
   JoinNode.cs, FilterNode.cs, SelectNode.cs, SortNode.cs,
   SummarizeNode.cs, ExtractNode.cs, AppendNode.cs
+  EngineJson.cs        # System.Text.Json helpers (enum-as-number-string format)
   Interfaces/          # ITableInfo, IColumnInfo, ICollapsibleQueryNode, IRequireConfiguration
-Tests/                 # xUnit tests for the Engine (unit tests, no DB needed)
+Tests/                 # xUnit unit tests for the Engine (no DB needed)
   *Tests.cs, MockTableInfo.cs
+ApiTests/              # xUnit integration tests for the JSON API
+                       # (WebApplicationFactory + real login + temp SQLite)
+  QueryTreeFactory.cs  # Test factory: temp DB, real /Account/Login, token helpers
+  *ApiTests.cs         # session, connections, queries, schedules, org, conventions
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
-  Controllers/         # MVC controllers (Account, Queries, Manage, Team, Invitations, ...)
+  Api/                 # API conventions: error envelope, exception handler,
+                       #   validation filter, DTOs, shared controller base
+  Controllers/         # MVC controllers (Account, Queries, Manage, Team, ...)
+    ApiController.cs   # Legacy JSON endpoints (/api/...) used by the jQuery UI
+                       #   (Web/Scripts/backend.js) — removed once the SPA ships
+    Api/               # JSON API v1 controllers (/api/v1/...)
+      ApiV1SessionController.cs      # GET /session, GET /antiforgery
+      ApiV1ConnectionsController.cs  # CRUD + test + status + tables
+      ApiV1QueriesController.cs      # CRUD + results + columns + export
+      ApiV1ScheduleController.cs     # GET/PUT /queries/{id}/schedule
+      ApiV1OrganisationController.cs # org, members, invites
+      ApiV1InvitationsController.cs  # GET /invitations
   Managers/            # Business logic: DbManager (SQL generation & execution),
-                       #   SSHProxy (SSH tunneling), PasswordManager (AES encryption),
-                       #   ScheduledEmailManager, Excel/ConvertManager (exports),
-                       #   HangfireAuthorizationFilter, PermissionMgr
+                       #   SSHProxy (SSH tunneling), PasswordManager (AES-GCM),
+                       #   ScheduledEmailManager, ScheduleManager (Hangfire jobs),
+                       #   OrganisationInviteManager (invite emails),
+                       #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
-                       #   Query, ScheduleReport, UserDatabaseConnection, Organisation, ...
-  Migrations/          # EF Core migrations for the app's own database
+                       #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...
+  Migrations/          # EF Core migrations (single Initial migration)
   Services/            # Email sending (MailKit) services
-  Views/               # Razor views (MVC)
+  Views/               # Razor views (MVC, legacy UI)
   Scripts/             # Client-side JS (node graph UI: nodes.js, main.js, views.js, ...)
   Styles/              # LESS/CSS sources
   wwwroot/             # Static assets (css, images, fonts, partials)
   EmailTemplates/      # HTML templates for scheduled report emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
-docs/                  # User guides (docker, scheduling, mail, password-manager, ...)
-Dockerfile             # Multi-stage build: dotnet/sdk:6.0 -> dotnet/aspnet:6.0
-.circleci/config.yml   # CI: build, test, docker-publish
+factory/tasks.md       # Phased revival plan & task tracking
+docs/                  # Guides: dev, docker, scheduling, mail, password-manager, api
+Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
+docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
+.github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), docker image
 ```
 
 ## Technologies
 
-- **Language / runtime**: C# on .NET 6.0 (LTS). ASP.NET Core MVC for the web app.
-- **Web stack**: ASP.NET Core 6, ASP.NET Identity (cookie auth, EF stores), Razor views, plain jQuery-style client JS (no SPA framework).
-- **Data access**: Entity Framework Core 6 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
-- **Database drivers** (for user-connected databases): `System.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL).
+- **Language / runtime**: C# on .NET 10.0 (LTS). ASP.NET Core MVC for the web app.
+- **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores), Razor views (legacy UI), plus a versioned JSON API (`/api/v1`) for a future SPA frontend.
+- **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
+- **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL).
 - **SSH tunneling**: `SSH.NET` for connecting to databases over SSH (password or key file).
-- **Job scheduling / emails**: Hangfire (with Hangfire.SQLite) + MailKit for scheduled report distribution.
-- **Exports**: EPPlus / OpenXml for Excel export.
-- **Crypto**: AES-encrypted passwords stored in the app database; key file (`querytree.key`) can be user-supplied for load-balanced deployments.
-- **Testing**: xUnit + Microsoft.NET.Test.Sdk, tests live in `Tests/` and target only the `Engine` project.
-- **Serialization**: Newtonsoft.Json (the Engine's node-graph JSON uses it directly).
-- **CI/CD**: CircleCI (build, test, Docker image push to `d4software/querytree`).
+- **Job scheduling / emails**: Hangfire 1.8 (with Hangfire.SQLite) + MailKit 5 for scheduled report distribution.
+- **Exports**: DocumentFormat.OpenXml for Excel export (EPPlus was removed).
+- **Crypto**: AES-GCM-encrypted passwords stored in the app database (4-byte version tag; legacy AES-CBC blobs still readable); key file (`querytree.key`) can be user-supplied for load-balanced deployments.
+- **Serialization**: System.Text.Json throughout (Newtonsoft.Json was removed; `Engine/EngineJson.cs` keeps the engine's enum-as-numeric-string JSON shape).
+- **Testing**: xUnit — `Tests/` (engine unit tests) and `ApiTests/` (API integration tests via `Microsoft.AspNetCore.Mvc.Testing`).
+- **CI/CD**: GitHub Actions (build, both test suites with coverage, Docker image to `d4nt/query-tree`).
 
 ## Key Architectural Concepts
 
 - **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL) but not about the web app. `Tests/` covers it with mock table info.
-- **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling.
+- **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
+- **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`) wrap the same managers the MVC views use. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
 - **Configuration**: `Web/appsettings.json`; local overrides via a git-ignored `Web/usersettings.json`. Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`).
 - **Pluggable password manager**: implement the .NET interface and register in config (see `docs/password-manager.md`).
 
 ## Build / Run / Test
 
-Requires the .NET 6.0 SDK.
+Requires the .NET 10.0 SDK.
 
 ```sh
-# Run the web app from source (from the Web/ folder)
+# Run the web app from source
 dotnet run --project ./Web
 
 # Build a release binary
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
 # Run it: dotnet dist/QueryTree.dll
 
-# Run the test suite
-dotnet test ./Tests/Tests.csproj
+# Run the test suites
+dotnet test ./Tests/Tests.csproj      # engine unit tests
+dotnet test ./ApiTests/ApiTests.csproj  # API integration tests (self-contained, temp SQLite)
 
 # Docker (see docs/docker.md)
 docker build -t querytree .
+docker compose up                      # app + MSSQL + PostgreSQL + MySQL + MailHog
 ```
 
-CI runs `dotnet build ./Web/QueryTree.csproj` and `dotnet test ./Tests/Tests.csproj` in a `mcr.microsoft.com/dotnet/sdk:6.0` container (`.circleci/config.yml`).
+CI (`.github/workflows/ci.yml`) builds the web project, runs both test suites with
+coverage, and builds the Docker image on pushes to the default branch.
 
 ## Notes for Contributors
 
@@ -89,4 +112,5 @@ CI runs `dotnet build ./Web/QueryTree.csproj` and `dotnet test ./Tests/Tests.csp
 - `Web/usersettings.json` is the mechanism for local, non-committed settings overrides.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
+- The legacy MVC UI and the JSON API coexist; the UI is due to be replaced by a React SPA that consumes `/api/v1` (see `factory/tasks.md`, Phase 3).
 - License: LGPLv3 (see `LICENSE`).

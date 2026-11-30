@@ -1,4 +1,5 @@
 // Sign-in flows (design: login.html). All anonymous; they call /api/v1/auth/*.
+import { appUrl } from '../../lib/basePath';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -15,7 +16,7 @@ function AuthLayout({ children, foot, wide }: { children: ReactNode; foot?: Reac
       <main className={`auth-inner ${wide ? 'wide' : ''}`}>
         <div className="auth-brand">
           {settings.systemLogo ? (
-            <span className="brand-mark brand-mark-logo"><img src={settings.systemLogo} alt="" /></span>
+            <span className="brand-mark brand-mark-logo"><img src={appUrl(settings.systemLogo)} alt="" /></span>
           ) : (
             <span className="brand-mark">
               <IconBrand />
@@ -26,7 +27,7 @@ function AuthLayout({ children, foot, wide }: { children: ReactNode; foot?: Reac
         <div className="card auth-card">{children}</div>
         {foot && <p className="auth-foot">{foot}</p>}
         <p className="auth-links">
-          <a href="/legacy/Privacy">Privacy policy</a>
+          <a href={appUrl('/legacy/Privacy')}>Privacy policy</a>
         </p>
       </main>
     </div>

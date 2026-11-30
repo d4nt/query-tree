@@ -24,6 +24,7 @@ namespace QueryTree.Controllers
         private IOrganisationInviteManager _inviteManager;
         private IWebHostEnvironment _env;
         private IConfiguration _config;
+        private DatabaseAccessManager _accessManager;
 
 		public TeamController(
             ApplicationDbContext dbContext,
@@ -31,9 +32,11 @@ namespace QueryTree.Controllers
             IOrganisationInviteManager inviteManager,
             IWebHostEnvironment env,
             IConfiguration config,
-            UserManager<ApplicationUser> userManager)
+            UserManager<ApplicationUser> userManager,
+            DatabaseAccessManager accessManager)
             : base(userManager, dbContext)
 		{
+            _accessManager = accessManager;
             _env = env;
             _config = config;
             _emailSender = emailSender;
@@ -269,7 +272,7 @@ namespace QueryTree.Controllers
                 return NotFound("Could not find user");
             }
 
-            var user = db.ApplicationUsers.FirstOrDefault(u => u.Id == id);
+            var user = _accessManager.FindManageableUserById(CurrentUser, id);
 
             if (user == null)
             {
@@ -318,72 +321,27 @@ namespace QueryTree.Controllers
                 return NotFound("Could not find user");
             }
 
-            var user = db.ApplicationUsers.FirstOrDefault(u => u.Id == viewModel.ApplicationUserID);
+            // Same rules as the JSON API: only people connected to this organisation, and only
+            // this organisation's databases (see DatabaseAccessManager).
+            var user = _accessManager.FindManageableUserById(CurrentUser, viewModel.ApplicationUserID);
 
             if (user == null)
             {
                 return NotFound("Could not find user");
             }
 
-            if (viewModel.DatabasePermissions == null)
+            var permissions = new List<(int, UserDatabaseTypes?)>();
+            foreach (var databasePermission in viewModel.DatabasePermissions ?? new List<PermissionViewModel.DatabasePermission>())
             {
-                viewModel.DatabasePermissions = new List<PermissionViewModel.DatabasePermission>();
+                UserDatabaseTypes? access = QueryTree.Api.ApiConventions.TryParseApiEnum(databasePermission.AccessType, out UserDatabaseTypes parsed) ? parsed : null;
+                permissions.Add((databasePermission.DatabaseId, access));
             }
-            
-            var currentConnections = db.UserDatabaseConnections.Where(uc => uc.ApplicationUserID == user.Id).ToList();
-            
-            if (viewModel.IsOrganisationAdmin)
+
+            var error = _accessManager.SetMemberAccess(CurrentUser, user, viewModel.IsOrganisationAdmin, permissions);
+            if (error != null)
             {
-                // Remove any DB specific permissions
-                db.UserDatabaseConnections.RemoveWhere(uc => uc.ApplicationUserID == user.Id && uc.DatabaseConnection.OrganisationId == CurrentUser.OrganisationId);
-
-                // Create an Org Admin invite
-                db.OrganisationInvites.Add(new OrganisationInvite()
-                {
-                    InviteEmail = user.Email,
-                    OrganisationId = CurrentUser.OrganisationId,
-                    CreatedOn = DateTime.Now,
-                    CreatedBy = CurrentUser
-                });
+                return BadRequest(error);
             }
-            else
-            {
-                // modify/remove existing permissions as necessary
-                foreach(var connection in currentConnections)
-                {
-                    UserDatabaseTypes accessType;
-
-                    var databasePermission = viewModel.DatabasePermissions.FirstOrDefault(p => p.DatabaseId == connection.DatabaseConnectionID);
-                    if (databasePermission == null || databasePermission.AccessType == "None")
-                    {
-                        db.UserDatabaseConnections.Remove(connection);
-                    }
-                    else if (Enum.TryParse(databasePermission.AccessType, out accessType) && accessType != connection.Type)
-                    {
-                        connection.Type = accessType;
-                    }
-                }
-
-                var newPermissions = viewModel.DatabasePermissions
-                    .Where(p => p.AccessType != "None" && currentConnections.Any(uc => uc.DatabaseConnectionID == p.DatabaseId) == false);
-
-                foreach (var databasePermission in newPermissions)
-                {
-                    UserDatabaseTypes accessType;
-                    if (Enum.TryParse(databasePermission.AccessType, out accessType))
-                    {
-                        db.UserDatabaseConnections.Add(new UserDatabaseConnection
-                        {
-                            ApplicationUser = user,
-                            CreatedBy = CurrentUser,
-                            CreatedOn = DateTime.Now,
-                            DatabaseConnectionID = databasePermission.DatabaseId,
-                            Type = accessType
-                        });
-                    }
-                }
-            }
-            db.SaveChanges();
 
             return RedirectToAction("Index", "Team");
         }

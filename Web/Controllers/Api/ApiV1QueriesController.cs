@@ -162,6 +162,10 @@ namespace QueryTree.Api
 
         // -------------------------------------------------------------------- results
 
+        /// <summary>Most rows one results request returns (use start/length to page through more).</summary>
+        public const int MaxResultRows = 5000;
+        private const int DefaultResultRows = 100;
+
         [HttpGet("/api/v1/queries/{id:int}/results")]
         public IActionResult Results(int id, [FromQuery] int? start, [FromQuery] int? length)
         {
@@ -171,16 +175,8 @@ namespace QueryTree.Api
             if (query == null || connection == null || UserCanViewDatabase(connection) == false)
                 return ResourceNotFound();
 
-            var data = RunQuery(query, connection, start, length);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (!TryRunQuery(query, connection, Math.Max(0, start ?? 0), Math.Clamp(length ?? DefaultResultRows, 0, MaxResultRows), out var data, out var failure))
+                return failure;
 
             return Ok(new QueryResultsDto(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount));
         }
@@ -194,16 +190,8 @@ namespace QueryTree.Api
             if (query == null || connection == null || UserCanViewDatabase(connection) == false)
                 return ResourceNotFound();
 
-            var data = RunQuery(query, connection, 0, 0);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (!TryRunQuery(query, connection, 0, 0, out var data, out var failure))
+                return failure;
 
             return Ok(data.Columns.ToList());
         }
@@ -219,16 +207,8 @@ namespace QueryTree.Api
             if (query == null || connection == null || UserCanViewDatabase(connection) == false)
                 return ResourceNotFound();
 
-            var data = RunQuery(query, connection, null, null);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (!TryRunQuery(query, connection, null, null, out var data, out var failure))
+                return failure;
 
             var xlsx = ConvertManager.ToExcel(data);
             return File(xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "export.xlsx");
@@ -263,23 +243,60 @@ namespace QueryTree.Api
             q.LastEditedOn,
             q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != Enums.FrequencyScheduled.None);
 
-        private QueryResponse RunQuery(Query query, DatabaseConnection connection, int? start, int? length)
+        /// <summary>
+        /// Runs a saved query. On failure <paramref name="failure"/> is the error response:
+        /// 422 <c>invalid_definition</c> when the saved definition can't be run at all (a
+        /// stored-data problem), 502 <c>upstream_error</c> when the database rejected the query.
+        /// </summary>
+        private bool TryRunQuery(Query query, DatabaseConnection connection, int? start, int? length,
+            out QueryResponse data, out IActionResult failure)
         {
-            if (string.IsNullOrWhiteSpace(query.QueryDefinition))
+            data = null!;
+            failure = null!;
+
+            string? nodes = null, selectedNodeId = null;
+            if (!string.IsNullOrWhiteSpace(query.QueryDefinition))
             {
-                return new QueryResponse { Status = "error", ErrorText = "This query has no definition." };
+                try
+                {
+                    var definition = JsonNode.Parse(query.QueryDefinition);
+                    nodes = definition?["Nodes"]?.ToJsonString();
+                    selectedNodeId = definition?["SelectedNodeId"]?.ToString();
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // Not JSON: reported below like any other unusable definition.
+                }
+                catch (InvalidOperationException)
+                {
+                    // JSON, but not an object with those keys.
+                }
             }
 
-            var definition = JsonNode.Parse(query.QueryDefinition);
-            var nodes = definition?["Nodes"]?.ToJsonString();
-            var selectedNodeId = definition?["SelectedNodeId"]?.ToString();
-
-            if (nodes == null || selectedNodeId == null)
+            if (nodes == null || string.IsNullOrEmpty(selectedNodeId))
             {
-                return new QueryResponse { Status = "error", ErrorText = "The query definition is missing Nodes or SelectedNodeId." };
+                failure = new ObjectResult(ApiConventions.Envelope(
+                    ApiConventions.InvalidDefinition,
+                    "This report's saved definition is missing or unreadable. Open it in the builder and save it again."))
+                {
+                    StatusCode = StatusCodes.Status422UnprocessableEntity
+                };
+                return false;
             }
 
-            return DbMgr.GetData(connection, nodes, selectedNodeId, start, length);
+            data = DbMgr.GetData(connection, nodes, selectedNodeId, start, length);
+            if (data.Status != "ok")
+            {
+                failure = new ObjectResult(ApiConventions.Envelope(
+                    ApiConventions.UpstreamError,
+                    data.ErrorText ?? "The query could not be executed."))
+                {
+                    StatusCode = StatusCodes.Status502BadGateway
+                };
+                return false;
+            }
+
+            return true;
         }
     }
 }

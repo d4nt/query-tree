@@ -4,6 +4,7 @@
 // carries the anti-forgery token in the X-XSRF-TOKEN header. Tokens are bound to the
 // signed-in identity, so the cached token is dropped whenever that identity changes
 // (login, logout, register).
+import { appUrl } from './basePath';
 import type {
   Account,
   AppSettings,
@@ -56,7 +57,7 @@ let csrfToken: Promise<string> | null = null;
 /** Fetches (once per identity) the anti-forgery token; the server also sets its cookie. */
 export function getCsrfToken(): Promise<string> {
   if (!csrfToken) {
-    csrfToken = fetch('/api/v1/antiforgery', { credentials: 'include' })
+    csrfToken = fetch(appUrl('/api/v1/antiforgery'), { credentials: 'include' })
       .then(async (res) => {
         if (!res.ok) throw new ApiError('internal', res.status, 'Could not fetch an anti-forgery token.');
         return ((await res.json()) as { token: string }).token;
@@ -87,7 +88,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers, credentials: 'include' });
+    res = await fetch(appUrl(path), { ...init, headers, credentials: 'include' });
   } catch {
     throw new ApiError('network', 0, 'Could not reach the server. Check your connection and try again.');
   }
@@ -193,7 +194,7 @@ export const endpoints = {
   deleteQuery: (id: number) => api<void>(`/api/v1/queries/${id}`, json('DELETE')),
   queryResults: (id: number, start: number, length: number) =>
     api<QueryResults>(`/api/v1/queries/${id}/results?start=${start}&length=${length}`),
-  exportUrl: (queryId: number) => `/api/v1/queries/${queryId}/export`,
+  exportUrl: (queryId: number) => appUrl(`/api/v1/queries/${queryId}/export`),
 
   // schedule
   getSchedule: (queryId: number) => api<Schedule>(`/api/v1/queries/${queryId}/schedule`),

@@ -114,7 +114,8 @@ namespace QueryTree.Api
             }
 
             // Database invitations sent to this address before they registered now belong to them.
-            foreach (var invitation in Db.UserDatabaseConnections.Where(u => u.InviteEmail == user.Email))
+            string lowerEmail = Emails.Normalize(email);
+            foreach (var invitation in Db.UserDatabaseConnections.Where(u => u.ApplicationUserID == null && u.InviteEmail != null && u.InviteEmail.ToLower() == lowerEmail))
             {
                 invitation.InviteEmail = null;
                 invitation.ApplicationUserID = user.Id;

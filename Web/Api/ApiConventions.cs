@@ -22,6 +22,8 @@ namespace QueryTree.Api
         public const string Validation = "validation";
         public const string Internal = "internal";
         public const string UpstreamError = "upstream_error";
+        /// <summary>A saved report definition that can't be run (422).</summary>
+        public const string InvalidDefinition = "invalid_definition";
 
         private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
         {
@@ -44,8 +46,25 @@ namespace QueryTree.Api
         /// <summary>Enum values are exposed as their (lowercased) name, e.g. "sqlserver", "daily".</summary>
         public static string ToApiString(Enum value) => value.ToString().ToLowerInvariant();
 
-        /// <summary>Parses an API string into an enum (case-insensitive), returning false when unmatched.</summary>
+        /// <summary>
+        /// Parses an API string into an enum by name (case-insensitive), returning false when
+        /// unmatched. Only member names are accepted: <see cref="Enum.TryParse{TEnum}(string?, bool, out TEnum)"/>
+        /// on its own also takes numbers ("99") and comma lists ("1,2"), which would store
+        /// values the enum doesn't define.
+        /// </summary>
         public static bool TryParseApiEnum<T>(string? value, out T result) where T : struct, Enum
-            => Enum.TryParse(value, ignoreCase: true, out result);
+        {
+            result = default;
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            foreach (var name in Enum.GetNames<T>())
+            {
+                if (string.Equals(name, value.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    result = Enum.Parse<T>(name);
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

@@ -65,6 +65,7 @@ namespace QueryTree.Api
                     c.Description,
                     c.UseSsh,
                     c.Organisation?.OrganisationName,
+                    c.OrganisationId == CurrentUser?.OrganisationId,
                     queries.Count,
                     queries.Count(q => q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != FrequencyScheduled.None),
                     PermissionsFor(c)));
@@ -330,6 +331,7 @@ namespace QueryTree.Api
             c.UseSsh ? c.SshUsername : null,
             c.UseSsh && c.UseSshKey ? c.SshKeyFileID : null,
             c.Organisation?.OrganisationName,
+            c.OrganisationId == CurrentUser?.OrganisationId,
             c.CreatedOn,
             PermissionsFor(c));
 

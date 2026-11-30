@@ -27,10 +27,24 @@ namespace QueryTree.ApiTests
     {
         public string WorkDir { get; }
 
-        public QueryTreeFactory()
+        private readonly Action<IWebHostBuilder> _configure;
+
+        /// <param name="configure">Extra host settings for one test class (e.g. a BaseUri).</param>
+        public QueryTreeFactory(Action<IWebHostBuilder> configure = null)
         {
+            _configure = configure;
             WorkDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "querytree_api_tests", Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(WorkDir);
+        }
+
+        /// <summary>Runs <paramref name="action"/> against the app database in its own scope.</summary>
+        public T WithDb<T>(Func<ApplicationDbContext, T> action)
+        {
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var result = action(db);
+            db.SaveChanges();
+            return result;
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -38,6 +52,7 @@ namespace QueryTree.ApiTests
             builder.UseSetting("ConnectionStrings:DefaultConnection", $"Filename={System.IO.Path.Combine(WorkDir, "test.db")};");
             builder.UseSetting("Passwords:Keyfile", System.IO.Path.Combine(WorkDir, "test.key"));
             builder.UseSetting("Customization:BaseUri", "");
+            _configure?.Invoke(builder);
             builder.UseSetting("RunHangfire", "false");
             builder.UseSetting("Logging__LogLevel__Default", "Debug");
             builder.UseSetting("Logging__LogLevel__Microsoft", "Debug");

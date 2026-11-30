@@ -119,6 +119,7 @@ builder.Services.AddTransient<IScheduledEmailManager, ScheduledEmailManager>();
 builder.Services.AddTransient<ScheduleManager>();
 builder.Services.AddTransient<IOrganisationInviteManager, OrganisationInviteManager>();
 builder.Services.AddTransient<DbManager>();
+builder.Services.AddScoped<DatabaseAccessManager>();
 builder.Services.AddMemoryCache();
 var app = builder.Build();
 
@@ -153,6 +154,24 @@ using (var scope = app.Services.CreateScope())
     {
         app.UseHsts();
     }
+}
+
+// Sub-folder hosting (Customization:BaseUri, e.g. "/reports"): links, redirects and the
+// SPA's <base href> are generated under that prefix. A reverse proxy may forward requests
+// with the prefix stripped (the original behaviour) or intact; both work.
+var baseUri = builder.Configuration.GetValue<string>("Customization:BaseUri")?.TrimEnd('/');
+if (!String.IsNullOrWhiteSpace(baseUri))
+{
+    var pathBase = new PathString(baseUri.StartsWith('/') ? baseUri : "/" + baseUri);
+    app.Use((context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments(pathBase, out var remaining))
+        {
+            context.Request.Path = remaining.HasValue ? remaining : new PathString("/");
+        }
+        context.Request.PathBase = pathBase;
+        return next();
+    });
 }
 
 app.UseHttpsRedirection();
@@ -204,12 +223,6 @@ app.MapControllerRoute(
 // The React SPA (built into wwwroot/) is the front door: "/" and every other path that
 // isn't an API route, MVC route or static file serves its index.html, and the client
 // router takes it from there.
-app.MapFallbackToFile("index.html");
-if (!String.IsNullOrWhiteSpace(builder.Configuration.GetValue<string>("Customization:BaseUri")))
-{
-    app.Use((context, next) => {
-        context.Request.PathBase = new PathString(builder.Configuration.GetValue<string>("Customization:BaseUri"));
-        return next();
-    });
-}
+// index.html gets a <base href> for Customization:BaseUri (see SpaIndex).
+app.MapFallback("{*path:nonfile}", context => SpaIndex.WriteAsync(context, app.Environment));
 app.Run();

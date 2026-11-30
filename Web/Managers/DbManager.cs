@@ -407,9 +407,9 @@ namespace QueryTree.Managers
                     if (column.IsPrimaryKey == false && column.Parent == null)
                     {
                         dbTable = dbModel.Tables.FirstOrDefault(t => 
-                            t.Schema == table.Schema && 
-                            ((t.Name.ToLower() + "_id") == column.Name.ToLower()) ||
-                            ((t.Name.ToLower() + "id") == column.Name.ToLower()));
+                            t.Schema == table.Schema &&
+                            ((t.Name.ToLower() + "_id") == column.Name.ToLower() ||
+                             (t.Name.ToLower() + "id") == column.Name.ToLower()));
                      
                         if (dbTable != null)
                         {

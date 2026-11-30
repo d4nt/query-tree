@@ -179,7 +179,7 @@ namespace QueryTree.Api
 
         private static DayOfWeek ParseDayOfWeek(string? value)
         {
-            if (string.IsNullOrWhiteSpace(value) == false && Enum.TryParse<DayOfWeek>(value, ignoreCase: true, out var day))
+            if (ApiConventions.TryParseApiEnum<DayOfWeek>(value, out var day))
             {
                 return day;
             }

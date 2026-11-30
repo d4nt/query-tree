@@ -1,4 +1,5 @@
 // Session + white-label settings, bootstrapped from the API.
+import { appUrl } from '../lib/basePath';
 import { createContext, useContext, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -95,22 +96,26 @@ export function useSession() {
   return auth;
 }
 
-/** Applies white-label settings (document title + extra CSS) globally. */
+/**
+ * Applies white-label settings globally. `Customization:ExtraCSS` is the URL of a stylesheet
+ * (as in the legacy UI and docs/customizing.md), loaded after the app's own CSS.
+ */
 export function useBranding() {
   const { settings } = useApp();
 
   useEffect(() => {
-    let el = document.getElementById('qt-extra-css') as HTMLStyleElement | null;
+    let el = document.getElementById('qt-extra-css') as HTMLLinkElement | null;
     if (!settings.extraCss) {
       el?.remove();
       return;
     }
     if (!el) {
-      el = document.createElement('style');
+      el = document.createElement('link');
       el.id = 'qt-extra-css';
+      el.rel = 'stylesheet';
       document.head.appendChild(el);
     }
-    el.textContent = settings.extraCss;
+    el.href = appUrl(settings.extraCss);
   }, [settings.extraCss]);
 }
 

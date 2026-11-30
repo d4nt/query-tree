@@ -28,6 +28,7 @@ namespace QueryTree.Api
         string? Description,
         bool UseSsh,
         string? OrganisationName,
+        bool OwnedByMyOrganisation,
         int QueryCount,
         int ScheduledReportCount,
         ConnectionPermissionsDto Permissions);
@@ -48,6 +49,7 @@ namespace QueryTree.Api
         string? SshUsername,
         int? SshKeyId,
         string? OrganisationName,
+        bool OwnedByMyOrganisation,
         DateTime CreatedOn,
         ConnectionPermissionsDto Permissions);
 

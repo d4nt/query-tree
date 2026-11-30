@@ -33,10 +33,15 @@ power a modern SPA frontend, but any HTTP client can use it.
 | `validation`     | 400    | Malformed body or invalid values (see `details`)               |
 | `not_found`      | 404    | Resource doesn't exist **or** caller has no access to it       |
 | `upstream_error` | 502    | The query failed against the target database                   |
+| `invalid_definition` | 422 | A saved report's definition is missing or unreadable (re-save it in a builder) |
 | `internal`       | 500    | Unexpected server error (details logged server-side only)      |
 
 The 404-for-no-access behaviour matches the existing web app: it deliberately does
 not reveal whether a resource exists.
+
+Enumeration inputs (`type`, `frequency`, `dayOfWeek`, `accessType`, …) accept member
+**names only**, case-insensitively: numbers such as `"1"` and comma lists are a `400`.
+Email addresses match case-insensitively everywhere; invitation emails are stored lower case.
 
 ## Authentication
 
@@ -225,8 +230,10 @@ Queries belong to a connection.
 }
 ```
 
+`length` defaults to 100 and is capped at 5,000 rows per request; page with `start`.
 On a query failure: `502` with `error.code = "upstream_error"` and `message` carrying
-the database error text.
+the database error text. A saved definition that can't be read (or has no
+`Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results`, `columns` and `export`.
 
 ### Schedule
 
@@ -279,6 +286,17 @@ Members (`GET /organisation/members`) carry `status` (`active` | `pending`) and 
 access types are `admin` | `reportBuilder` | `reportViewer` on both input and output.
 `POST /organisation/invites` returns `201 { "emailSent": bool }`: the invitation is
 saved even if the email can't be sent.
+
+`PUT /organisation/members/{email}` takes the invite body (`isOrganisationAdmin`,
+`databasePermissions: [{ databaseId, accessType }]`, `accessType` may also be `none`).
+It only affects **this organisation's databases**: the person must already be a member,
+have access to one of its databases, or hold a pending invitation to it (otherwise `404`);
+a `databaseId` from another organisation is a `400` and nothing is changed; their access
+to other organisations' databases is never touched. With `isOrganisationAdmin: false` the
+listed permissions replace the person's rows on this organisation's databases.
+
+Connections (list and detail) carry `ownedByMyOrganisation`: `false` for databases shared
+with you from another organisation.
 
 ## Example (curl)
 

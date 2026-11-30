@@ -1,6 +1,7 @@
 // App shell from the design mockups: fixed dark sidebar (brand, primary nav with badges,
 // organisation card) + light topbar. Pages may take over the topbar with <Topbar>
 // (breadcrumbs, status badges, actions); otherwise it shows the global search.
+import { appUrl } from '../lib/basePath';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -83,7 +84,7 @@ export function Shell() {
         <aside className="sidebar" aria-label="Primary">
           <Link to="/" className="brand">
             {settings.systemLogo ? (
-              <span className="brand-mark brand-mark-logo"><img src={settings.systemLogo} alt="" /></span>
+              <span className="brand-mark brand-mark-logo"><img src={appUrl(settings.systemLogo)} alt="" /></span>
             ) : (
               <span className="brand-mark">
                 <IconBrand />

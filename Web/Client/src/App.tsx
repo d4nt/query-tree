@@ -2,6 +2,7 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, useLocation } from 'react-router-dom';
 import { useApp, useBranding } from './state/session';
+import { BASE_PATH } from './lib/basePath';
 import { Shell } from './layout/Shell';
 import { Loading } from './components/ui';
 import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage, ConfirmEmailPage } from './pages/auth/AuthPages';
@@ -93,5 +94,6 @@ export const router = createBrowserRouter(
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Route>
-  )
+  ),
+  { basename: BASE_PATH || undefined }
 );

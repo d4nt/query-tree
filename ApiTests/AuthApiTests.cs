@@ -136,6 +136,43 @@ namespace QueryTree.ApiTests
         }
 
         [Fact]
+        public async Task Register_ClaimsDatabaseInvitationsWhateverTheirCase()
+        {
+            var inviter = await TestingAuth.CreateUserAsync(_factory, "inviter@example.com");
+            int databaseId = _factory.WithDb(db =>
+            {
+                var c = new Models.DatabaseConnection
+                {
+                    OrganisationId = inviter.OrganisationId, Name = "db", Type = Enums.DatabaseType.PostgreSQL,
+                    Server = "db.example.com", Port = 5432, Username = "u", DatabaseName = "db", CreatedOn = DateTime.UtcNow
+                };
+                db.DatabaseConnections.Add(c);
+                db.SaveChanges();
+                // an invitation stored before emails were normalised
+                db.UserDatabaseConnections.Add(new Models.UserDatabaseConnection
+                {
+                    DatabaseConnectionID = c.DatabaseConnectionID, InviteEmail = "Invited.Person@Example.com",
+                    Type = Models.UserDatabaseTypes.ReportViewer, CreatedOn = DateTime.UtcNow
+                });
+                return c.DatabaseConnectionID;
+            });
+
+            using var response = await PostAnonymousAsync("/api/v1/auth/register", new
+            {
+                firstName = "Invited",
+                lastName = "Person",
+                organisationName = "Their Org",
+                email = "invited.person@EXAMPLE.com",
+                password = TestingAuth.Password
+            });
+
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            var row = _factory.WithDb(db => db.UserDatabaseConnections.Single(uc => uc.DatabaseConnectionID == databaseId));
+            Assert.Null(row.InviteEmail);
+            Assert.NotNull(row.ApplicationUserID);
+        }
+
+        [Fact]
         public async Task Register_WithWeakPassword_ReturnsFieldDetails()
         {
             using var response = await PostAnonymousAsync("/api/v1/auth/register", new

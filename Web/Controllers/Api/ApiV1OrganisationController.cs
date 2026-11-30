@@ -20,16 +20,19 @@ namespace QueryTree.Api
     public sealed class ApiV1OrganisationController : ApiV1Controller
     {
         private readonly IOrganisationInviteManager _inviteManager;
+        private readonly DatabaseAccessManager _accessManager;
 
         public ApiV1OrganisationController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
             IPasswordManager passwordManager,
             DbManager dbManager,
-            IOrganisationInviteManager inviteManager)
+            IOrganisationInviteManager inviteManager,
+            DatabaseAccessManager accessManager)
             : base(dbContext, userManager, passwordManager, dbManager)
         {
             _inviteManager = inviteManager;
+            _accessManager = accessManager;
         }
 
         [HttpGet("/api/v1/organisation")]
@@ -151,10 +154,11 @@ namespace QueryTree.Api
             var user = CurrentUser;
             if (user == null) return Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(request.Email) || IsEmail(request.Email) == false)
+            if (string.IsNullOrWhiteSpace(request.Email) || IsEmail(request.Email.Trim()) == false)
                 return Validation("a valid email address is required.", "email");
+            string inviteEmail = Emails.Normalize(request.Email);
 
-            if (string.Compare(user.Email, request.Email, true) == 0)
+            if (string.Compare(user.Email, inviteEmail, true) == 0)
                 return Validation("You can't invite yourself.", "email");
 
             if (request.IsOrganisationAdmin == false &&
@@ -163,16 +167,32 @@ namespace QueryTree.Api
                 return Validation("You must give the user access to at least one database or make them an organisation admin.", "databasePermissions");
             }
 
-            if (Db.ApplicationUsers.Any(u => u.Email.ToLower() == request.Email.ToLower() && u.OrganisationId == user.OrganisationId))
+            if (Db.ApplicationUsers.Any(u => u.Email.ToLower() == inviteEmail && u.OrganisationId == user.OrganisationId))
                 return Validation("That user is already a member of your team.", "email");
 
-            var targetUser = Db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, request.Email, true) == 0);
+            // Validate every requested permission before changing anything.
+            var grants = new List<(int DatabaseId, UserDatabaseTypes Access)>();
+            if (!request.IsOrganisationAdmin)
+            {
+                foreach (var permission in request.DatabasePermissions!.Where(p => p.AccessType != null))
+                {
+                    if (!ApiAccess.TryParse(permission.AccessType, out var accessType))
+                        return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "databasePermissions");
+
+                    if (!Db.DatabaseConnections.Any(d => d.DatabaseConnectionID == permission.DatabaseId && d.OrganisationId == user.OrganisationId))
+                        return Validation("databaseId does not reference a database in your organisation.", "databasePermissions");
+
+                    grants.Add((permission.DatabaseId, accessType));
+                }
+            }
+
+            var targetUser = Db.ApplicationUsers.FirstOrDefault(u => u.Email != null && u.Email.ToLower() == inviteEmail);
 
             if (request.IsOrganisationAdmin)
             {
                 Db.OrganisationInvites.Add(new OrganisationInvite
                 {
-                    InviteEmail = request.Email,
+                    InviteEmail = inviteEmail,
                     OrganisationId = user.OrganisationId,
                     CreatedOn = DateTime.Now,
                     CreatedBy = user
@@ -180,33 +200,21 @@ namespace QueryTree.Api
             }
             else
             {
-                foreach (var permission in request.DatabasePermissions.Where(p => p.AccessType != null))
+                string? targetUserId = targetUser?.Id;
+                foreach (var (databaseId, accessType) in grants)
                 {
-                    if (System.Enum.TryParse<UserDatabaseTypes>(permission.AccessType, ignoreCase: true, out var accessType) == false)
-                    {
-                        return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "databasePermissions");
-                    }
-
-                    var connection = Db.DatabaseConnections.FirstOrDefault(d => d.DatabaseConnectionID == permission.DatabaseId && d.OrganisationId == user.OrganisationId);
-                    if (connection == null)
-                        return Validation("databaseId does not reference a database in your organisation.", "databasePermissions");
-
-                    // Remove any previous access rows for this database
-                    string? targetUserId = targetUser?.Id;
-                    string lowerEmail = request.Email.ToLower();
-                    var previousPermissions = Db.UserDatabaseConnections
-                        .Where(uc => uc.DatabaseConnectionID == permission.DatabaseId && (uc.ApplicationUserID == targetUserId || (uc.InviteEmail != null && uc.InviteEmail.ToLower() == lowerEmail)));
-                    if (previousPermissions.Any())
-                        Db.UserDatabaseConnections.RemoveRange(previousPermissions);
+                    // Replace any previous access row for this database.
+                    Db.UserDatabaseConnections.RemoveWhere(uc => uc.DatabaseConnectionID == databaseId &&
+                        (uc.ApplicationUserID == targetUserId || (uc.InviteEmail != null && uc.InviteEmail.ToLower() == inviteEmail)));
 
                     Db.UserDatabaseConnections.Add(new UserDatabaseConnection
                     {
                         CreatedBy = user,
                         CreatedOn = DateTime.Now,
-                        DatabaseConnectionID = permission.DatabaseId,
+                        DatabaseConnectionID = databaseId,
                         Type = accessType,
                         ApplicationUser = targetUser,
-                        InviteEmail = targetUser == null ? request.Email : null
+                        InviteEmail = targetUser == null ? inviteEmail : null
                     });
                 }
             }
@@ -215,9 +223,9 @@ namespace QueryTree.Api
 
             string inviteUrl = SpaUrl(targetUser != null
                 ? SpaLinks.Invitations()
-                : SpaLinks.Register(request.Email));
+                : SpaLinks.Register(inviteEmail));
             // The invitation is saved either way; a mail failure is reported, not fatal.
-            bool emailSent = TrySendInvite(user.Email!, request.Email, targetUser != null, inviteUrl);
+            bool emailSent = TrySendInvite(user.Email!, inviteEmail, targetUser != null, inviteUrl);
 
             return StatusCode(StatusCodes.Status201Created, new { emailSent });
         }
@@ -228,68 +236,33 @@ namespace QueryTree.Api
             var user = CurrentUser;
             if (user == null) return Unauthorized();
 
-            var target = Db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, email, true) == 0);
-            if (target == null) return ResourceNotFound();
-
             if (string.Compare(user.Email, email, true) == 0)
                 return Validation("You can't change your own membership.", "email");
 
-            var currentConnections = Db.UserDatabaseConnections.Where(uc => uc.ApplicationUserID == target.Id).ToList();
+            // Only people already connected to this organisation can be edited; anyone else
+            // is "not found" (and their access elsewhere is never touched).
+            var target = _accessManager.FindManageableUser(user, email);
+            if (target == null) return ResourceNotFound();
 
-            if (request.IsOrganisationAdmin)
+            var permissions = new List<(int, UserDatabaseTypes?)>();
+            foreach (var permission in request.DatabasePermissions ?? new List<MemberPermissionDto>())
             {
-                // Promote to organisation admin: drop per-database rows and re-invite as admin.
-                Db.UserDatabaseConnections.RemoveWhere(uc => uc.ApplicationUserID == target.Id && uc.DatabaseConnection.OrganisationId == user.OrganisationId);
-
-                Db.OrganisationInvites.Add(new OrganisationInvite
+                if (permission.AccessType == null || permission.AccessType.Equals("none", StringComparison.OrdinalIgnoreCase))
                 {
-                    InviteEmail = target.Email,
-                    OrganisationId = user.OrganisationId,
-                    CreatedOn = DateTime.Now,
-                    CreatedBy = user
-                });
-            }
-            else
-            {
-                var permissions = request.DatabasePermissions ?? new List<MemberPermissionDto>();
-
-                foreach (var connection in currentConnections)
-                {
-                    var permission = permissions.FirstOrDefault(p => p.DatabaseId == connection.DatabaseConnectionID);
-                    if (permission == null || permission.AccessType == null || permission.AccessType.Equals("None", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Db.UserDatabaseConnections.Remove(connection);
-                    }
-                    else if (System.Enum.TryParse<UserDatabaseTypes>(permission.AccessType, ignoreCase: true, out var accessType) && accessType != connection.Type)
-                    {
-                        connection.Type = accessType;
-                    }
+                    permissions.Add((permission.DatabaseId, null));
                 }
-
-                var newPermissions = permissions
-                    .Where(p => p.AccessType != null &&
-                               p.AccessType.Equals("None", StringComparison.OrdinalIgnoreCase) == false &&
-                               currentConnections.Any(uc => uc.DatabaseConnectionID == p.DatabaseId) == false);
-
-                foreach (var permission in newPermissions)
+                else if (ApiAccess.TryParse(permission.AccessType, out var accessType))
                 {
-                    if (System.Enum.TryParse<UserDatabaseTypes>(permission.AccessType, ignoreCase: true, out var accessType) == false)
-                    {
-                        return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "databasePermissions");
-                    }
-
-                    Db.UserDatabaseConnections.Add(new UserDatabaseConnection
-                    {
-                        ApplicationUser = target,
-                        CreatedBy = user,
-                        CreatedOn = DateTime.Now,
-                        DatabaseConnectionID = permission.DatabaseId,
-                        Type = accessType
-                    });
+                    permissions.Add((permission.DatabaseId, accessType));
+                }
+                else
+                {
+                    return Validation("accessType must be one of: admin, reportBuilder, reportViewer, none.", "databasePermissions");
                 }
             }
 
-            Db.SaveChanges();
+            var error = _accessManager.SetMemberAccess(user, target, request.IsOrganisationAdmin, permissions);
+            if (error != null) return Validation(error, "databasePermissions");
 
             return Ok();
         }
@@ -303,9 +276,10 @@ namespace QueryTree.Api
             if (string.IsNullOrWhiteSpace(email))
                 return Validation("email is required.");
 
-            var target = Db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, email, true) == 0);
-            var orgInvite = Db.OrganisationInvites.FirstOrDefault(oi => oi.InviteEmail == email && oi.AcceptedOn == null && oi.RejectedOn == null && oi.OrganisationId == user.OrganisationId);
-            var dbInvite = Db.UserDatabaseConnections.FirstOrDefault(uc => uc.ApplicationUserID == null && uc.DatabaseConnection.OrganisationId == user.OrganisationId && uc.InviteEmail == email);
+            email = Emails.Normalize(email);
+            var target = Db.ApplicationUsers.FirstOrDefault(u => u.Email != null && u.Email.ToLower() == email);
+            var orgInvite = Db.OrganisationInvites.FirstOrDefault(oi => oi.InviteEmail.ToLower() == email && oi.AcceptedOn == null && oi.RejectedOn == null && oi.OrganisationId == user.OrganisationId);
+            var dbInvite = Db.UserDatabaseConnections.FirstOrDefault(uc => uc.ApplicationUserID == null && uc.DatabaseConnection.OrganisationId == user.OrganisationId && uc.InviteEmail.ToLower() == email);
 
             if (target == null && orgInvite == null && dbInvite == null)
                 return ResourceNotFound();
@@ -328,12 +302,12 @@ namespace QueryTree.Api
             }
 
             var invites = Db.OrganisationInvites
-                .Where(oi => oi.InviteEmail == email && oi.AcceptedOn == null && oi.RejectedOn == null && oi.OrganisationId == user.OrganisationId);
+                .Where(oi => oi.InviteEmail.ToLower() == email && oi.AcceptedOn == null && oi.RejectedOn == null && oi.OrganisationId == user.OrganisationId);
             if (invites.Any())
                 Db.OrganisationInvites.RemoveRange(invites);
 
             var dbInvites = Db.UserDatabaseConnections
-                .Where(uc => uc.ApplicationUserID == null && uc.DatabaseConnection.OrganisationId == user.OrganisationId && uc.InviteEmail == email);
+                .Where(uc => uc.ApplicationUserID == null && uc.DatabaseConnection.OrganisationId == user.OrganisationId && uc.InviteEmail.ToLower() == email);
             if (dbInvites.Any())
                 Db.UserDatabaseConnections.RemoveRange(dbInvites);
 

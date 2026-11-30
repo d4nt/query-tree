@@ -56,6 +56,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   SSHProxy (SSH tunneling), PasswordManager (AES-GCM),
                        #   ScheduledEmailManager, ScheduleManager (Hangfire jobs),
                        #   OrganisationInviteManager (invite emails),
+                       #   DatabaseAccessManager (who may change whose database access),
                        #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...
@@ -140,4 +141,5 @@ coverage, and builds the Docker image on pushes to the default branch.
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
+- Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
 - License: LGPLv3 (see `LICENSE`).

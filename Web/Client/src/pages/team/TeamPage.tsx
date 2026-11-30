@@ -29,10 +29,7 @@ export function TeamPage() {
   const [invTab, setInvTab] = useState<'pending' | 'received'>('pending');
 
   // Columns: databases owned by this organisation.
-  const orgDbs: ConnectionSummary[] = useMemo(
-    () => (conns.data ?? []).filter((c) => !c.organisationName || c.organisationName === (org.data?.name ?? organisation.name)),
-    [conns.data, org.data, organisation.name]
-  );
+  const orgDbs: ConnectionSummary[] = useMemo(() => (conns.data ?? []).filter((c) => c.ownedByMyOrganisation), [conns.data]);
 
   const active = (members.data ?? []).filter((m) => m.status === 'active');
   const pending = (members.data ?? []).filter((m) => m.status === 'pending');

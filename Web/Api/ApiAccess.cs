@@ -17,6 +17,6 @@ namespace QueryTree.Api
         };
 
         public static bool TryParse(string? value, out UserDatabaseTypes type)
-            => System.Enum.TryParse(value, ignoreCase: true, out type) && System.Enum.IsDefined(type);
+            => ApiConventions.TryParseApiEnum(value, out type);
     }
 }

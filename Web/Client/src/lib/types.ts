@@ -44,6 +44,8 @@ export interface ConnectionSummary {
   description: string | null;
   useSsh: boolean;
   organisationName: string | null;
+  /** The database belongs to the signed-in user's organisation (not shared in from another). */
+  ownedByMyOrganisation: boolean;
   queryCount: number;
   scheduledReportCount: number;
   permissions: ConnectionPermissions;

@@ -81,13 +81,13 @@ namespace QueryTree.Api
             if (connection == null || UserCanManageAccess(connection) == false)
                 return ResourceNotFound();
 
-            if (!ApiV1AuthController.IsEmail(request.Email))
+            if (!ApiV1AuthController.IsEmail(request.Email?.Trim() ?? string.Empty))
                 return Validation("Enter a valid email address.", "email");
             if (!ApiAccess.TryParse(request.AccessType, out var accessType))
                 return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "accessType");
 
-            var email = request.Email.Trim();
-            var lowerEmail = email.ToLower();
+            var email = Emails.Normalize(request.Email);
+            var lowerEmail = email;
             var target = Db.ApplicationUsers.FirstOrDefault(u => u.Email != null && u.Email.ToLower() == lowerEmail);
 
             if (target != null && target.OrganisationId == connection.OrganisationId)

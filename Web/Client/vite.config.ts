@@ -9,6 +9,8 @@ const proxied = ['/api', '/Account', '/legacy', '/hangfire', '/images', '/favico
 
 export default defineConfig({
   plugins: [react()],
+  // Relative asset URLs: the server adds <base href> for sub-folder hosting (Web/Api/SpaIndex.cs).
+  base: './',
   server: {
     port: 5173,
     proxy: Object.fromEntries(proxied.map((p) => [p, { target: backend, changeOrigin: false }])),

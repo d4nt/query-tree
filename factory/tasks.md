@@ -112,6 +112,18 @@ Post-review tightening (after Phase 3 sign-off):
 - Builder ports no longer jump on hover (handle growth no longer overrides React Flow's centring transform) and have a larger hit area
 - Team page badge spacing; connection cards no longer shift on hover
 
+Code review (after Phase 3), **Batch A — correctness & security, done** (each with ApiTests):
+- **Security:** `PUT /organisation/members/{email}` (and the legacy `/legacy/Team/Edit`) let any signed-in user grant any account any role on any database in the install. The rules now live in `Managers/DatabaseAccessManager` (shared by both): only people connected to the caller's organisation, only that organisation's databases, other organisations' rows untouched, everything validated before writing
+- Enum inputs accept names only (`"99"`, `"1"`, `"a,b"` were stored as undefined values): `ApiConventions.TryParseApiEnum`, `ApiAccess.TryParse`
+- `/queries/{id}/results` capped at 5,000 rows per request (default 100); an unreadable saved definition is `422 invalid_definition` instead of a 502/500
+- Invitation emails are stored normalised (lower case) and matched case-insensitively (SQLite compared them case-sensitively): invites, member removal, registration claiming invites
+- Regression fixed: `Customization:ExtraCSS` is a stylesheet URL again (the SPA had injected it as CSS text)
+- `Customization:BaseUri` (sub-folder hosting) now works with the SPA: the server writes `<base href>` into index.html (`Web/Api/SpaIndex.cs`), the SPA builds with relative assets and prefixes API calls / router basename from it; the prefix may be stripped by the proxy or not; the BaseUri middleware now runs before auth so sign-in redirects carry it
+- Team page decides which databases are the organisation's from a new `ownedByMyOrganisation` flag instead of comparing organisation names
+- `DbManager` foreign-key heuristic: missing parentheses made the `<table>id` match ignore the schema
+
+Still to do from the review (agreed order): **B** API plumbing (current-user filter, `TryLoadConnection`/`TryLoadQuery`, error helpers, per-request permission flags, one connection request/validator, `SecretKeys`, one email validator); **C** move the rest of access management + invitation emails into managers, `FindByEmailAsync` instead of loading whole tables; **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
+
 ## Phase 4 — Engine Review (while we have the tests)
 
 - [ ] Ensure `Tests/` still pass after the .NET/JSON upgrades; expand coverage for the node types

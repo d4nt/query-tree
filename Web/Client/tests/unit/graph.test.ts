@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   AGG,
   GROUP_BY,
+  OPERATORS,
   computeColumns,
   connect,
   createNode,
@@ -17,6 +18,7 @@ import {
   relationshipsOf,
   removeNode,
   newId,
+  operatorMeta,
   parseDefinition,
   serializeDefinition,
   suggestJoin,
@@ -379,4 +381,20 @@ test('removing a Summarise group moves the calculations after it; in-place edits
   const sum = byId(nodes, 'sum');
   assert.equal(outputMove(sum, { ...sum, GroupByColumnIndexes: [2, 1] }), null);
   assert.equal(outputMove(sum, { ...sum, Name: 'Renamed' }), null);
+});
+
+test('every engine FilterOperator is offered, so saved filters keep their operator', () => {
+  // Engine/FilterNode.cs FilterOperator, in enum order.
+  const engine = [
+    'EqualTo', 'DoesNotEqual', 'GreaterThan', 'GreaterThanOrEqualTo', 'LessThan', 'LessThanOrEqualTo',
+    'StartsWith', 'EndsWith', 'Contains', 'DoesNotContain', 'IsEmpty', 'IsNotEmpty',
+    'Last24Hours', 'Next24Hours', 'Last7Days', 'Next7Days', 'ThisMonth', 'NextMonth', 'LastMonth',
+    'Last90Days', 'Next90Days', 'LastNDays', 'NextNDays',
+  ];
+  assert.deepEqual([...OPERATORS.map((o) => o.value)].sort(), [...engine].sort());
+  for (const op of engine) assert.equal(operatorMeta(op).value, op);
+  const next24 = operatorMeta('Next24Hours');
+  assert.equal(next24.label, 'in the next 24 hours');
+  assert.equal(next24.needs, 'none');
+  assert.equal(next24.dateOnly, true);
 });

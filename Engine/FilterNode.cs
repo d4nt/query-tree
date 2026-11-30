@@ -143,13 +143,13 @@ namespace QueryTree.Engine
                         switch (DatabaseType)
                         {
                             case DatabaseType.SQLServer:
-                                sql += string.Format("DATEDIFF(h, GETDATE(), {0}) BETWEEN -24 AND 0", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN DATEADD(hour, -24, GETDATE()) AND GETDATE()", filterColumnSpecifier);
                                 break;
                             case DatabaseType.PostgreSQL:
-                                sql += string.Format("(DATE_PART('day', NOW() - {0}::timestamp) * 24 + DATE_PART('hour', NOW() - {0}::timestamp)) BETWEEN -24 AND 0", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN NOW() - INTERVAL '24 hours' AND NOW()", filterColumnSpecifier);
                                 break;
                             case DatabaseType.MySQL:
-                                sql += string.Format("TIMESTAMPDIFF(HOUR, NOW(), {0}) BETWEEN -24 AND 0", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN NOW() - INTERVAL 24 HOUR AND NOW()", filterColumnSpecifier);
                                 break;
                         }
                         break;
@@ -158,13 +158,13 @@ namespace QueryTree.Engine
                         switch (DatabaseType)
                         {
                             case DatabaseType.SQLServer:
-                                sql += string.Format("DATEDIFF(d, GETDATE(), {0}) BETWEEN -90 AND -1", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN GETDATE() AND DATEADD(hour, 24, GETDATE())", filterColumnSpecifier);
                                 break;
                             case DatabaseType.PostgreSQL:
-                                sql += string.Format("{0}::date - NOW()::date BETWEEN -90 AND -1", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN NOW() AND NOW() + INTERVAL '24 hours'", filterColumnSpecifier);
                                 break;
                             case DatabaseType.MySQL:
-                                sql += string.Format("DATEDIFF(NOW(), {0}) BETWEEN -90 AND -1", filterColumnSpecifier);
+                                sql += string.Format("{0} BETWEEN NOW() AND NOW() + INTERVAL 24 HOUR", filterColumnSpecifier);
                                 break;
                         }
                         break;
@@ -179,7 +179,7 @@ namespace QueryTree.Engine
                                 sql += string.Format("{0}::date - NOW()::date BETWEEN -7 AND -1", filterColumnSpecifier);
                                 break;
                             case DatabaseType.MySQL:
-                                sql += string.Format("DATEDIFF(NOW(), {0}) BETWEEN -7 AND -1", filterColumnSpecifier);
+                                sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN -7 AND -1", filterColumnSpecifier);
                                 break;
                         }
                         break;
@@ -194,7 +194,7 @@ namespace QueryTree.Engine
                                 sql += string.Format("{0}::date - NOW()::date BETWEEN 0 AND 6", filterColumnSpecifier);
                                 break;
                             case DatabaseType.MySQL:
-                                sql += string.Format("DATEDIFF(NOW(), {0}) BETWEEN 0 AND 6", filterColumnSpecifier);
+                                sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN 0 AND 6", filterColumnSpecifier);
                                 break;
                         }
                         break;

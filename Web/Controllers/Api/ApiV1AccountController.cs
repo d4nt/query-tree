@@ -45,7 +45,9 @@ namespace QueryTree.Api
 
             user.FirstName = request.FirstName.Trim();
             user.LastName = request.LastName.Trim();
-            await Users.UpdateAsync(user);
+            var result = await Users.UpdateAsync(user);
+            if (!result.Succeeded)
+                return ValidationDetails("Your profile could not be saved.", ApiV1AuthController.IdentityErrors(result));
 
             return Ok(ToDto(user));
         }

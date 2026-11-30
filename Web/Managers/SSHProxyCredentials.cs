@@ -59,9 +59,12 @@ namespace QueryTree.Managers
                 this.PrivateKeyFile = null;
                 if (connection.UseSshKey)
                 {
-                    if (connection.SshKeyFile != null)
+                    // Only the key file's id is needed (the key itself is a stored secret), so this
+                    // works whether or not the caller loaded the SshKeyFile navigation property.
+                    var keyFileId = connection.SshKeyFile?.Id ?? connection.SshKeyFileID;
+                    if (keyFileId != null)
                     {
-                        var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(connection.SshKeyFile.Id));
+                        var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(keyFileId.Value));
                         if (data != null)
                         {
                             this.PrivateKeyFile = new PrivateKeyFile(new MemoryStream(Convert.FromBase64String(data)));

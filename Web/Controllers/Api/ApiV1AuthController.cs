@@ -134,7 +134,7 @@ namespace QueryTree.Api
 
             var user = await Users.FindByEmailAsync(request.Email.Trim());
             if (user != null)
-                await _accountEmails.SendPasswordResetAsync(user, Request);
+                await _accountEmails.TrySendPasswordResetAsync(user, Request); // failures are logged, never reported
 
             return NoContent();
         }

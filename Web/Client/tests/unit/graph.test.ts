@@ -12,6 +12,8 @@ import {
   fromEngineNodes,
   initialInputs,
   insertRelated,
+  moveColumns,
+  outputMove,
   relationshipsOf,
   removeNode,
   newId,
@@ -293,4 +295,88 @@ test('legacy numeric Extract enum values are mapped to names', () => {
   const [n] = fromEngineNodes([{ Id: 'x', Type: 'Extract', Inputs: [], StartType: '3', EndType: '5' } as NodeDef]);
   assert.equal(n.StartType, 'OnFirstOccurrenceOf');
   assert.equal(n.EndType, 'AfterNextOccurrenceOf');
+});
+
+// ------------------------------------------------------------------ column moves
+// orders columns: 0 customer_id, 1 order_date, 2 order_id, 3 status, 4 total_amount
+
+/** Applies an edit to one node the way the builder does: patch it, then move what's downstream. */
+function edit(nodes: CanvasNode[], id: string, patch: Partial<CanvasNode>): CanvasNode[] {
+  const before = nodes.find((n) => n.Id === id)!;
+  const after = { ...before, ...patch };
+  const next = nodes.map((n) => (n.Id === id ? after : n));
+  const move = outputMove(before, after);
+  return move ? moveColumns(next, id, move, computeColumns(nodes, tables)) : next;
+}
+const byId = (nodes: CanvasNode[], id: string) => nodes.find((n) => n.Id === id)!;
+const cond = (col: number, value = '100') => ({ FilterColumnIndex: col, Operator: 'GreaterThan', FilterCompareColumnIndex: null, FilterValue1: value, CaseSensitive: false });
+
+test('ticking a Select column keeps the filter after it on the same column', () => {
+  // Select keeps order_id, total_amount; the Filter is total_amount > 100 (its input position 1).
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Select', { x: 0, y: 0 }, ['o']), Id: 'sel', IncludedColumnIndexes: [2, 4], ColumnAliases: [null, 'Amount'] },
+    { ...createNode('Filter', { x: 0, y: 0 }, ['sel']), Id: 'f', Conditions: [cond(1)] },
+  ];
+  // Tick status (3): the Select now outputs order_id, status, Amount.
+  const next = edit(nodes, 'sel', { IncludedColumnIndexes: [2, 3, 4], ColumnAliases: [null, null, 'Amount'] });
+
+  const f = byId(next, 'f');
+  assert.equal(f.Conditions![0].FilterColumnIndex, 2);
+  assert.equal(computeColumns(next, tables).get('sel')![f.Conditions![0].FilterColumnIndex!].name, 'Amount');
+});
+
+test('unticking a column clears references to it and shifts the rest, through Filter and Sort', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Select', { x: 0, y: 0 }, ['o']), Id: 'sel', IncludedColumnIndexes: [1, 3, 4], ColumnAliases: [null, null, null] },
+    { ...createNode('Filter', { x: 0, y: 0 }, ['sel']), Id: 'f', Conditions: [cond(1, 'open'), cond(2)] },
+    { ...createNode('Sort', { x: 0, y: 0 }, ['f']), Id: 's', SortColumns: ['total_amount'], SortDirections: [true] },
+    { ...createNode('Summarize', { x: 0, y: 0 }, ['s']), Id: 'sum', GroupByColumnIndexes: [1, 0], GroupByFunctions: [GROUP_BY.Value, GROUP_BY.Month], AggFunctions: [AGG.Count, AGG.Total], AggColumnIndexes: [0, 2] },
+  ];
+  // Untick status (output position 1): total_amount moves from 2 to 1.
+  const next = edit(nodes, 'sel', { IncludedColumnIndexes: [1, 4], ColumnAliases: [null, null] });
+
+  assert.deepEqual(byId(next, 'f').Conditions!.map((c) => c.FilterColumnIndex), [null, 1]);
+  const sum = byId(next, 'sum');
+  // The group on status is gone with its function; order_date stays; the Total follows total_amount.
+  assert.deepEqual(sum.GroupByColumnIndexes, [0]);
+  assert.deepEqual(sum.GroupByFunctions, [GROUP_BY.Month]);
+  assert.deepEqual(sum.AggFunctions, [AGG.Count, AGG.Total]);
+  assert.deepEqual(sum.AggColumnIndexes, [0, 1]);
+  assert.ok(validateNodes(next, tables).some((i) => i.nodeId === 'f'), 'the cleared condition is flagged');
+});
+
+test('a move carries through a Join (either side) and an Extract into a chart', () => {
+  const nodes: CanvasNode[] = [
+    table('customers', 'c'),
+    table('orders', 'o'),
+    { ...createNode('Select', { x: 0, y: 0 }, ['o']), Id: 'sel', IncludedColumnIndexes: [0, 4], ColumnAliases: [null, null] },
+    // customers (2 columns) on the left, the Select on the right: total_amount is Join position 3.
+    { ...createNode('Join', { x: 0, y: 0 }, ['c', 'sel']), Id: 'j', Table1Column: 'customer_id', Table2Column: 'customer_id' },
+    { ...createNode('Extract', { x: 0, y: 0 }, ['j']), Id: 'x', InputColumnIndex: 1, ResultColumnName: 'Initial' },
+    { ...createNode('Bar Chart', { x: 0, y: 0 }, ['x']), Id: 'chart', HorizontalAxis: 'Initial', DataSeriesColumnIndexes: [3] },
+  ];
+  // Tick order_date (1) on the right side: total_amount moves to Join position 4.
+  const next = edit(nodes, 'sel', { IncludedColumnIndexes: [0, 1, 4], ColumnAliases: [null, null, null] });
+
+  assert.equal(byId(next, 'x').InputColumnIndex, 1, 'left-side columns keep their place');
+  assert.deepEqual(byId(next, 'chart').DataSeriesColumnIndexes, [4]);
+  assert.equal(computeColumns(next, tables).get('x')![4].name, 'total_amount');
+});
+
+test('removing a Summarise group moves the calculations after it; in-place edits move nothing', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Summarize', { x: 0, y: 0 }, ['o']), Id: 'sum', GroupByColumnIndexes: [3, 1], GroupByFunctions: [GROUP_BY.Value, GROUP_BY.Year], AggFunctions: [AGG.Count, AGG.Total], AggColumnIndexes: [0, 4] },
+    // output: status, Year(order_date), Count, Total total_amount -> filter on the Total (3)
+    { ...createNode('Filter', { x: 0, y: 0 }, ['sum']), Id: 'f', Conditions: [cond(3)] },
+  ];
+  const removed = edit(nodes, 'sum', { GroupByColumnIndexes: [1], GroupByFunctions: [GROUP_BY.Year] });
+  assert.equal(byId(removed, 'f').Conditions![0].FilterColumnIndex, 2);
+
+  // Changing which column a group uses keeps the count, so downstream positions stay put.
+  const sum = byId(nodes, 'sum');
+  assert.equal(outputMove(sum, { ...sum, GroupByColumnIndexes: [2, 1] }), null);
+  assert.equal(outputMove(sum, { ...sum, Name: 'Renamed' }), null);
 });

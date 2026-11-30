@@ -6,6 +6,8 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace QueryTree.ApiTests
@@ -16,8 +18,8 @@ namespace QueryTree.ApiTests
     /// </summary>
     public class AuthApiTests : IDisposable
     {
-        private readonly QueryTreeFactory _factory;
-        private readonly HttpClient _client;
+        private QueryTreeFactory _factory;
+        private HttpClient _client;
 
         public AuthApiTests()
         {
@@ -26,6 +28,14 @@ namespace QueryTree.ApiTests
         }
 
         public void Dispose() => _factory.Dispose();
+
+        /// <summary>Restarts the app with a mail server that refuses every message.</summary>
+        private void UseFailingMail()
+        {
+            _factory.Dispose();
+            _factory = new QueryTreeFactory(b => b.ConfigureTestServices(s => s.AddSingleton<IEmailSender, FailingEmailSender>()));
+            _client = _factory.CreateDefaultClient();
+        }
 
         // ------------------------------------------------------------------ helpers
 
@@ -207,6 +217,20 @@ namespace QueryTree.ApiTests
         public async Task ForgotPassword_NeverRevealsWhetherAnAccountExists()
         {
             using var unknown = await PostAnonymousAsync("/api/v1/auth/forgot-password", new { email = "nobody@example.com" });
+            Assert.Equal(HttpStatusCode.NoContent, unknown.StatusCode);
+        }
+
+        [Fact]
+        public async Task ForgotPassword_WhenMailFails_StillAnswers204ForAKnownAccount()
+        {
+            // A 500 only for registered addresses would let anyone enumerate accounts while SMTP is down.
+            UseFailingMail();
+            var user = await TestingAuth.CreateUserAsync(_factory, "known@example.com");
+
+            using var known = await PostAnonymousAsync("/api/v1/auth/forgot-password", new { email = user.Email });
+            using var unknown = await PostAnonymousAsync("/api/v1/auth/forgot-password", new { email = "nobody@example.com" });
+
+            Assert.Equal(HttpStatusCode.NoContent, known.StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, unknown.StatusCode);
         }
 

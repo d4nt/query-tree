@@ -41,12 +41,6 @@ namespace QueryTree.ApiTests
             _client = _factory.CreateDefaultClient();
         }
 
-        private sealed class FailingEmailSender : IEmailSender
-        {
-            public void SendMail(MimeMessage message) => throw new InvalidOperationException("SMTP down");
-            public void SendMail(string to, string subject, string body) => throw new InvalidOperationException("SMTP down");
-        }
-
         private async Task SignInAsync(string email = "manager@example.com")
         {
             _me = await TestingAuth.CreateUserAsync(_factory, email);
@@ -156,6 +150,28 @@ namespace QueryTree.ApiTests
             Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
             var error = (await again.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error");
             Assert.True(error.GetValue<JsonObject>("details").ContainsKey("email"));
+        }
+
+        [Fact]
+        public async Task InvitingAnOrganisationAdminTwice_KeepsOnePendingInvitation()
+        {
+            await SignInAsync();
+            for (int i = 0; i < 2; i++)
+            {
+                using var invite = await SendAsync(HttpMethod.Post, "/api/v1/organisation/invites", new { email = i == 0 ? "twice@example.com" : "Twice@example.com", isOrganisationAdmin = true });
+                Assert.Equal(HttpStatusCode.Created, invite.StatusCode);
+            }
+            Assert.Equal(1, _factory.WithDb(d => d.OrganisationInvites.Count(oi => oi.InviteEmail == "twice@example.com")));
+        }
+
+        [Fact]
+        public async Task RemoveMember_RefusesYourOwnEmail()
+        {
+            await SignInAsync();
+            using var remove = await SendAsync(HttpMethod.Delete, "/api/v1/organisation/members/" + Uri.EscapeDataString(_me.Email!.ToUpperInvariant()));
+
+            Assert.Equal(HttpStatusCode.BadRequest, remove.StatusCode);
+            Assert.Equal(_me.OrganisationId, _factory.WithDb(d => d.ApplicationUsers.Find(_me.Id).OrganisationId));
         }
 
         [Fact]

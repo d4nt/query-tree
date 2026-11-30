@@ -102,6 +102,13 @@ namespace QueryTree.ApiTests
         public void SendMail(string to, string subject, string body) { }
     }
 
+    /// <summary>A mail server that refuses every message (for testing what happens when SMTP is down).</summary>
+    public sealed class FailingEmailSender : IEmailSender
+    {
+        public void SendMail(MimeMessage message) => throw new InvalidOperationException("SMTP down");
+        public void SendMail(string to, string subject, string body) => throw new InvalidOperationException("SMTP down");
+    }
+
     /// <summary>Helpers for creating signed-in test users.</summary>
     public static class TestingAuth
     {

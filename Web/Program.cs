@@ -65,6 +65,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/login";
     options.AccessDeniedPath = "/";
+    options.ReturnUrlParameter = "returnUrl"; // the name the SPA's login page reads (Identity's default is ReturnUrl)
     options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
 });
 
@@ -226,5 +227,12 @@ app.MapControllerRoute(
 // isn't an API route, MVC route or static file serves its index.html, and the client
 // router takes it from there.
 // index.html gets a <base href> for Customization:BaseUri (see SpaIndex).
+// Unknown /api paths are a JSON 404 in the standard error envelope, not the SPA's page.
+app.Map("api/{**rest}", async context =>
+{
+    context.Response.StatusCode = StatusCodes.Status404NotFound;
+    context.Response.ContentType = "application/json";
+    await context.Response.WriteAsync(ApiConventions.ErrorJson(ApiConventions.NotFound, "There is no such API endpoint."));
+});
 app.MapFallback("{*path:nonfile}", context => SpaIndex.WriteAsync(context, app.Environment));
 app.Run();

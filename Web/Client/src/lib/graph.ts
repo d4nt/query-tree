@@ -617,7 +617,8 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
         break;
       case 'Extract':
         if (!n.ResultColumnName?.trim()) add(n, 'Name the new column.');
-        if ((n.InputColumnIndex ?? 0) >= input.length) add(n, 'Choose the column to extract from.');
+        const from = n.InputColumnIndex ?? 0;
+        if (from < 0 || from >= input.length) add(n, 'Choose the column to extract from.');
         break;
       default:
         if (!input.some((c) => c.name === n.HorizontalAxis)) add(n, 'Choose the horizontal axis column.');
@@ -730,6 +731,155 @@ export function insertRelated(
   };
   const rewired = nodes.map((n) => (n.Inputs?.includes(fromId) ? { ...n, Inputs: n.Inputs.map((i) => (i === fromId ? join.Id : i)) } : n));
   return { nodes: [...rewired, table, join], table, join };
+}
+
+// ------------------------------------------------------------------ column moves
+//
+// Several settings name an input column by its *position* (Filter conditions, Select,
+// Summarise, Extract, chart series). When a node's output columns move (a Select column is
+// ticked or unticked, a Summarise group or calculation is added or removed), every position
+// downstream must be moved with them, or the settings silently point at different columns.
+
+/** How a node's output columns moved: `oldToNew[i]` is the new position of old column i (null = gone). */
+export interface ColumnMove {
+  oldToNew: (number | null)[];
+  newLength: number;
+}
+
+const isIdentity = (m: ColumnMove) => m.newLength === m.oldToNew.length && m.oldToNew.every((v, i) => v === i);
+
+/** Positions that keep their entries in order, given which old entries survive (by index). */
+function compact(keep: boolean[]): ColumnMove {
+  let next = 0;
+  const oldToNew = keep.map((k) => (k ? next++ : null));
+  return { oldToNew, newLength: next };
+}
+
+/** Old entries matched in order to new ones (equal keys), so a removal anywhere is found. */
+function matchInOrder(before: string[], after: string[]): (number | null)[] {
+  const out: (number | null)[] = [];
+  let j = 0;
+  for (const key of before) {
+    let k = j;
+    while (k < after.length && after[k] !== key) k++;
+    if (k < after.length) {
+      out.push(k);
+      j = k + 1;
+    } else out.push(null);
+  }
+  return out;
+}
+
+/**
+ * How `after`'s output columns moved relative to `before` (the same node before and after an
+ * edit), or null when they didn't move. Select: columns follow their input column. Summarise:
+ * when groups or calculations are added or removed, the rest keep their place; an edit that
+ * keeps the count (changing a group's column) leaves positions as they are.
+ */
+export function outputMove(before: CanvasNode, after: CanvasNode): ColumnMove | null {
+  let move: ColumnMove | null = null;
+  if (before.Type === 'Select' && after.Type === 'Select') {
+    const was = before.IncludedColumnIndexes ?? [];
+    const now = after.IncludedColumnIndexes ?? [];
+    move = { oldToNew: was.map((idx) => (now.includes(idx) ? now.indexOf(idx) : null)), newLength: now.length };
+  } else if (before.Type === 'Summarize' && after.Type === 'Summarize') {
+    const groupKeys = (n: CanvasNode) => (n.GroupByColumnIndexes ?? []).map((c, i) => `${c}:${n.GroupByFunctions?.[i] ?? GROUP_BY.Value}`);
+    const aggKeys = (n: CanvasNode) => (n.AggFunctions ?? []).map((f, i) => (f === AGG.Count ? f : `${f}:${n.AggColumnIndexes?.[i]}`));
+    const sameCountOrMatched = (a: string[], b: string[]) => (a.length === b.length ? a.map((_, i) => i) : matchInOrder(a, b));
+    const g0 = groupKeys(before), g1 = groupKeys(after);
+    const a0 = aggKeys(before), a1 = aggKeys(after);
+    const groups = sameCountOrMatched(g0, g1);
+    const aggs = sameCountOrMatched(a0, a1).map((p) => (p == null ? null : g1.length + p));
+    move = { oldToNew: [...groups, ...aggs], newLength: g1.length + a1.length };
+  }
+  return move && !isIdentity(move) ? move : null;
+}
+
+/**
+ * Applies a move of `sourceId`'s output columns to everything downstream: position settings
+ * are remapped (references to removed columns are cleared, or the entry removed), and the move
+ * carries on through nodes whose output follows their input (Filter, Sort, Extract, Join,
+ * Select, Summarise). `columns` are the output columns *before* the edit (for Join offsets).
+ * Append matches columns by name and charts end the flow, so the move stops there.
+ */
+export function moveColumns(nodes: CanvasNode[], sourceId: string, move: ColumnMove, columns: Map<string, ColumnInfo[]>): CanvasNode[] {
+  const out = new Map(nodes.map((n) => [n.Id, n]));
+  const queue: [string, ColumnMove][] = [[sourceId, move]];
+  const seen = new Set<string>();
+
+  while (queue.length) {
+    const [from, m] = queue.shift()!;
+    const pos = (i: number | null | undefined): number | null => (i == null ? null : i < m.oldToNew.length ? m.oldToNew[i] : i);
+    for (const n of out.values()) {
+      const slot = (n.Inputs ?? []).indexOf(from);
+      if (slot < 0 || seen.has(`${n.Id}<${from}`)) continue;
+      seen.add(`${n.Id}<${from}`);
+      let next: CanvasNode = n;
+      let carry: ColumnMove | null = null;
+
+      if (n.Type === 'Join') {
+        const leftLen = (columns.get(n.Inputs![0]) ?? []).length;
+        const rightLen = (columns.get(n.Inputs![1]) ?? []).length;
+        carry =
+          slot === 0
+            ? { oldToNew: [...m.oldToNew, ...Array.from({ length: rightLen }, (_, j) => m.newLength + j)], newLength: m.newLength + rightLen }
+            : { oldToNew: [...Array.from({ length: leftLen }, (_, j) => j), ...m.oldToNew.map((p) => (p == null ? null : leftLen + p))], newLength: leftLen + m.newLength };
+      } else if (slot === 0) {
+        switch (n.Type) {
+          case 'Filter':
+            next = { ...n, Conditions: (n.Conditions ?? []).map((c) => ({ ...c, FilterColumnIndex: pos(c.FilterColumnIndex), FilterCompareColumnIndex: pos(c.FilterCompareColumnIndex) })) };
+            carry = m;
+            break;
+          case 'Sort':
+            carry = m;
+            break;
+          case 'Extract':
+            next = { ...n, InputColumnIndex: pos(n.InputColumnIndex ?? 0) ?? -1 };
+            carry = { oldToNew: [...m.oldToNew, m.newLength], newLength: m.newLength + 1 };
+            break;
+          case 'Select': {
+            const was = n.IncludedColumnIndexes ?? [];
+            const mapped = was.map((i) => pos(i));
+            const keep = mapped.map((p) => p != null);
+            next = {
+              ...n,
+              IncludedColumnIndexes: mapped.filter((p): p is number => p != null),
+              ColumnAliases: (n.ColumnAliases ?? []).filter((_, j) => keep[j] ?? true),
+            };
+            carry = compact(keep);
+            break;
+          }
+          case 'Summarize': {
+            const groups = (n.GroupByColumnIndexes ?? []).map((i) => pos(i));
+            const keepGroup = groups.map((p) => p != null);
+            const fns = n.AggFunctions ?? [];
+            const aggCols = fns.map((f, i) => (f === AGG.Count ? n.AggColumnIndexes?.[i] ?? 0 : pos(n.AggColumnIndexes?.[i] ?? 0)));
+            const keepAgg = aggCols.map((p, i) => fns[i] === AGG.Count || p != null);
+            next = {
+              ...n,
+              GroupByColumnIndexes: groups.filter((p): p is number => p != null),
+              GroupByFunctions: (n.GroupByFunctions ?? []).filter((_, j) => keepGroup[j] ?? true),
+              AggFunctions: fns.filter((_, j) => keepAgg[j]),
+              AggColumnIndexes: aggCols.filter((_, j) => keepAgg[j]).map((p) => p ?? 0),
+            };
+            carry = compact([...keepGroup, ...keepAgg]);
+            break;
+          }
+          case 'Append':
+            break;
+          default:
+            if (isChart(n.Type)) {
+              const series = (n.DataSeriesColumnIndexes ?? []).map((i) => pos(i)).filter((p): p is number => p != null);
+              next = { ...n, DataSeriesColumnIndexes: series };
+            }
+        }
+      }
+
+      if (next !== n) out.set(n.Id, next);
+      if (carry && !isIdentity(carry)) queue.push([n.Id, carry]);
+    }
+  }
+  return nodes.map((n) => out.get(n.Id)!);
 }
 
 // ------------------------------------------------------------------ descriptions

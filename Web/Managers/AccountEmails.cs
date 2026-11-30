@@ -44,14 +44,26 @@ namespace QueryTree.Managers
             }
         }
 
-        /// <summary>Sends the password-reset link.</summary>
-        public async Task SendPasswordResetAsync(ApplicationUser user, HttpRequest request)
+        /// <summary>
+        /// Sends the password-reset link. Returns false (and logs) when it could not be sent; callers
+        /// must not tell the requester, or a mail outage would reveal which addresses have accounts.
+        /// </summary>
+        public async Task<bool> TrySendPasswordResetAsync(ApplicationUser user, HttpRequest request)
         {
-            var code = await _users.GeneratePasswordResetTokenAsync(user);
-            var link = SpaLinks.Absolute(request, SpaLinks.ResetPassword(user.Email!, code));
-            _emailSender.SendMail(user.Email, "Reset Password",
-                "Please reset your password by clicking <a href=\"" + link + "\">here</a>. " +
-                "If you did not request this password reset, you can safely ignore it - nothing has been changed.");
+            try
+            {
+                var code = await _users.GeneratePasswordResetTokenAsync(user);
+                var link = SpaLinks.Absolute(request, SpaLinks.ResetPassword(user.Email!, code));
+                _emailSender.SendMail(user.Email, "Reset Password",
+                    "Please reset your password by clicking <a href=\"" + link + "\">here</a>. " +
+                    "If you did not request this password reset, you can safely ignore it - nothing has been changed.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "The password reset message could not be sent.");
+                return false;
+            }
         }
     }
 }

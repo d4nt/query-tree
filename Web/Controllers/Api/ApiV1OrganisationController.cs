@@ -227,6 +227,10 @@ namespace QueryTree.Api
             if (string.IsNullOrWhiteSpace(email))
                 return Validation("email is required.");
 
+            // Removing yourself would move you into a new, empty organisation (as with UpdateMember).
+            if (string.Compare(user.Email, email, true) == 0)
+                return Validation("You can't remove yourself from your team.", "email");
+
             if (!_accessManager.RemoveMember(user, email))
                 return ResourceNotFound();
 

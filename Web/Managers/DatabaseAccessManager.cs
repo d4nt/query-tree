@@ -111,7 +111,9 @@ namespace QueryTree.Managers
 
             if (asOrganisationAdmin)
             {
-                AddOrganisationInvite(caller, email);
+                // Inviting again re-sends the email but doesn't add a second pending invitation.
+                if (!HasPendingOrganisationInvite(caller.OrganisationId, email))
+                    AddOrganisationInvite(caller, email);
             }
             else
             {

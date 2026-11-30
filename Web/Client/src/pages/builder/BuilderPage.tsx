@@ -42,6 +42,8 @@ import {
   isChart,
   parseDefinition,
   removeNode as removeNodeFrom,
+  moveColumns,
+  outputMove,
   serializeDefinition,
   toEngineNodes,
   upstreamOf,
@@ -131,10 +133,19 @@ function BuilderLoaded({
     setDirty(true);
   }, []);
 
+  // When an edit moves a node's output columns (Select, Summarise), the position-based settings
+  // of the nodes after it move with them, so they keep pointing at the same columns.
   const updateNode = useCallback(
     (id: string, patch: Partial<CanvasNode> | ((n: CanvasNode) => Partial<CanvasNode>)) =>
-      mutate((ns) => ns.map((n) => (n.Id === id ? { ...n, ...(typeof patch === 'function' ? patch(n) : patch) } : n))),
-    [mutate]
+      mutate((ns) => {
+        const before = ns.find((n) => n.Id === id);
+        if (!before) return ns;
+        const after = { ...before, ...(typeof patch === 'function' ? patch(before) : patch) };
+        const next = ns.map((n) => (n.Id === id ? after : n));
+        const move = outputMove(before, after);
+        return move ? moveColumns(next, id, move, computeColumns(ns, tables)) : next;
+      }),
+    [mutate, tables]
   );
 
   const removeNode = useCallback(

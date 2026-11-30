@@ -165,6 +165,50 @@ namespace QueryTree.ApiTests
         }
 
         [Fact]
+        public async Task UnknownApiPaths_AreAJson404_EvenWhenSignedIn()
+        {
+            await SignInAsync();
+            using var response = await SendAsync(HttpMethod.Get, "/api/v1/queries/5/columns"); // removed in Batch E
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+            var error = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error");
+            Assert.Equal("not_found", error.GetValue<string>("code"));
+        }
+
+        [Fact]
+        public async Task SignedOutBrowsers_AreSentToTheSpaLogin_WithTheReturnUrlItReads()
+        {
+            var client = _factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            using var response = await client.GetAsync("/legacy/Home/Index");
+
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains("/login?returnUrl=", response.Headers.Location!.OriginalString);
+        }
+
+        [Fact]
+        public void SshKeyCredentials_AreBuilt_WhenTheKeyFileNavigationWasNotLoaded()
+        {
+            // LoadQuery and the scheduled-email job load a report's connection without its
+            // SshKeyFile; the credentials must still find the key from SshKeyFileID.
+            using var scope = _factory.Services.CreateScope();
+            var passwords = scope.ServiceProvider.GetRequiredService<IPasswordManager>();
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            passwords.SetSecret(SecretKeys.SshKeyFile(42),
+                Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(rsa.ExportRSAPrivateKeyPem())));
+
+            var connection = new DatabaseConnection
+            {
+                DatabaseConnectionID = 7, UseSsh = true, UseSshKey = true, SshUsername = "tunnel",
+                SshKeyFileID = 42, SshKeyFile = null,
+            };
+            var credentials = new SshProxyCredentials(passwords, connection);
+
+            Assert.True(credentials.UseSshKey);
+            Assert.NotNull(credentials.PrivateKeyFile);
+        }
+
+        [Fact]
         public async Task TurningSshOff_DeletesTheStoredSshPassword()
         {
             await SignInAsync();

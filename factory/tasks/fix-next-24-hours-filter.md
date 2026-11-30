@@ -1,11 +1,13 @@
 ---
 title: Fix FilterOperator.Next24Hours generating Last90Days SQL
-status: todo
+status: in-progress
 priority: p1
 initiative: engine-review
 phase: 4
 tags: [engine, bug]
+branch: task/fix-next-24-hours-filter
 created: 2026-11-30
+updated: 2026-11-30
 ---
 
 ## Context
@@ -25,3 +27,4 @@ out of its operator list until this is fixed.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).
+- 2026-11-30: started on `task/fix-next-24-hours-filter`.

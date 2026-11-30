@@ -256,13 +256,15 @@ namespace QueryTree.Engine.Tests
 
 		// The relative date operators that take no value: Next24Hours and its neighbours, pinned
 		// per dialect so a change to one window can't silently shift another. "Last" windows lie
-		// before now and "Next" windows after it (DATEDIFF(a, b) is a - b in MySQL).
+		// before now and "Next" windows after it (DATEDIFF(a, b) is a - b in MySQL). The 24-hour
+		// windows are exact ranges: hour arithmetic (DATEDIFF(h) / TIMESTAMPDIFF) rounds, so a row
+		// 40 minutes ahead would count as "in the last 24 hours".
 		[Theory]
-		[InlineData(DatabaseType.SQLServer, "Last24Hours", "DATEDIFF(h, GETDATE(), node_1.Column_4 ) BETWEEN -24 AND 0")]
-		[InlineData(DatabaseType.PostgreSQL, "Last24Hours", "node_1.Column_4 ::timestamp BETWEEN NOW() - INTERVAL '24 hours' AND NOW()")]
-		[InlineData(DatabaseType.MySQL, "Last24Hours", "TIMESTAMPDIFF(HOUR, NOW(), node_1.Column_4 ) BETWEEN -24 AND 0")]
+		[InlineData(DatabaseType.SQLServer, "Last24Hours", "node_1.Column_4  BETWEEN DATEADD(hour, -24, GETDATE()) AND GETDATE()")]
+		[InlineData(DatabaseType.PostgreSQL, "Last24Hours", "node_1.Column_4  BETWEEN NOW() - INTERVAL '24 hours' AND NOW()")]
+		[InlineData(DatabaseType.MySQL, "Last24Hours", "node_1.Column_4  BETWEEN NOW() - INTERVAL 24 HOUR AND NOW()")]
 		[InlineData(DatabaseType.SQLServer, "Next24Hours", "node_1.Column_4  BETWEEN GETDATE() AND DATEADD(hour, 24, GETDATE())")]
-		[InlineData(DatabaseType.PostgreSQL, "Next24Hours", "node_1.Column_4 ::timestamp BETWEEN NOW() AND NOW() + INTERVAL '24 hours'")]
+		[InlineData(DatabaseType.PostgreSQL, "Next24Hours", "node_1.Column_4  BETWEEN NOW() AND NOW() + INTERVAL '24 hours'")]
 		[InlineData(DatabaseType.MySQL, "Next24Hours", "node_1.Column_4  BETWEEN NOW() AND NOW() + INTERVAL 24 HOUR")]
 		[InlineData(DatabaseType.SQLServer, "Last7Days", "DATEDIFF(d, GETDATE(), node_1.Column_4 ) BETWEEN -7 AND -1")]
 		[InlineData(DatabaseType.PostgreSQL, "Last7Days", "node_1.Column_4 ::date - NOW()::date BETWEEN -7 AND -1")]

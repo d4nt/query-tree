@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -52,7 +52,6 @@ namespace QueryTree.ApiTests
             builder.UseSetting("ConnectionStrings:DefaultConnection", $"Filename={System.IO.Path.Combine(WorkDir, "test.db")};");
             builder.UseSetting("Passwords:Keyfile", System.IO.Path.Combine(WorkDir, "test.key"));
             builder.UseSetting("Customization:BaseUri", "");
-            _configure?.Invoke(builder);
             builder.UseSetting("RunHangfire", "false");
             builder.UseSetting("Logging__LogLevel__Default", "Debug");
             builder.UseSetting("Logging__LogLevel__Microsoft", "Debug");
@@ -64,6 +63,9 @@ namespace QueryTree.ApiTests
                 if (descriptor != null) services.Remove(descriptor);
                 services.AddSingleton<IEmailSender>(_ => new NoOpEmailSender());
             });
+
+            // Last, so a test's own settings and services win over the defaults above.
+            _configure?.Invoke(builder);
         }
 
         public void Dispose()

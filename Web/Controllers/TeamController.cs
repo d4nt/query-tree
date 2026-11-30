@@ -205,7 +205,7 @@ namespace QueryTree.Controllers
                 return View(viewModel);
             }
 
-            var targettedUser = db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, viewModel.Email, true) == 0);
+            var targettedUser = _accessManager.FindUserByEmail(viewModel.Email);
 
             if (viewModel.IsOrganisationAdmin)
             {
@@ -359,7 +359,7 @@ namespace QueryTree.Controllers
                 return NotFound("Could not find user");
             }
 
-            var user = db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, email, true) == 0);
+            var user = _accessManager.FindUserByEmail(email);
             var invite = db.OrganisationInvites.FirstOrDefault(oi => oi.InviteEmail == email && oi.AcceptedOn == null && oi.RejectedOn == null);
             var dbInvite = db.UserDatabaseConnections.FirstOrDefault(uc => uc.ApplicationUserID == null && uc.DatabaseConnection.OrganisationId == CurrentUser.OrganisationId && uc.InviteEmail == email);
 
@@ -386,7 +386,7 @@ namespace QueryTree.Controllers
                 return NotFound("Could not find user");
             }
 
-            var user = db.ApplicationUsers.AsEnumerable().FirstOrDefault(u => string.Compare(u.Email, email, true) == 0);
+            var user = _accessManager.FindUserByEmail(email);
             if (user != null)
             {
                 if (user.OrganisationId == CurrentUser.OrganisationId)

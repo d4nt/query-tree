@@ -18,14 +18,17 @@ namespace QueryTree.Api
     public sealed class ApiV1ConnectionUsersController : ApiV1Controller
     {
         private readonly IOrganisationInviteManager _inviteManager;
+        private readonly DatabaseAccessManager _accessManager;
 
         public ApiV1ConnectionUsersController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IOrganisationInviteManager inviteManager)
+            IOrganisationInviteManager inviteManager,
+            DatabaseAccessManager accessManager)
             : base(dbContext, userManager)
         {
             _inviteManager = inviteManager;
+            _accessManager = accessManager;
         }
 
         [HttpGet("/api/v1/connections/{id:int}/users")]
@@ -80,50 +83,16 @@ namespace QueryTree.Api
                 return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "accessType");
 
             var email = Emails.Normalize(request.Email);
-            var lowerEmail = email;
-            var target = Db.ApplicationUsers.FirstOrDefault(u => u.Email != null && u.Email.ToLower() == lowerEmail);
+            var change = _accessManager.GrantDatabaseAccess(user, connection, email, accessType);
+            if (change.Error != null) return Validation(change.Error, change.ErrorField);
 
-            if (target != null && target.OrganisationId == connection.OrganisationId)
-                return Validation("This person is a member of the organisation and already has full access.", "email");
+            // A change of role needs no email; new access gets an invitation (access is
+            // granted either way, and the client says if the email didn't go out).
+            if (!change.Created) return NoContent();
 
-            var existing = Db.UserDatabaseConnections
-                .Where(uc => uc.DatabaseConnectionID == id &&
-                             ((target != null && uc.ApplicationUserID == target.Id) ||
-                              (uc.InviteEmail != null && uc.InviteEmail.ToLower() == lowerEmail)))
-                .ToList();
-
-            if (existing.Count > 0)
-            {
-                existing[0].Type = accessType;
-                Db.UserDatabaseConnections.RemoveRange(existing.Skip(1));
-                Db.SaveChanges();
-                return NoContent();
-            }
-
-            Db.UserDatabaseConnections.Add(new UserDatabaseConnection
-            {
-                DatabaseConnectionID = id,
-                Type = accessType,
-                ApplicationUser = target,
-                InviteEmail = target == null ? email : null,
-                CreatedBy = user,
-                CreatedOn = DateTime.Now
-            });
-            Db.SaveChanges();
-
-            var url = SpaUrl(target != null ? SpaLinks.Connection(id) : SpaLinks.Register(email));
-            bool emailSent;
-            try
-            {
-                _inviteManager.SendInviteEmail(user.Email!, email, target != null, url);
-                emailSent = true;
-            }
-            catch (Exception)
-            {
-                // Access is granted either way; the client tells the user the email didn't go out.
-                emailSent = false;
-            }
-
+            bool registered = change.Account != null;
+            var url = SpaUrl(registered ? SpaLinks.Connection(id) : SpaLinks.Register(email));
+            bool emailSent = _inviteManager.TrySendInviteEmail(user.Email!, email, registered, url);
             return Ok(new { emailSent });
         }
 
@@ -133,18 +102,7 @@ namespace QueryTree.Api
             var connection = LoadConnection(id, DatabaseAccess.Admin);
             if (connection == null) return ResourceNotFound();
 
-            var lowerEmail = (email ?? string.Empty).ToLower();
-            var rows = Db.UserDatabaseConnections
-                .Include(uc => uc.ApplicationUser)
-                .Where(uc => uc.DatabaseConnectionID == id &&
-                             ((uc.ApplicationUser != null && uc.ApplicationUser.Email!.ToLower() == lowerEmail) ||
-                              (uc.InviteEmail != null && uc.InviteEmail.ToLower() == lowerEmail)))
-                .ToList();
-
-            if (rows.Count == 0) return ResourceNotFound();
-
-            Db.UserDatabaseConnections.RemoveRange(rows);
-            Db.SaveChanges();
+            if (!_accessManager.RevokeDatabaseAccess(id, email ?? string.Empty)) return ResourceNotFound();
             return NoContent();
         }
 

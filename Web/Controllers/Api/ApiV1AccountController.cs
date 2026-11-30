@@ -76,22 +76,12 @@ namespace QueryTree.Api
 
         /// <summary>(Re)sends the email-confirmation link to the signed-in user.</summary>
         [HttpPost("/api/v1/account/confirmation-email")]
-        public async Task<IActionResult> SendConfirmation([FromServices] QueryTree.IEmailSender emailSender)
+        public async Task<IActionResult> SendConfirmation([FromServices] AccountEmails accountEmails)
         {
-            var user = Me;
-            if (user.EmailConfirmed) return Validation("Your email address is already confirmed.");
+            if (Me.EmailConfirmed) return Validation("Your email address is already confirmed.");
 
-            try
-            {
-                var code = await Users.GenerateEmailConfirmationTokenAsync(user);
-                var link = SpaUrl(SpaLinks.ConfirmEmail(user.Id, code));
-                emailSender.SendMail(user.Email, "Confirm your email",
-                    "Please confirm your QueryTree account by clicking <a href=\"" + link + "\">here</a>.");
-            }
-            catch (Exception)
-            {
+            if (!await accountEmails.TrySendConfirmationAsync(Me, Request))
                 return ServerError("The confirmation email could not be sent. Check the mail server settings (see docs/mail.md).");
-            }
 
             return NoContent();
         }

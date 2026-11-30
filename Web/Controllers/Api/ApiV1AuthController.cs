@@ -24,19 +24,22 @@ namespace QueryTree.Api
     public sealed class ApiV1AuthController : ApiV1Controller
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
-        private readonly IEmailSender _emailSender;
+        private readonly AccountEmails _accountEmails;
+        private readonly InvitationManager _invitations;
         private readonly ILogger<ApiV1AuthController> _logger;
 
         public ApiV1AuthController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
             SignInManager<ApplicationUser> signInManager,
-            IEmailSender emailSender,
+            AccountEmails accountEmails,
+            InvitationManager invitations,
             ILogger<ApiV1AuthController> logger)
             : base(dbContext, userManager)
         {
             _signInManager = signInManager;
-            _emailSender = emailSender;
+            _accountEmails = accountEmails;
+            _invitations = invitations;
             _logger = logger;
         }
 
@@ -111,19 +114,13 @@ namespace QueryTree.Api
             }
 
             // Database invitations sent to this address before they registered now belong to them.
-            string lowerEmail = Emails.Normalize(email);
-            foreach (var invitation in Db.UserDatabaseConnections.Where(u => u.ApplicationUserID == null && u.InviteEmail != null && u.InviteEmail.ToLower() == lowerEmail))
-            {
-                invitation.InviteEmail = null;
-                invitation.ApplicationUserID = user.Id;
-            }
-            Db.SaveChanges();
+            _invitations.ClaimDatabaseInvites(user);
 
             await _signInManager.SignInAsync(user, isPersistent: false);
 
             // Confirmation is informational (sign-in doesn't require it), so a mail failure
             // must not fail the registration.
-            await TrySendConfirmationAsync(user);
+            await _accountEmails.TrySendConfirmationAsync(user, Request);
             return NoContent();
         }
 
@@ -137,13 +134,7 @@ namespace QueryTree.Api
 
             var user = await Users.FindByEmailAsync(request.Email.Trim());
             if (user != null)
-            {
-                var code = await Users.GeneratePasswordResetTokenAsync(user);
-                var link = SpaUrl(SpaLinks.ResetPassword(user.Email!, code));
-                _emailSender.SendMail(user.Email, "Reset Password",
-                    "Please reset your password by clicking <a href=\"" + link + "\">here</a>. " +
-                    "If you did not request this password reset, you can safely ignore it - nothing has been changed.");
-            }
+                await _accountEmails.SendPasswordResetAsync(user, Request);
 
             return NoContent();
         }
@@ -189,23 +180,6 @@ namespace QueryTree.Api
         }
 
         // --------------------------------------------------------------------- helpers
-
-        internal async Task<bool> TrySendConfirmationAsync(ApplicationUser user)
-        {
-            try
-            {
-                var code = await Users.GenerateEmailConfirmationTokenAsync(user);
-                var link = SpaUrl(SpaLinks.ConfirmEmail(user.Id, code));
-                _emailSender.SendMail(user.Email, "Confirm your email",
-                    "Please confirm your QueryTree account by clicking <a href=\"" + link + "\">here</a>.");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not send the email confirmation message.");
-                return false;
-            }
-        }
 
         /// <summary>Maps Identity errors onto the request fields they concern.</summary>
         internal static Dictionary<string, string[]> IdentityErrors(IdentityResult result, string passwordField = "password")

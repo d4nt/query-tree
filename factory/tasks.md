@@ -131,7 +131,15 @@ Code review (after Phase 3), **Batch A — correctness & security, done** (each 
 - `SecretKeys` for password-manager names (15 hand-built strings, legacy controllers included); `Emails.IsValid` is the one email rule (org invites used a stricter legacy regex than connection users / the SPA, schedule recipients a third)
 - Bugs found: `PasswordManager.DeleteSecret` never saved, so switching a connection off SSH (or to a key) left the SSH password stored; schedule recipients had every space deleted before validation (`two words@x.com` was accepted as `twowords@x.com`)
 
-Still to do from the review (agreed order): **C** move the rest of access management + invitation emails into managers, `FindByEmailAsync` instead of loading whole tables; **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
+**Batch C — business logic out of the controllers, done:**
+- `DatabaseAccessManager` now owns every write to who-can-see-what: `Invite`, `GrantDatabaseAccess` / `RevokeDatabaseAccess` (connection Users tab), `SetMemberAccess`, `RemoveMember`; one private `SetRole` writes per-database rows for both the organisation invite and the Users tab (they had separate copies). Errors come back as `AccessChange` (message + field)
+- `InvitationManager`: invitations received (list, accept / decline organisation and database invitations, claim on registration). `GET /invitations` filters in SQL with one join instead of loading every pending invite in the install and looking up each organisation (N+1)
+- Emails: `IOrganisationInviteManager.TrySendInviteEmail` (logs and returns false; was duplicated, and the Users tab logged nothing); `AccountEmails` for confirmation and password-reset mails (was duplicated in Auth/Account, and the unused `bool` result is now what `POST /account/confirmation-email` answers on)
+- Account lookups by email go through Identity's indexed normalised email (`DatabaseAccessManager.FindUserByEmail`); the legacy Team pages' three `AsEnumerable()` whole-table scans too
+- Behaviour: `DELETE /organisation/members/{email}` is a 404 for a registered person with no link to the organisation (was a 204 that did nothing)
+- ApiTests: the factory's per-test hook now runs after its defaults (a test can replace the mail sender); new `AccessManagementApiTests` (mail failures, any-case account matching, role changes send no invite, invitations grouped per organisation, remove-member)
+
+Still to do from the review (agreed order): **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
 
 ## Phase 4 — Engine Review (while we have the tests)
 

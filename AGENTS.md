@@ -58,7 +58,9 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   SSHProxy (SSH tunneling), PasswordManager (AES-GCM),
                        #   ScheduledEmailManager, ScheduleManager (Hangfire jobs),
                        #   OrganisationInviteManager (invite emails),
-                       #   DatabaseAccessManager (who may change whose database access),
+                       #   DatabaseAccessManager (invite, grant/revoke, member access, remove),
+                       #   InvitationManager (invitations received: list, accept, decline, claim),
+                       #   AccountEmails (confirmation / password-reset emails),
                        #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...
@@ -142,7 +144,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
-- New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`.
+- New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`. Access and invitation rules belong in `DatabaseAccessManager` / `InvitationManager`, not in controllers; look accounts up by email with `DatabaseAccessManager.FindUserByEmail` / `UserManager.FindByEmailAsync` (indexed, any case).
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
 - License: LGPLv3 (see `LICENSE`).

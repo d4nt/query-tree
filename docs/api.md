@@ -275,7 +275,7 @@ Schedule body:
 | GET    | `/organisation/members`               | List members                    |
 | POST   | `/organisation/invites`               | Invite a user by email          |
 | PUT    | `/organisation/members/{email}`       | Change a member's permissions   |
-| DELETE | `/organisation/members/{email}`       | Remove a member (by email)      |
+| DELETE | `/organisation/members/{email}`       | Remove a member (by email, any case): a member moves to an organisation of their own; their roles and pending invitations on this organisation's databases go. 404 for someone with no link to the organisation |
 | GET    | `/invitations`                        | Invites this user has received  |
 | POST   | `/invitations/organisations/{id}/accept` | Join that organisation (if you're its only member, your current organisation's databases move with you) |
 | POST   | `/invitations/organisations/{id}/decline` | Decline |

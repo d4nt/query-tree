@@ -120,6 +120,8 @@ builder.Services.AddTransient<ScheduleManager>();
 builder.Services.AddTransient<IOrganisationInviteManager, OrganisationInviteManager>();
 builder.Services.AddTransient<DbManager>();
 builder.Services.AddScoped<DatabaseAccessManager>();
+builder.Services.AddScoped<InvitationManager>();
+builder.Services.AddScoped<AccountEmails>();
 builder.Services.AddMemoryCache();
 var app = builder.Build();
 

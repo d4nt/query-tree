@@ -143,18 +143,6 @@ namespace QueryTree.Api
             return Ok(QueryResultsDto.From(data));
         }
 
-        [HttpGet("/api/v1/queries/{id:int}/columns")]
-        public IActionResult Columns(int id)
-        {
-            var query = LoadQuery(id, DatabaseAccess.View);
-            if (query == null) return ResourceNotFound();
-
-            if (!TryRunQuery(query, 0, 0, out var data, out var failure))
-                return failure;
-
-            return Ok(data.Columns.ToList());
-        }
-
         // --------------------------------------------------------------------- export
 
         [HttpGet("/api/v1/queries/{id:int}/export")]

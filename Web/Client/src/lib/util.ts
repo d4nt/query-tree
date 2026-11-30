@@ -1,5 +1,5 @@
 // Small shared helpers: formatting, DB type metadata, roles.
-import type { CellValue } from './types';
+import type { AccessType, CellValue, ConnectionPermissions, DbType } from './types';
 
 // ------------------------------------------------------------------ people
 
@@ -123,13 +123,11 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ------------------------------------------------------------------ database types
 
-export const DB_TYPES = [
+export const DB_TYPES: { value: DbType; label: string; short: string; dialect: string; port: number; cls: string }[] = [
   { value: 'sqlserver', label: 'Microsoft SQL Server', short: 'MSSQL', dialect: 'MSSQL', port: 1433, cls: 'db-mssql' },
   { value: 'postgresql', label: 'PostgreSQL', short: 'PG', dialect: 'PostgreSQL', port: 5432, cls: 'db-pg' },
   { value: 'mysql', label: 'MySQL', short: 'MY', dialect: 'MySQL', port: 3306, cls: 'db-mysql' },
-] as const;
-
-export type DbTypeValue = (typeof DB_TYPES)[number]['value'];
+];
 
 export function dbType(value: string) {
   return DB_TYPES.find((t) => t.value === value) ?? DB_TYPES[1];
@@ -137,25 +135,38 @@ export function dbType(value: string) {
 
 // ------------------------------------------------------------------ roles
 
-export const ROLE_LABELS: Record<string, string> = {
-  organisationAdmin: 'Org admin',
-  admin: 'Admin',
-  reportBuilder: 'Builder',
-  reportViewer: 'Viewer',
+export interface RoleMeta {
+  label: string;
+  /** `perm-*` class for the role tag. */
+  className: string;
+  description: string;
+}
+
+/** The per-database roles, as people see them. */
+export const ROLES: Record<AccessType, RoleMeta> = {
+  admin: { label: 'Admin', className: 'perm-admin', description: 'full control' },
+  reportBuilder: { label: 'Builder', className: 'perm-builder', description: 'can create & edit reports' },
+  reportViewer: { label: 'Viewer', className: 'perm-viewer', description: 'can run & view reports' },
 };
 
-export const ROLE_PERM_CLASS: Record<string, string> = {
-  organisationAdmin: 'perm-admin',
-  admin: 'perm-admin',
-  reportBuilder: 'perm-builder',
-  reportViewer: 'perm-viewer',
-};
+/** Most privileged first. */
+export const ROLE_ORDER: AccessType[] = ['admin', 'reportBuilder', 'reportViewer'];
 
-export const ROLE_DESCRIPTIONS: Record<string, string> = {
-  admin: 'full control',
-  reportBuilder: 'can create & edit reports',
-  reportViewer: 'can run & view reports',
-};
+/** Members of a database's own organisation: full access to all its databases. */
+const ORG_ADMIN_ROLE: RoleMeta = { label: 'Org admin', className: 'perm-admin', description: 'full access to every database' };
+export const NO_ACCESS_ROLE: RoleMeta = { label: 'no access', className: 'perm-none', description: 'invisible to that database' };
+
+export type RoleKey = AccessType | 'organisationAdmin' | 'none';
+
+export function roleMeta(role: RoleKey): RoleMeta {
+  return role === 'organisationAdmin' ? ORG_ADMIN_ROLE : role === 'none' ? NO_ACCESS_ROLE : ROLES[role] ?? NO_ACCESS_ROLE;
+}
+
+/** The role a set of connection permissions amounts to. */
+export function roleFromPermissions(p: ConnectionPermissions): AccessType {
+  if (p.canDeleteDatabase || p.canManageAccess) return 'admin';
+  return p.canModifyQuery ? 'reportBuilder' : 'reportViewer';
+}
 
 export function slugify(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'report';

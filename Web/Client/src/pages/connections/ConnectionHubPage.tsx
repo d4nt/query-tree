@@ -3,30 +3,12 @@ import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, endpoints } from '../../lib/api';
+import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { accessChanged, qk, reportDeleted, useConnection, useConnectionStatus, useReports, useTables } from '../../lib/queries';
 import type { AccessType, Connection, ConnectionUser, Query, Table } from '../../lib/types';
 import { useApp, usePageTitle, useSession } from '../../state/session';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
-import {
-  Alert,
-  Avatar,
-  Badge,
-  Button,
-  ButtonLink,
-  ConfirmDialog,
-  EmptyState,
-  ErrorAlert,
-  Field,
-  Input,
-  KV,
-  Loading,
-  Menu,
-  Segmented,
-  Select,
-  Tabs,
-  useToast,
-} from '../../components/ui';
+import { Alert, Avatar, Badge, Button, ButtonLink, ConfirmDialog, EmptyState, ErrorAlert, Field, Input, KV, Loading, Menu, RoleTag, Segmented, Select, Tabs, useToast } from '../../components/ui';
 import {
   IconDatabase,
   IconEdit,
@@ -40,7 +22,7 @@ import {
   IconTrash,
   IconWand,
 } from '../../components/icons';
-import { dbType, formatDate, formatDateTime, pluralize, ROLE_DESCRIPTIONS, shortEmail, timeAgo } from '../../lib/util';
+import { dbType, formatDate, formatDateTime, pluralize, roleFromPermissions, ROLE_ORDER, ROLES, shortEmail, timeAgo } from '../../lib/util';
 import { parseDefinition, relationshipsOf } from '../../lib/graph';
 
 type TabId = 'reports' | 'details' | 'users' | 'model';
@@ -423,19 +405,13 @@ function DetailsTab({ connection: c }: { connection: Connection }) {
 }
 
 function yourRole(c: Connection) {
-  const p = c.permissions;
-  if (p.canDeleteDatabase || p.canManageAccess) return <span className="perm perm-admin">Admin</span>;
-  if (p.canModifyQuery) return <span className="perm perm-builder">Builder</span>;
-  return <span className="perm perm-viewer">Viewer</span>;
+  return <RoleTag role={roleFromPermissions(c.permissions)} />;
 }
 
 // ------------------------------------------------------------------ Users tab
 
-const ROLE_OPTIONS: { value: AccessType; label: string }[] = [
-  { value: 'reportViewer', label: 'Viewer' },
-  { value: 'reportBuilder', label: 'Builder' },
-  { value: 'admin', label: 'Admin' },
-];
+/** Least privileged first, as the role picker reads left to right. */
+const ROLE_OPTIONS = [...ROLE_ORDER].reverse().map((value) => ({ value, label: ROLES[value].label }));
 
 function UsersTab({ connection }: { connection: Connection }) {
   const qc = useQueryClient();
@@ -458,7 +434,7 @@ function UsersTab({ connection }: { connection: Connection }) {
         setEmail('');
       }
     },
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not update access', 'danger'),
+    onError: (e) => toast(errorMessage(e, 'Could not update access'), 'danger'),
   });
 
   const remove = useMutation({
@@ -514,9 +490,9 @@ function UsersTab({ connection }: { connection: Connection }) {
                     </td>
                     <td>
                       {u.role === 'organisationAdmin' ? (
-                        <span className="perm perm-admin" title="Members of the owning organisation have full access">
+                        <RoleTag role="organisationAdmin" title="Members of the owning organisation have full access">
                           Org admin · full access
-                        </span>
+                        </RoleTag>
                       ) : (
                         <Segmented
                           size="sm"
@@ -558,7 +534,7 @@ function UsersTab({ connection }: { connection: Connection }) {
               <Select id={id} value={role} onChange={(e) => setRole(e.target.value as AccessType)}>
                 {ROLE_OPTIONS.map((r) => (
                   <option key={r.value} value={r.value}>
-                    {r.label} — {ROLE_DESCRIPTIONS[r.value]}
+                    {r.label} — {ROLES[r.value].description}
                   </option>
                 ))}
               </Select>
@@ -590,7 +566,7 @@ function UsersTab({ connection }: { connection: Connection }) {
 
 // ------------------------------------------------------------------ Model tab
 
-export function ModelTab({ connectionId }: { connectionId: number }) {
+function ModelTab({ connectionId }: { connectionId: number }) {
   const tables = useTables(connectionId);
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -168,8 +168,8 @@ namespace QueryTree.ApiTests
         }
 
         /// <summary>
-        /// Signs the user in through the REAL login flow (POST /Account/LogIn with an
-        /// anti-forgery token), then fetches an anti-forgery token bound to the
+        /// Signs the user in through the SPA's real login flow (POST /api/v1/auth/login with
+        /// an anti-forgery token), then fetches an anti-forgery token bound to the
         /// authenticated user (anti-forgery tokens embed the identity, so the token
         /// used for mutations must be minted AFTER sign-in).
         ///
@@ -179,7 +179,7 @@ namespace QueryTree.ApiTests
         /// </summary>
         public static async Task<string> LoginAsync(HttpClient client, QueryTreeFactory factory, ApplicationUser user)
         {
-            // 1) anonymous token pair, needed for the login form POST
+            // 1) anonymous token pair, needed for the login POST
             using var af0 = await client.GetAsync("/api/v1/antiforgery");
             af0.EnsureSuccessStatusCode();
             var body0 = await af0.Content.ReadFromJsonAsync<JsonObject>();
@@ -187,17 +187,15 @@ namespace QueryTree.ApiTests
             string cookie0 = FirstCookie(af0, "XSRF-TOKEN=");
 
             // 2) real login POST
-            var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
             {
-                { "Email", user.Email },
-                { "Password", Password },
-                { "RememberMe", "true" }
-            });
-            form.Headers.Add("X-XSRF-TOKEN", token0);
-            form.Headers.Add("Cookie", cookie0);
+                Content = JsonContent.Create(new { email = user.Email, password = Password, rememberMe = true })
+            };
+            request.Headers.Add("X-XSRF-TOKEN", token0);
+            request.Headers.Add("Cookie", cookie0);
 
-            using var login = await client.PostAsync("/Account/LogIn", form);
-            if (login.StatusCode != System.Net.HttpStatusCode.Redirect)
+            using var login = await client.SendAsync(request);
+            if (login.StatusCode != System.Net.HttpStatusCode.NoContent)
             {
                 var loginBody = await login.Content.ReadAsStringAsync();
                 throw new InvalidOperationException($"login POST failed: {(int)login.StatusCode} body=[{loginBody[..Math.Min(loginBody.Length, 300)]}]");

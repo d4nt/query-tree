@@ -17,7 +17,6 @@ namespace QueryTree.Api
     {
         // Error codes
         public const string Unauthorized = "unauthorized";
-        public const string Forbidden = "forbidden";
         public const string NotFound = "not_found";
         public const string Validation = "validation";
         public const string Internal = "internal";

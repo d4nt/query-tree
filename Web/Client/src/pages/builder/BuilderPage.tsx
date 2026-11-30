@@ -9,20 +9,21 @@ import {
   ReactFlowProvider,
   Background,
   BackgroundVariant,
+  MarkerType,
   NodeChangeset,
   useReactFlow,
   useViewport,
 } from '@xyflow/react';
 import type { Connection as FlowConnection, Edge, EdgeChangeset } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { ApiError, endpoints } from '../../lib/api';
+import { endpoints, errorMessage } from '../../lib/api';
 import type { NodeType, PreviewResults, Table } from '../../lib/types';
 import { useApp } from '../../state/session';
 import { useDebouncedValue } from '../../lib/hooks';
 import { ReportEditorGate, useReportEditorData, useSaveReport } from '../reports/reportEditor';
 import type { LoadedEditor } from '../reports/reportEditor';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
-import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Modal, Select, Textarea, UpstreamError, useToast } from '../../components/ui';
+import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Modal, Select, Textarea, useToast } from '../../components/ui';
 import { IconAlert, IconCode, IconFit, IconGraph, IconPlay, IconSave, IconTable, IconX, IconZoomIn, IconZoomOut } from '../../components/icons';
 import { ResultsGrid } from '../../components/results/ResultsGrid';
 import { SqlBox } from '../../components/SqlBox';
@@ -224,7 +225,7 @@ function BuilderLoaded({
           sourceHandle: 'out',
           targetHandle: NODE_META[n.Type].inputs === 2 ? `in-${slot}` : 'in',
           selected: selectedEdge === id,
-          markerEnd: { type: 'arrowclosed' as never, color: selectedEdge === id ? '#4f46e5' : '#9aa3bd', width: 16, height: 16 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: selectedEdge === id ? '#4f46e5' : '#9aa3bd', width: 16, height: 16 },
         });
       });
     }
@@ -333,7 +334,7 @@ function BuilderLoaded({
   const sqlState: Parameters<typeof Inspector>[0]['sql'] = !sqlTarget
     ? { state: 'idle' }
     : sqlQuery.isError
-      ? { state: 'error', error: sqlQuery.error instanceof Error ? sqlQuery.error.message : 'Could not generate SQL.' }
+      ? { state: 'error', error: errorMessage(sqlQuery.error, 'Could not generate SQL.') }
       : sqlQuery.data != null
         ? { state: 'ready', text: sqlQuery.data }
         : { state: 'loading' };
@@ -567,11 +568,7 @@ function BuilderLoaded({
                 )}
                 {preview.state === 'error' && (
                   <div style={{ padding: 16 }}>
-                    {preview.error instanceof ApiError && preview.error.code === 'upstream_error' ? (
-                      <UpstreamError message={preview.error.message} />
-                    ) : (
-                      <ErrorAlert error={preview.error} title="Preview failed" />
-                    )}
+                    <ErrorAlert error={preview.error} title="Preview failed" />
                   </div>
                 )}
                 {preview.state === 'ready' && <PreviewResultsView result={preview.result} chartType={previewNode && isChart(previewNode.Type) ? previewNode.Type : null} />}

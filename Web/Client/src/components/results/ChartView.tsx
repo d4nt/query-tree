@@ -20,7 +20,7 @@ import { formatCell, formatNumber } from '../../lib/util';
 echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
 
 // Validated categorical palette (dataviz reference instance, light mode), fixed order.
-export const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const OTHER_COLOR = '#8b93a7';
 const INK = { text: '#1a2233', text2: '#4b5468', text3: '#667085', grid: '#eef0f5', axis: '#cdd3e0', surface: '#ffffff' };
 const FONT = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -49,7 +49,7 @@ const tooltipBase = {
   extraCssText: 'border-radius:8px;box-shadow:0 4px 12px rgba(16,24,40,.08);',
 };
 
-export function buildChartOption(type: NodeType, data: GridData): { option: EChartsCoreOption; label: string } | null {
+function buildChartOption(type: NodeType, data: GridData): { option: EChartsCoreOption; label: string } | null {
   const [axis, ...allSeries] = data.columns;
   const series = allSeries.slice(0, SERIES_COLORS.length);
   if (!axis || series.length === 0 || data.rows.length === 0) return null;

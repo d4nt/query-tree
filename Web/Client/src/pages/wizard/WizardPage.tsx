@@ -8,7 +8,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, endpoints } from '../../lib/api';
+import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import type { PreviewResults, Table } from '../../lib/types';
 import { useApp } from '../../state/session';
 import { useDebouncedValue } from '../../lib/hooks';
@@ -384,7 +384,7 @@ function FeedbackBar({ built, preview }: { built: boolean; preview: ReturnType<t
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--danger)' }}>
           {e instanceof ApiError && e.code === 'upstream_error' ? 'The database rejected this query' : 'This step needs attention'}
         </span>
-        <span className="muted" style={{ fontSize: 12.5 }}>{e instanceof Error ? e.message : ''}</span>
+        <span className="muted" style={{ fontSize: 12.5 }}>{errorMessage(e, '')}</span>
       </div>
     );
   }

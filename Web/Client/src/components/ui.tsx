@@ -1,9 +1,11 @@
 // QueryTree design-system components (classes from styles/base.css + app.css).
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { LinkProps } from 'react-router-dom';
-import { ApiError } from '../lib/api';
+import { ApiError, errorMessage } from '../lib/api';
+import { roleMeta } from '../lib/util';
+import type { RoleKey } from '../lib/util';
 import { avatarClass, initials } from '../lib/util';
 import { IconAlert, IconCheck, IconCheckCircle, IconInfo, IconMore, IconWarning, IconX } from './icons';
 
@@ -79,6 +81,16 @@ export function IconBtn({
 
 export type Tone = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary';
 
+/** A role shown as a coloured tag (Admin / Builder / Viewer / Org admin / no access). */
+export function RoleTag({ role, title, style, children }: { role: RoleKey; title?: string; style?: CSSProperties; children?: ReactNode }) {
+  const meta = roleMeta(role);
+  return (
+    <span className={`perm ${meta.className}`} title={title} style={style}>
+      {children ?? meta.label}
+    </span>
+  );
+}
+
 export function Badge({
   tone = 'default',
   dot,
@@ -136,13 +148,7 @@ export function ErrorAlert({ error, title }: { error: unknown; title?: string })
     return <UpstreamError message={error.message} />;
   }
   const message =
-    error instanceof ApiError
-      ? error.code === 'not_found'
-        ? "This item doesn't exist or you don't have access to it."
-        : error.message
-      : error instanceof Error
-        ? error.message
-        : 'Something went wrong.';
+    error instanceof ApiError && error.code === 'not_found' ? "This item doesn't exist or you don't have access to it." : errorMessage(error);
   return (
     <Alert tone="danger" title={title ?? (error instanceof ApiError && error.code === 'validation' ? 'Please check the details' : 'Something went wrong')}>
       {message}
@@ -178,25 +184,6 @@ export function UpstreamError({ message, actions }: { message: string; actions?:
 }
 
 // ------------------------------------------------------------------ Card / Tabs
-
-export function Card({
-  head,
-  children,
-  className = '',
-  bodyClassName = 'card-body',
-}: {
-  head?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  bodyClassName?: string;
-}) {
-  return (
-    <div className={`card ${className}`}>
-      {head && <div className="card-head">{head}</div>}
-      <div className={bodyClassName}>{children}</div>
-    </div>
-  );
-}
 
 export function Tabs<T extends string>({
   tabs,

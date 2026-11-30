@@ -1,4 +1,4 @@
-// "My databases" â€” the home dashboard (design: home.html).
+// "My databases" — the home dashboard (design: home.html).
 import { Link } from 'react-router-dom';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { endpoints } from '../lib/api';
@@ -85,8 +85,8 @@ export function HomePage() {
               <div className="l">Databases</div>
               <div className="sub">
                 {statuses.some((s) => s.isFetching)
-                  ? 'checking connectionsâ€¦'
-                  : `${healthy} healthy${failing ? ` Â· ${failing} unreachable` : ''}`}
+                  ? 'checking connections…'
+                  : `${healthy} healthy${failing ? ` · ${failing} unreachable` : ''}`}
               </div>
             </div>
             <div className="card stat">
@@ -100,7 +100,7 @@ export function HomePage() {
               <div className="sub">{scheduled ? 'sent automatically' : 'none scheduled yet'}</div>
             </div>
             <div className="card stat">
-              <div className="n">{org.data ? formatNumber(org.data.userCount) : 'â€“'}</div>
+              <div className="n">{org.data ? formatNumber(org.data.userCount) : '–'}</div>
               <div className="l">Team members</div>
               <div className="sub">{pending ? pluralize(pending, 'pending invitation') : 'no pending invitations'}</div>
             </div>
@@ -125,7 +125,7 @@ export function HomePage() {
             <div className="grow">
               <strong style={{ fontSize: 13.5 }}>No database of your own to connect?</strong>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-                Invite a technical colleague to set one up for you â€” they'll receive a link to create the connection for this organisation.
+                Invite a technical colleague to set one up for you — they'll receive a link to create the connection for this organisation.
               </div>
             </div>
             <ButtonLink to="/team?invite=1" variant="secondary">
@@ -149,7 +149,7 @@ function ConnectionCard({ c, health, onRetest }: { c: ConnectionSummary; health:
         <div className="grow">
           <div className="conn-name" id={`conn-${c.id}`}>
             <Link to={`/databases/${c.id}`}>{c.name}</Link>
-            {health.state === 'checking' && <Badge>Checkingâ€¦</Badge>}
+            {health.state === 'checking' && <Badge>Checking…</Badge>}
             {health.state === 'ok' && (
               <Badge tone="success" dot>
                 Connected
@@ -161,7 +161,7 @@ function ConnectionCard({ c, health, onRetest }: { c: ConnectionSummary; health:
               </Badge>
             )}
           </div>
-          <div className="conn-desc">{c.description || `${t.label} Â· ${c.databaseName} on ${c.server}`}</div>
+          <div className="conn-desc">{c.description || `${t.label} · ${c.databaseName} on ${c.server}`}</div>
         </div>
       </div>
       <div className="row wrap" style={{ gap: 8 }}>
@@ -185,7 +185,7 @@ function ConnectionCard({ c, health, onRetest }: { c: ConnectionSummary; health:
           </span>
         ) : (
           <span>
-            <IconClock /> {health.state === 'ok' ? `Last checked ${timeAgo(new Date(health.at))}` : 'Checking connectionâ€¦'}
+            <IconClock /> {health.state === 'ok' ? `Last checked ${timeAgo(new Date(health.at))}` : 'Checking connection…'}
           </span>
         )}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
@@ -243,7 +243,7 @@ function FirstRun() {
           </div>
           <h3>Someone else looks after the database</h3>
           <p className="muted" style={{ fontSize: 13 }}>
-            Invite a technical colleague â€” they'll get a link to set up the connection for your organisation.
+            Invite a technical colleague — they'll get a link to set up the connection for your organisation.
           </p>
           <ButtonLink to="/team?invite=1" variant="secondary" style={{ alignSelf: 'flex-start' }}>
             Invite a colleague

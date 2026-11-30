@@ -1,4 +1,4 @@
-// /reports/:id/edit â†’ opens the report in the builder it was made with.
+// /reports/:id/edit → opens the report in the builder it was made with.
 // Wizard reports reopen in the wizard; any other graph needs the visual builder (even
 // when the site turns the advanced builder off for *new* reports, an existing graph
 // can't be represented in the wizard).

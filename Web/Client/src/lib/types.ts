@@ -36,7 +36,7 @@ export interface ConnectionPermissions {
 export interface ConnectionSummary {
   id: number;
   name: string;
-  type: string;
+  type: DbType;
   server: string;
   port: number;
   username: string;
@@ -62,7 +62,7 @@ export interface Connection extends ConnectionSummary {
 
 export interface ConnectionPayload {
   name: string;
-  type: string;
+  type: DbType;
   server: string;
   port: number;
   username: string;
@@ -101,7 +101,6 @@ export interface Query {
   id: number;
   name: string;
   description: string | null;
-  isSimpleQuery: boolean;
   connectionId: number;
   queryDefinition: string | null;
   createdByEmail: string | null;
@@ -204,7 +203,7 @@ export interface OrganisationInvitation {
 export interface DatabaseInvitation {
   databaseId: number;
   databaseName: string;
-  accessType: string;
+  accessType: AccessType;
 }
 
 export interface MyInvitations {

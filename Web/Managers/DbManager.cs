@@ -420,36 +420,7 @@ namespace QueryTree.Managers
             }
         }
 
-        public static List<DbTable> GetTableParents(DbTable table)
-        {
-            Stack<DbTable> queue = new Stack<DbTable>();
-            queue.Push(table);
-
-            HashSet<DbTable> parents = new HashSet<DbTable>();
-            
-            while (queue.Any())
-            {
-                var curr = queue.Pop();
-
-                if (parents.Contains(curr) == false)
-                {
-                    parents.Add(curr);
-
-                    foreach (var col in curr.Columns.Select(c => c as Models.DbColumn))
-                    {
-                        if (col.Parent != null)
-                        {
-                            queue.Push(col.Parent.Table);
-                        }
-                    }
-                }
-            }
-
-            parents.Remove(table);
-
-            return parents.ToList();
-        }
-
+        /// <summary>Only the legacy jQuery UI uses this (ApiController); remove it with the legacy UI.</summary>
         public DbJoinStructure GetJoinStructure(DbTable table)
         {
             var result = new DbJoinStructure

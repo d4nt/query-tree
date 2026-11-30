@@ -78,7 +78,7 @@ export function isChart(type: NodeType): boolean {
   return type === 'Bar Chart' || type === 'Line Chart' || type === 'Pie Chart';
 }
 
-export function maxInputs(type: NodeType): number {
+function maxInputs(type: NodeType): number {
   const n = NODE_META[type].inputs;
   return n === 'many' ? Infinity : n;
 }
@@ -148,12 +148,12 @@ export const GROUP_FUNCTIONS = [
 ] as const;
 
 /** Output column name of a Summarize group-by, as the Engine names it. */
-export function groupColumnName(column: string, fn: string): string {
+function groupColumnName(column: string, fn: string): string {
   return fn === GROUP_BY.Month ? `${column} Month` : fn === GROUP_BY.Year ? `${column} Year` : column;
 }
 
 /** Output column name of a Summarize aggregate, as the Engine names it. */
-export function aggColumnName(fn: string, column: string | undefined): string {
+function aggColumnName(fn: string, column: string | undefined): string {
   if (fn === AGG.Count) return 'Count';
   return `${AGG_FUNCTIONS.find((a) => a.value === fn)?.short ?? fn} ${column ?? '?'}`;
 }
@@ -390,7 +390,7 @@ function normaliseNode(n: CanvasNode): CanvasNode {
 }
 
 /** Gives nodes without a stored position a left-to-right layered position. */
-export function autoLayout(nodes: CanvasNode[]): CanvasNode[] {
+function autoLayout(nodes: CanvasNode[]): CanvasNode[] {
   if (nodes.every((n) => typeof n.Left === 'number' && typeof n.Top === 'number')) return nodes;
   const depth = new Map<string, number>();
   const byId = new Map(nodes.map((n) => [n.Id, n]));
@@ -768,7 +768,9 @@ export function describeNode(
           const op = operatorMeta(c.Operator);
           if (op.needs === 'none') return `${col(c.FilterColumnIndex)} ${op.symbol}`;
           const value = c.FilterCompareColumnIndex != null ? col(c.FilterCompareColumnIndex) : op.needs === 'days' ? `${c.FilterValue1} days` : `“${c.FilterValue1}”`;
-          return op.needs === 'days' ? `${col(c.FilterColumnIndex)} last ${value}`.replace('last ', op.value === 'NextNDays' ? 'next ' : 'last ') : `${col(c.FilterColumnIndex)} ${op.symbol} ${value}`;
+          return op.needs === 'days'
+            ? `${col(c.FilterColumnIndex)} ${op.value === 'NextNDays' ? 'next' : 'last'} ${value}`
+            : `${col(c.FilterColumnIndex)} ${op.symbol} ${value}`;
         }),
       };
     }

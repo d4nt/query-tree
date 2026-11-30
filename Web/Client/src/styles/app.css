@@ -10,7 +10,6 @@
 .sidebar .brand { text-decoration: none; }
 .sidebar .brand:hover { text-decoration: none; }
 .brand-mark svg { width: 17px; height: 17px; color: #fff; }
-.brand-logo { width: 30px; height: 30px; border-radius: 9px; object-fit: cover; }
 .nav-item svg { width: 17px; height: 17px; flex-shrink: 0; opacity: .85; }
 .nav-item:hover { text-decoration: none; }
 .nav-button { width: 100%; background: none; border: none; cursor: pointer; font: inherit; text-align: left; }
@@ -130,7 +129,6 @@ a:focus-visible {
   font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #fff;
 }
 .db-icon-xs { width: 22px; height: 22px; border-radius: 6px; font-size: 9px; }
-.db-icon-sm { width: 20px; height: 20px; border-radius: 6px; font-size: 8px; }
 .db-mssql { background: linear-gradient(135deg, #d92b2b, #a11b1b); }
 .db-pg { background: linear-gradient(135deg, #336791, #204a6b); }
 .db-mysql { background: linear-gradient(135deg, #00758f, #00526b); }
@@ -287,7 +285,6 @@ a:focus-visible {
 .tbl thead th.sorted-desc::after { content: " ↓"; opacity: 1; color: var(--primary); }
 .tbl thead th button.th-sort { all: unset; cursor: pointer; }
 .tbl thead th button.th-sort:focus-visible { box-shadow: 0 0 0 3px var(--primary-ring); border-radius: 4px; }
-.currency { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
 .chart-card { padding: 18px 18px 8px; }
 .chart-wrap { width: 100%; height: 340px; }
 
@@ -544,7 +541,6 @@ a:focus-visible {
 /* ---------------- Small utilities ---------------- */
 .mb-16 { margin-bottom: 16px; }
 .mb-18 { margin-bottom: 18px; }
-.mt-16 { margin-top: 16px; }
 .topbar-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 600; }
 .topbar-back svg { width: 15px; height: 15px; }
 .builder-page { display: flex; flex-direction: column; min-height: 0; }

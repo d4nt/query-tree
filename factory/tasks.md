@@ -146,7 +146,14 @@ Code review (after Phase 3), **Batch A — correctness & security, done** (each 
 - The wizard takes its output column names (for the sort step) from `computeColumns` instead of re-deriving the Engine's Summarize naming; `AGG` / `GROUP_BY` constants, `aggNeedsNumber`, `groupColumnName` / `aggColumnName` replace raw `'1'`–`'5'` codes; legacy numeric Extract values map through `EXTRACT_START` / `EXTRACT_END`
 - SPA unit tests 14 → 21
 
-Still to do from the review: **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
+**Batch E — housekeeping, done** (the review is complete):
+- `errorMessage(e, fallback)` replaces the hand-rolled `e instanceof Error ? e.message : …` (and `ErrorAlert` uses it); the builder's preview drawer uses `ErrorAlert` for database errors too
+- One roles table (`ROLES`, `ROLE_ORDER`, `roleMeta`, `roleFromPermissions` in `lib/util.ts`) and a `<RoleTag>` component replace `ROLE_LABELS` / `ROLE_PERM_CLASS` / `ROLE_DESCRIPTIONS`, two local role lists and hard-coded `perm-*` spans
+- Dead code: 14 unused icons, `Card`, 5 unused CSS rules, `DbManager.GetTableParents`, `ApiConventions.Forbidden`; helpers used only in their own file are no longer exported; `SESSION_KEY` folded into `qk.session`. `DbType` is now used for connection types (was `string`); `DatabaseInvitation.accessType` is an `AccessType`
+- API: `GET /queries/{id}/columns` removed (it ran the whole query; `results?length=0` returns the columns), `QueryDto.isSimpleQuery` removed (a legacy-UI flag nothing reads). `DbManager.GetJoinStructure` is marked legacy-only
+- `MarkerType.ArrowClosed` instead of a cast; `describeNode` builds "next/last N days" directly
+- ApiTests sign in through `POST /api/v1/auth/login`, so removing the legacy `/Account` pages won't break them; the docs' curl example (which never kept the XSRF cookie) now uses the JSON login and was checked against a running app
+- Also: repaired `·` → `Â·` mojibake that a PowerShell edit in Batch D introduced in three SPA files
 
 ## Phase 4 — Engine Review (while we have the tests)
 

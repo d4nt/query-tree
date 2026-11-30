@@ -55,7 +55,7 @@ interface ErrorEnvelope {
 let csrfToken: Promise<string> | null = null;
 
 /** Fetches (once per identity) the anti-forgery token; the server also sets its cookie. */
-export function getCsrfToken(): Promise<string> {
+function getCsrfToken(): Promise<string> {
   if (!csrfToken) {
     csrfToken = fetch(appUrl('/api/v1/antiforgery'), { credentials: 'include' })
       .then(async (res) => {
@@ -71,7 +71,7 @@ export function getCsrfToken(): Promise<string> {
 }
 
 /** Call after the signed-in identity changes. */
-export function resetCsrfToken() {
+function resetCsrfToken() {
   csrfToken = null;
 }
 
@@ -229,9 +229,7 @@ export const endpoints = {
   },
 };
 
-/** Human-friendly message for any thrown value. */
-export function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
-  if (e instanceof Error) return e.message;
-  return 'Something went wrong.';
+/** Human-friendly message for any thrown value (ApiError carries the server's message). */
+export function errorMessage(e: unknown, fallback = 'Something went wrong.'): string {
+  return e instanceof Error && e.message ? e.message : fallback;
 }

@@ -163,7 +163,7 @@ export function ResultsGrid({
   );
 }
 
-export function Pagination({
+function Pagination({
   page,
   pageCount,
   label,

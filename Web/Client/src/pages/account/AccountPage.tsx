@@ -3,12 +3,12 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, endpoints } from '../../lib/api';
+import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { qk } from '../../lib/queries';
 import { usePageTitle, useSession } from '../../state/session';
-import { Alert, Avatar, Badge, Button, ErrorAlert, Field, Input, KV, Loading, useToast } from '../../components/ui';
+import { Alert, Avatar, Badge, Button, ErrorAlert, Field, Input, KV, Loading, RoleTag, useToast } from '../../components/ui';
 import { IconKey } from '../../components/icons';
-import { formatDate, fullName, PASSWORD_HINT, ROLE_LABELS, ROLE_PERM_CLASS } from '../../lib/util';
+import { formatDate, fullName, PASSWORD_HINT } from '../../lib/util';
 
 export function AccountPage() {
   usePageTitle('Profile & security');
@@ -38,7 +38,7 @@ export function AccountPage() {
   const confirm = useMutation({
     mutationFn: endpoints.sendConfirmationEmail,
     onSuccess: () => toast(`Confirmation email sent to ${account.data?.email}`),
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not send the email', 'danger'),
+    onError: (e) => toast(errorMessage(e, 'Could not send the email'), 'danger'),
   });
 
   if (account.isPending) return <main className="page page-narrow"><Loading /></main>;
@@ -124,7 +124,7 @@ export function AccountPage() {
             {a.otherDatabases.map((d) => (
               <div className="db-perm-row" key={d.databaseId}>
                 <Link to={`/databases/${d.databaseId}`}>{d.databaseName}</Link>
-                <span className={`perm ${ROLE_PERM_CLASS[d.accessType]}`}>{ROLE_LABELS[d.accessType]}</span>
+                <RoleTag role={d.accessType} />
               </div>
             ))}
           </div>

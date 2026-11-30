@@ -48,8 +48,8 @@ Email addresses match case-insensitively everywhere; invitation emails are store
 The API uses the same ASP.NET Identity cookie as the web app.
 
 1. Sign in: `POST /api/v1/auth/login` with `{ "email", "password", "rememberMe" }`
-   (JSON, anti-forgery token required — see below). The MVC form post
-   `POST /Account/Login` (`Email` + `Password`) still works too.
+   (JSON, anti-forgery token required — see below). The legacy MVC form post
+   `POST /Account/Login` still works until the legacy UI is removed; don't build on it.
 2. The Identity session cookie authenticates subsequent `/api/v1` requests — no
    `Authorization` header needed for a same-origin client.
 
@@ -215,7 +215,6 @@ Queries belong to a connection.
 | PUT    | `/queries/{id}`               | Update                         |
 | DELETE | `/queries/{id}`               | Delete                         |
 | GET    | `/queries/{id}/results`       | Run the query (paginated)      |
-| GET    | `/queries/{id}/columns`       | Column metadata                |
 | GET    | `/queries/{id}/export`        | Export to `.xlsx` (binary)     |
 
 `GET /queries/{id}/results?start=0&length=100` →
@@ -231,9 +230,10 @@ Queries belong to a connection.
 ```
 
 `length` defaults to 100 and is capped at 5,000 rows per request; page with `start`.
+`length=0` returns just the columns, their types and `rowCount`.
 On a query failure: `502` with `error.code = "upstream_error"` and `message` carrying
 the database error text. A saved definition that can't be read (or has no
-`Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results`, `columns` and `export`.
+`Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results` and `export`.
 
 ### Schedule
 
@@ -303,15 +303,14 @@ with you from another organisation.
 ```bash
 BASE=http://localhost:54182
 
-# 1) sign in (token from the login form)
-LOGIN_TOKEN=$(curl -s $BASE/api/v1/antiforgery | jq -r .token)
-curl -s -c cookies.txt -X POST $BASE/Account/Login \
-  -H "X-XSRF-TOKEN: $LOGIN_TOKEN" \
-  --data-urlencode "Email=admin@example.com" \
-  --data-urlencode "Password=..."
+# 1) sign in (keep the XSRF cookie from the anonymous token request)
+LOGIN_TOKEN=$(curl -s -c cookies.txt $BASE/api/v1/antiforgery | jq -r .token)
+curl -s -b cookies.txt -c cookies.txt -X POST $BASE/api/v1/auth/login \
+  -H "X-XSRF-TOKEN: $LOGIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"...","rememberMe":false}'
 
-# 2) get a token bound to the session
-AF=$(curl -s -b cookies.txt $BASE/api/v1/antiforgery | jq -r .token)
+# 2) get a token bound to the session (tokens embed the signed-in identity)
+AF=$(curl -s -b cookies.txt -c cookies.txt $BASE/api/v1/antiforgery | jq -r .token)
 
 # 3) create a connection
 curl -s -b cookies.txt -X POST $BASE/api/v1/connections \
@@ -323,7 +322,8 @@ curl -s -b cookies.txt -X POST $BASE/api/v1/connections \
 ## Testing
 
 The API is covered by the `ApiTests` project (integration tests against a real
-`WebApplicationFactory` with a temporary SQLite database). Run:
+`WebApplicationFactory` with a temporary SQLite database, signing in through
+`POST /api/v1/auth/login`). Run:
 
 ```
 dotnet test ApiTests

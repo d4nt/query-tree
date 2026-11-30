@@ -3,18 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, endpoints } from '../../lib/api';
+import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { connectionChanged, qk, useConnection } from '../../lib/queries';
-import type { Connection, ConnectionPayload, ConnectionTestResult } from '../../lib/types';
+import type { Connection, ConnectionPayload, ConnectionTestResult, DbType } from '../../lib/types';
 import { usePageTitle } from '../../state/session';
 import { Topbar } from '../../layout/Shell';
 import { Alert, Badge, Button, ErrorAlert, Field, Input, Loading, Segmented, Select, Toggle, useToast } from '../../components/ui';
 import { IconArrowLeft, IconCheck, IconUpload } from '../../components/icons';
 import { DB_TYPES, dbType } from '../../lib/util';
-import type { DbTypeValue } from '../../lib/util';
 
 interface FormState {
-  type: DbTypeValue;
+  type: DbType;
   name: string;
   description: string;
   server: string;
@@ -51,7 +50,7 @@ const EMPTY: FormState = {
 
 function fromConnection(c: Connection): FormState {
   return {
-    type: (DB_TYPES.some((t) => t.value === c.type) ? c.type : 'postgresql') as DbTypeValue,
+    type: DB_TYPES.some((t) => t.value === c.type) ? c.type : 'postgresql',
     name: c.name,
     description: c.description ?? '',
     server: c.server,
@@ -104,7 +103,7 @@ export function ConnectionFormPage() {
     setTest(null);
   };
 
-  function chooseType(type: DbTypeValue) {
+  function chooseType(type: DbType) {
     setForm((f) => ({
       ...f,
       type,
@@ -166,7 +165,7 @@ export function ConnectionFormPage() {
       return { ...result, ms: Math.round(performance.now() - started), at: `${body.server}:${body.port}` };
     },
     onSuccess: (r) => setTest(r),
-    onError: (e) => setTest({ ok: false, error: e instanceof Error ? e.message : 'Test failed', ms: 0, at: '' }),
+    onError: (e) => setTest({ ok: false, error: errorMessage(e, 'Test failed'), ms: 0, at: '' }),
   });
 
   const save = useMutation({
@@ -369,7 +368,7 @@ export function ConnectionFormPage() {
                       {(id) => <Input id={id} type="password" autoComplete="new-password" value={form.sshPassword} onChange={(e) => set('sshPassword', e.target.value)} invalid={!!errors.sshPassword} />}
                     </Field>
                   ) : (
-                    <Field label="Private key file" error={errors.sshKeyId ?? (upload.error instanceof Error ? upload.error.message : undefined)} hint="Keys are stored encrypted and can be reused for other connections.">
+                    <Field label="Private key file" error={errors.sshKeyId ?? (upload.error ? errorMessage(upload.error) : undefined)} hint="Keys are stored encrypted and can be reused for other connections.">
                       {(id) => (
                         <div className="key-row">
                           <Select id={id} value={form.sshKeyId ?? ''} onChange={(e) => set('sshKeyId', e.target.value ? Number(e.target.value) : null)} invalid={!!errors.sshKeyId}>

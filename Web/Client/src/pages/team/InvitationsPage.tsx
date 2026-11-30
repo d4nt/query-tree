@@ -6,7 +6,7 @@ import { accessChanged, qk } from '../../lib/queries';
 import { useApp, usePageTitle } from '../../state/session';
 import { Avatar, Badge, Button, ConfirmDialog, EmptyState, ErrorAlert, Loading, useToast } from '../../components/ui';
 import { IconMail } from '../../components/icons';
-import { ROLE_LABELS } from '../../lib/util';
+import { ROLES } from '../../lib/util';
 import { useState } from 'react';
 
 export function InvitationsPage() {
@@ -94,7 +94,7 @@ export function ReceivedInvitations({ compact }: { compact?: boolean }) {
           <div className="inv-mail">
             <div className="to">Access to {d.databaseName}</div>
             <div className="via">
-              Role: <Badge>{ROLE_LABELS[d.accessType] ?? d.accessType}</Badge>
+              Role: <Badge>{ROLES[d.accessType].label}</Badge>
             </div>
           </div>
           <Button variant="primary" size="sm" onClick={() => acceptDb.mutate(d.databaseId)} loading={acceptDb.isPending && acceptDb.variables === d.databaseId}>

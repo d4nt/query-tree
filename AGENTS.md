@@ -22,7 +22,7 @@ Tests/                 # xUnit unit tests for the Engine (no DB needed)
   *Tests.cs, MockTableInfo.cs
 ApiTests/              # xUnit integration tests for the JSON API
                        # (WebApplicationFactory + real login + temp SQLite)
-  QueryTreeFactory.cs  # Test factory: temp DB, real /Account/Login, token helpers
+  QueryTreeFactory.cs  # Test factory: temp DB, real /api/v1/auth/login, token helpers
   *ApiTests.cs         # session, connections, queries, schedules, org, conventions
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
@@ -36,7 +36,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
     Api/               # JSON API v1 controllers (/api/v1/...)
       ApiV1SessionController.cs      # GET /session, GET /antiforgery
       ApiV1ConnectionsController.cs  # CRUD + test + status + tables
-      ApiV1QueriesController.cs      # CRUD + results + columns + export
+      ApiV1QueriesController.cs      # CRUD + results + export
       ApiV1ScheduleController.cs     # GET/PUT /queries/{id}/schedule
       ApiV1OrganisationController.cs # org (+rename), members, invites
       ApiV1InvitationsController.cs  # invitations received: list, accept, decline

@@ -75,19 +75,6 @@ export const IconSearch = icon(
     <path d="m20 20-3.5-3.5" />
   </>
 );
-export const IconBell = icon(
-  <>
-    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8" />
-    <path d="M10.3 20a1.94 1.94 0 0 0 3.4 0" />
-  </>
-);
-export const IconHelp = icon(
-  <>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8" />
-    <path d="M12 17h.01" />
-  </>
-);
 export const IconPlus = icon(<path d="M12 5v14M5 12h14" />);
 export const IconCheck = icon(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const IconCheckCircle = icon(
@@ -183,12 +170,10 @@ export const IconReport = icon(
   </>
 );
 export const IconArrowLeft = icon(<path d="M19 12H5M12 19l-7-7 7-7" />);
-export const IconArrowRight = icon(<path d="M5 12h14M12 5l7 7-7 7" />);
 export const IconChevronLeft = icon(<path d="m15 18-6-6 6-6" />);
 export const IconChevronRight = icon(<path d="m9 18 6-6-6-6" />);
 export const IconChevronsLeft = icon(<path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />);
 export const IconChevronsRight = icon(<path d="m13 17 5-5-5-5M6 17l5-5-5-5" />);
-export const IconChevronDown = icon(<path d="m6 9 6 6 6-6" />);
 export const IconMore = icon(
   <>
     <circle cx="5" cy="12" r="1.6" />
@@ -249,52 +234,5 @@ export const IconCalendar = icon(
   <>
     <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
     <path d="M16 2.5v4M8 2.5v4M3 10h18" />
-  </>
-);
-export const IconLink = icon(
-  <>
-    <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
-    <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
-  </>
-);
-export const IconSettings = icon(
-  <>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
-  </>
-);
-export const IconSend = icon(
-  <>
-    <path d="m22 2-7 20-4-9-9-4Z" />
-    <path d="M22 2 11 13" />
-  </>
-);
-
-// Node-type glyphs used in the builder palette / inspector.
-export const IconFilter = icon(<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3Z" />);
-export const IconJoin = icon(
-  <>
-    <circle cx="9" cy="12" r="6" />
-    <circle cx="15" cy="12" r="6" />
-  </>
-);
-export const IconSort = icon(<path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16" />);
-export const IconSelect = icon(
-  <>
-    <path d="m9 11 3 3L22 4" />
-    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-  </>
-);
-export const IconSummarize = icon(<path d="M18 4H6l6 8-6 8h12" />);
-export const IconExtract = icon(
-  <>
-    <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
-    <path d="M9 20h6M12 4v16" />
-  </>
-);
-export const IconAppend = icon(
-  <>
-    <rect x="4" y="3" width="16" height="7" rx="1.5" />
-    <rect x="4" y="14" width="16" height="7" rx="1.5" />
   </>
 );

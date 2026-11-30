@@ -1,19 +1,18 @@
-// "My team" (design: team.html): members Ã— per-database permissions, invite flow,
+// "My team" (design: team.html): members × per-database permissions, invite flow,
 // pending / received invitations, remove-member confirmation.
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ApiError, endpoints } from '../../lib/api';
+import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { accessChanged, qk, useConnections, useMembers, useOrganisation } from '../../lib/queries';
 import type { AccessType, ConnectionSummary, Member } from '../../lib/types';
 import { usePageTitle, useSession } from '../../state/session';
-import { Avatar, Badge, Button, ConfirmDialog, ErrorAlert, Field, Input, Loading, Modal, Select, Tabs, Toggle, useToast } from '../../components/ui';
+import { Avatar, Badge, Button, ConfirmDialog, ErrorAlert, Field, Input, Loading, Modal, RoleTag, Select, Tabs, Toggle, useToast } from '../../components/ui';
 import { IconEdit, IconMail, IconShield, IconTeam } from '../../components/icons';
-import { EMAIL_RE, ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERM_CLASS, shortEmail } from '../../lib/util';
+import { EMAIL_RE, NO_ACCESS_ROLE, roleMeta, ROLE_ORDER, ROLES, shortEmail } from '../../lib/util';
 import { ReceivedInvitations } from './InvitationsPage';
 
-const ACCESS: AccessType[] = ['admin', 'reportBuilder', 'reportViewer'];
 
 export function TeamPage() {
   usePageTitle('My team');
@@ -51,7 +50,7 @@ export function TeamPage() {
       accessChanged(qc);
       toast('Permissions updated');
     },
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not update permissions', 'danger'),
+    onError: (e) => toast(errorMessage(e, 'Could not update permissions'), 'danger'),
   });
 
   const remove = useMutation({
@@ -70,8 +69,8 @@ export function TeamPage() {
         isOrganisationAdmin: m.isOrganisationAdmin,
         databasePermissions: m.isOrganisationAdmin ? null : m.permissions,
       }),
-    onSuccess: (r, m) => (r?.emailSent === false ? toast(`The email to ${m.email} couldn't be sent â€” check the mail settings.`, 'danger') : toast(`Invitation re-sent to ${m.email}`)),
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not resend', 'danger'),
+    onSuccess: (r, m) => (r?.emailSent === false ? toast(`The email to ${m.email} couldn't be sent — check the mail settings.`, 'danger') : toast(`Invitation re-sent to ${m.email}`)),
+    onError: (e) => toast(errorMessage(e, 'Could not resend'), 'danger'),
   });
 
   const isMe = (m: Member) => m.email.toLowerCase() === user.email.toLowerCase();
@@ -86,7 +85,7 @@ export function TeamPage() {
             {members.data && (
               <>
                 {' '}
-                â€” {active.length} member{active.length === 1 ? '' : 's'} Â· {admins} organisation admin{admins === 1 ? '' : 's'}.
+                — {active.length} member{active.length === 1 ? '' : 's'} · {admins} organisation admin{admins === 1 ? '' : 's'}.
               </>
             )}{' '}
             Access per database is also managed on each connection's Users tab.
@@ -172,10 +171,13 @@ export function TeamPage() {
             </div>
           )}
           <div className="faint" style={{ fontSize: 12, padding: '12px 16px', borderTop: '1px solid var(--border)', lineHeight: 2 }}>
-            Permissions: <span className="perm perm-admin" style={{ fontSize: 11 }}>Admin</span> {ROLE_DESCRIPTIONS.admin} Â·{' '}
-            <span className="perm perm-builder" style={{ fontSize: 11 }}>Builder</span> {ROLE_DESCRIPTIONS.reportBuilder} Â·{' '}
-            <span className="perm perm-viewer" style={{ fontSize: 11 }}>Viewer</span> {ROLE_DESCRIPTIONS.reportViewer} Â·{' '}
-            <span className="perm perm-none" style={{ fontSize: 11 }}>no access</span> invisible to that database. Organisation admins have full access to every database.
+            Permissions:{' '}
+            {[...ROLE_ORDER, 'none' as const].map((r) => (
+              <span key={r}>
+                <RoleTag role={r} style={{ fontSize: 11 }} /> {roleMeta(r).description} ·{' '}
+              </span>
+            ))}
+            Organisation admins have full access to every database.
           </div>
         </div>
 
@@ -236,7 +238,7 @@ export function TeamPage() {
             ) : (
               <>
                 They will immediately lose access to <strong>all</strong> of this organisation's databases and reports. Reports they created remain.
-                This can't be undone â€” they'd need a new invitation.
+                This can't be undone — they'd need a new invitation.
               </>
             )
           }
@@ -253,21 +255,20 @@ export function TeamPage() {
 }
 
 function PermCell({ member, dbId, dbName, editable, onChange }: { member: Member; dbId: number; dbName: string; editable: boolean; onChange: (a: AccessType | 'none') => void }) {
-  if (member.isOrganisationAdmin) return <span className="perm perm-admin">Admin</span>;
+  if (member.isOrganisationAdmin) return <RoleTag role="admin" />;
   const access = (member.permissions.find((p) => p.databaseId === dbId)?.accessType as AccessType | undefined) ?? 'none';
-  const cls = access === 'none' ? 'perm-none' : ROLE_PERM_CLASS[access];
-  if (!editable) return <span className={`perm ${cls}`}>{access === 'none' ? 'no access' : ROLE_LABELS[access]}</span>;
+  if (!editable) return <RoleTag role={access} />;
   return (
-    <span className={`perm ${cls}`}>
+    <RoleTag role={access}>
       <select className="perm-select" value={access} onChange={(e) => onChange(e.target.value as AccessType | 'none')} aria-label={`${member.email} on ${dbName}`}>
-        {ACCESS.map((a) => (
+        {ROLE_ORDER.map((a) => (
           <option key={a} value={a}>
-            {ROLE_LABELS[a]}
+            {ROLES[a].label}
           </option>
         ))}
-        <option value="none">no access</option>
+        <option value="none">{NO_ACCESS_ROLE.label}</option>
       </select>
-    </span>
+    </RoleTag>
   );
 }
 
@@ -329,21 +330,21 @@ function InviteCard({ databases, autoFocus, orgName }: { databases: ConnectionSu
           <Toggle id="invite-as-member" checked={asMember} onChange={setAsMember} label="Invite as organisation member" />
           <span className="hint">
             {asMember
-              ? 'Full access to every database and can connect new ones â€” ideal for asking a technical colleague to set up a connection.'
+              ? 'Full access to every database and can connect new ones — ideal for asking a technical colleague to set up a connection.'
               : 'Only the databases you choose below, with the role you pick.'}
           </span>
         </div>
         {!asMember && (
           <div>
-            {databases.length === 0 && <p className="faint" style={{ fontSize: 12.5 }}>Your organisation has no databases yet â€” invite them as a member instead.</p>}
+            {databases.length === 0 && <p className="faint" style={{ fontSize: 12.5 }}>Your organisation has no databases yet — invite them as a member instead.</p>}
             {databases.map((d) => (
               <div className="db-perm-row" key={d.id}>
                 <span>{d.name}</span>
                 <Select style={{ width: 'auto', padding: '4px 8px', fontSize: 12.5 }} value={perms[d.id] ?? ''} onChange={(e) => setPerms((p) => ({ ...p, [d.id]: e.target.value as AccessType | '' }))} aria-label={`Access to ${d.name}`}>
                   <option value="">No access</option>
-                  {ACCESS.map((a) => (
+                  {ROLE_ORDER.map((a) => (
                     <option key={a} value={a}>
-                      {ROLE_LABELS[a]}
+                      {ROLES[a].label}
                     </option>
                   ))}
                 </Select>

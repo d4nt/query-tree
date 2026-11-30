@@ -29,13 +29,11 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export const SESSION_KEY = qk.session;
-
 export function AppProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
 
   const session = useQuery({
-    queryKey: SESSION_KEY,
+    queryKey: qk.session,
     queryFn: async () => {
       try {
         return await endpoints.session();
@@ -72,8 +70,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settings,
       sessionChanged: async () => {
         // Everything else cached belongs to the previous identity.
-        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.settings[0] && q.queryKey[0] !== SESSION_KEY[0] });
-        await qc.refetchQueries({ queryKey: SESSION_KEY });
+        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.settings[0] && q.queryKey[0] !== qk.session[0] });
+        await qc.refetchQueries({ queryKey: qk.session });
       },
     }),
     // auth is derived from session.*; its identity changes only when they do.

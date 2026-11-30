@@ -78,7 +78,8 @@ file, not your opinion of the change, so its read isn't anchored on yours.
 You stay responsible for the result: read what the subagent reports, check it against the diff
 (re-run the suites it says pass, `python factory/scripts/lint.py`), and only then push, post the
 comment, or update the task. A subagent that fails or comes back incomplete is reported as such;
-don't paper over it. One action per run still applies: delegating doesn't license a second step.
+don't paper over it. One action per run still applies: delegating doesn't license a second step
+(the one exception is merging straight after a passing review; see **review** step 4).
 
 ### fix-factory
 Fix every lint error `next.py` listed (fix the file, never weaken the linter to pass). Bookkeeping commit.
@@ -117,6 +118,12 @@ Review the PR **as a skeptical reviewer**, not its author:
 3. Post one comment: marker `result=passed` if nothing blocking remains, otherwise
    `result=changes-requested`. Body: summary, acceptance-criteria checklist, findings (blocking
    first, with file:line), non-blocking suggestions.
+4. **Merge in the same run if it's now mergeable.** If the review came back `passed` and every
+   other merge signal is green (CI green, no conflicts, a current test marker `result=passed`, no
+   outstanding human "Request changes" review: see the merge rules in `factory/README.md`), don't
+   leave it for the next run: carry out **merge** for that PR now, including its reconcile
+   bookkeeping. Re-check the signals right before merging, as **merge** step 1 says. If anything
+   is missing (e.g. no test evidence yet), stop after posting the review.
 Never post `passed` with unresolved blocking findings, and never pass a PR you wrote in this same run.
 
 ### test

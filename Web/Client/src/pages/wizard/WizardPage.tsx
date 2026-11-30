@@ -5,18 +5,21 @@
 // `Builder: "wizard"` and `Wizard: {...}`; the Engine ignores both), so a wizard report
 // reopens in the wizard. The generated graph is a plain linear Engine graph:
 //   Data Table → (Join related table)* → Filter → Select → Summarise → Sort
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
-import type { Connection, PreviewResults, Query, Table } from '../../lib/types';
-import { useApp, usePageTitle } from '../../state/session';
+import type { PreviewResults, Table } from '../../lib/types';
+import { useApp } from '../../state/session';
+import { useDebouncedValue } from '../../lib/hooks';
+import { ReportEditorGate, useReportEditorData, useSaveReport } from '../reports/reportEditor';
+import type { LoadedEditor } from '../reports/reportEditor';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
-import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Select, Textarea, useToast } from '../../components/ui';
+import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Select, Textarea } from '../../components/ui';
 import { IconCheck, IconCheckCircle, IconPlus, IconSave, IconSearch, IconTrash, IconWand } from '../../components/icons';
 import { ResultsGrid } from '../../components/results/ResultsGrid';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
-import { AGG_FUNCTIONS, OPERATORS, createNode, operatorMeta, parseDefinition, relationshipsOf, serializeDefinition, toEngineNodes } from '../../lib/graph';
+import { AGG, AGG_FUNCTIONS, GROUP_BY, OPERATORS, aggNeedsNumber, computeColumns, createNode, operatorMeta, parseDefinition, relationshipsOf, serializeDefinition, toEngineNodes } from '../../lib/graph';
 import type { CanvasNode, Relationship } from '../../lib/graph';
 import { formatNumber, isDateType, isNumericType, pluralize } from '../../lib/util';
 
@@ -138,12 +141,10 @@ function buildGraph(w: WizardState, tables: Table[]): Built | null {
   const aliases = picked.map((c, i) => (plain.filter((p) => p === c.c).length > 1 ? labels[i] : null));
   x += 260;
   last = place({ ...createNode('Select', { x: 0, y: 0 }, [last.Id], nodes.map((x) => x.Id)), IncludedColumnIndexes: picked.map(indexOf), ColumnAliases: aliases }, 120);
-  const selectedNames = picked.map((c, i) => aliases[i] ?? c.c);
-  let outputColumns = selectedNames;
 
   const pos = (ref: ColRef | null) => (ref ? picked.findIndex((p) => sameCol(p, ref)) : -1);
   const groups = w.groups.filter((g) => pos(g.col) >= 0);
-  const aggs = w.aggs.filter((a) => a.fn === '1' || pos(a.col) >= 0);
+  const aggs = w.aggs.filter((a) => a.fn === AGG.Count || pos(a.col) >= 0);
   if (groups.length || aggs.length) {
     x += 260;
     const sum = place(
@@ -151,22 +152,16 @@ function buildGraph(w: WizardState, tables: Table[]): Built | null {
         ...createNode('Summarize', { x: 0, y: 0 }, [last.Id], nodes.map((x) => x.Id)),
         GroupByColumnIndexes: groups.map((g) => pos(g.col)),
         GroupByFunctions: groups.map((g) => g.fn),
-        AggFunctions: aggs.length ? aggs.map((a) => a.fn) : ['1'],
+        AggFunctions: aggs.length ? aggs.map((a) => a.fn) : [AGG.Count],
         AggColumnIndexes: aggs.length ? aggs.map((a) => Math.max(0, pos(a.col))) : [0],
       },
       120
     );
     last = sum;
-    outputColumns = [
-      ...groups.map((g) => {
-        const n = selectedNames[pos(g.col)];
-        return g.fn === '2' ? `${n} Month` : g.fn === '3' ? `${n} Year` : n;
-      }),
-      ...(aggs.length ? aggs : [{ fn: '1', col: null }]).map((a) =>
-        a.fn === '1' ? 'Count' : `${AGG_FUNCTIONS.find((f) => f.value === a.fn)?.short} ${selectedNames[pos(a.col)]}`
-      ),
-    ];
   }
+
+  // Column names exactly as the Engine will produce them (Summarize renames columns).
+  const outputColumns = (computeColumns(nodes, tables).get(last.Id) ?? []).map((c) => c.name);
 
   const sorts = w.sorts.filter((s) => outputColumns.includes(s.name));
   if (sorts.length) {
@@ -180,39 +175,18 @@ function buildGraph(w: WizardState, tables: Table[]): Built | null {
 // ------------------------------------------------------------------ page
 
 export default function WizardPage() {
-  const params = useParams();
-  const { pathname } = useLocation();
-  const reportId = pathname.startsWith('/reports/') ? Number(params.id) : null;
-
-  const report = useQuery({ queryKey: ['query', reportId], queryFn: () => endpoints.getQuery(reportId!), enabled: reportId != null });
-  const connectionId = reportId != null ? report.data?.connectionId : Number(params.id);
-  const conn = useQuery({ queryKey: ['connection', connectionId], queryFn: () => endpoints.getConnection(connectionId!), enabled: connectionId != null });
-  const tables = useQuery({ queryKey: ['tables', connectionId], queryFn: () => endpoints.connectionTables(connectionId!), enabled: connectionId != null, staleTime: 5 * 60_000 });
-  usePageTitle(report.data ? `Edit ${report.data.name}` : 'New report');
-
-  const error = report.error ?? conn.error ?? tables.error;
-  if (error) return <main className="page page-mid"><ErrorAlert error={error} title="Couldn't open the wizard" /></main>;
-  if ((reportId != null && report.isPending) || conn.isPending) return <main className="page page-mid"><Loading /></main>;
-  if (!conn.data!.permissions.canModifyQuery) {
-    return (
-      <main className="page page-mid">
-        <Alert tone="warning" title="You can view reports on this database, but not build them">
-          Ask an administrator of <strong>{conn.data!.name}</strong> for the Report Builder role.
-        </Alert>
-      </main>
-    );
-  }
-  if (tables.isPending) return <main className="page page-mid"><Loading label="Connecting to your database…" /></main>;
-  return <Wizard key={reportId ?? 'new'} reportId={reportId} report={report.data ?? null} connection={conn.data!} tables={tables.data!} />;
+  const data = useReportEditorData();
+  return (
+    <ReportEditorGate data={data} editorName="wizard" pageClassName="page page-mid">
+      {(loaded) => <Wizard key={loaded.reportId ?? 'new'} {...loaded} />}
+    </ReportEditorGate>
+  );
 }
 
 const STEPS = ['Table', 'Columns', 'Filter, sort & summarise', 'Review'];
 
-function Wizard({ reportId, report, connection, tables }: { reportId: number | null; report: Query | null; connection: Connection; tables: Table[] }) {
+function Wizard({ reportId, report, connection, tables }: LoadedEditor) {
   const { settings } = useApp();
-  const navigate = useNavigate();
-  const toast = useToast();
-  const qc = useQueryClient();
 
   const saved = useMemo(() => {
     const def = parseDefinition(report?.queryDefinition);
@@ -236,11 +210,7 @@ function Wizard({ reportId, report, connection, tables }: { reportId: number | n
 
   // Live preview of the current graph (debounced).
   const previewKey = built ? JSON.stringify(toEngineNodes(built.nodes).map(({ Left: _l, Top: _t, Id: _i, Inputs: _in, ...r }) => r)) : null;
-  const [debounced, setDebounced] = useState(previewKey);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(previewKey), 400);
-    return () => clearTimeout(t);
-  }, [previewKey]);
+  const debounced = useDebouncedValue(previewKey, 400);
   const preview = useQuery({
     queryKey: ['wizard-preview', connection.id, debounced],
     enabled: !!built && !!debounced && debounced === previewKey,
@@ -249,23 +219,11 @@ function Wizard({ reportId, report, connection, tables }: { reportId: number | n
     queryFn: () => endpoints.preview(connection.id, toEngineNodes(built!.nodes), built!.outputId, 0, 200),
   });
 
-  const save = useMutation({
-    mutationFn: async (then: 'view' | 'stay') => {
-      if (!built) throw new ApiError('validation', 400, 'Choose a table and at least one column first.');
-      const queryDefinition = serializeDefinition(built.nodes, built.outputId, { Builder: 'wizard', Wizard: w });
-      const payload = { name: name.trim(), description: description.trim() || null, queryDefinition };
-      const q = reportId != null ? await endpoints.updateQuery(reportId, payload) : await endpoints.createQuery({ connectionId: connection.id, ...payload });
-      return { q, then };
-    },
-    onSuccess: ({ q, then }) => {
-      setDirty(false);
-      qc.setQueryData(['query', q.id], q);
-      qc.invalidateQueries({ queryKey: ['queries', connection.id] });
-      qc.invalidateQueries({ queryKey: ['connections'] });
-      qc.removeQueries({ queryKey: ['results', q.id] });
-      toast(`Saved “${q.name}”`);
-      setTimeout(() => navigate(then === 'view' ? `/reports/${q.id}` : `/reports/${q.id}/wizard`, { replace: then !== 'view' }));
-    },
+  const save = useSaveReport({
+    reportId,
+    connectionId: connection.id,
+    editorPath: (id) => `/reports/${id}/wizard`,
+    onSaved: () => setDirty(false),
   });
 
   function trySave(then: 'view' | 'stay') {
@@ -274,7 +232,8 @@ function Wizard({ reportId, report, connection, tables }: { reportId: number | n
       nameRef.current?.focus();
       return;
     }
-    save.mutate(then);
+    if (!built) return;
+    save.mutate({ name, description, queryDefinition: serializeDefinition(built.nodes, built.outputId, { Builder: 'wizard', Wizard: w }), then: then === 'view' ? 'view' : undefined });
   }
 
   const canNext = step === 0 ? !!w.table : step === 1 ? w.columns.length > 0 : true;
@@ -514,7 +473,7 @@ function TableStep({ w, tables, update }: { w: WizardState; tables: Table[]; upd
                         columns: s.columns.map(shift).filter(Boolean) as ColRef[],
                         filters: s.filters.map((f) => ({ ...f, col: shift(f.col) })).filter((f) => f.col),
                         groups: s.groups.map((g) => ({ ...g, col: shift(g.col)! })).filter((g) => g.col),
-                        aggs: s.aggs.map((a) => ({ ...a, col: shift(a.col) })).filter((a) => a.fn === '1' || a.col),
+                        aggs: s.aggs.map((a) => ({ ...a, col: shift(a.col) })).filter((a) => a.fn === AGG.Count || a.col),
                       };
                     })
                   }
@@ -678,7 +637,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
                 </option>
               ))}
             </Select>
-            <Select aria-label={`Group ${i + 1} granularity`} value={isDate ? g.fn : '1'} disabled={!isDate} onChange={(e) => update((s) => ({ ...s, groups: s.groups.map((x, j) => (j === i ? { ...x, fn: e.target.value } : x)) }))}>
+            <Select aria-label={`Group ${i + 1} granularity`} value={isDate ? g.fn : GROUP_BY.Value} disabled={!isDate} onChange={(e) => update((s) => ({ ...s, groups: s.groups.map((x, j) => (j === i ? { ...x, fn: e.target.value } : x)) }))}>
               <option value="1">exact value</option>
               <option value="2">by month</option>
               <option value="3">by year</option>
@@ -704,7 +663,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
               <Select aria-label={`Calculation ${i + 1} column`} value={key(a.col)} onChange={(e) => update((s) => ({ ...s, aggs: s.aggs.map((x, j) => (j === i ? { ...x, col: fromKey(e.target.value) } : x)) }))}>
                 <option value="">of column…</option>
                 {w.columns
-                  .filter((c) => a.fn === '3' || a.fn === '4' || isNumericType(typeOf(c)))
+                  .filter((c) => !aggNeedsNumber(a.fn) || isNumericType(typeOf(c)))
                   .map((c) => (
                     <option key={key(c)} value={key(c)}>
                       of {colLabel(w, c)}
@@ -721,7 +680,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
         );
       })}
       <div className="row" style={{ gap: 6 }}>
-        <Button variant="ghost" size="sm" icon={<IconPlus />} disabled={w.columns.length === 0} onClick={() => update((s) => ({ ...s, groups: [...s.groups, { col: s.columns[0], fn: '1' }] }))}>
+        <Button variant="ghost" size="sm" icon={<IconPlus />} disabled={w.columns.length === 0} onClick={() => update((s) => ({ ...s, groups: [...s.groups, { col: s.columns[0], fn: GROUP_BY.Value }] }))}>
           Add grouping
         </Button>
         <Button
@@ -731,7 +690,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
           onClick={() =>
             update((s) => {
               const numeric = s.columns.find((c) => isNumericType(typeOf(c)));
-              return { ...s, aggs: [...s.aggs, s.aggs.length === 0 || !numeric ? { fn: '1', col: null } : { fn: '2', col: numeric }] };
+              return { ...s, aggs: [...s.aggs, s.aggs.length === 0 || !numeric ? { fn: AGG.Count, col: null } : { fn: AGG.Total, col: numeric }] };
             })
           }
         >

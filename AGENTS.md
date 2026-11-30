@@ -50,7 +50,11 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
     src/App.tsx        # client routes (keep in step with Web/Api/SpaLinks.cs)
     src/lib/api.ts     # typed /api/v1 client (CSRF token handling)
     src/lib/graph.ts   # client model of the Engine node JSON (column flow, validation,
-                       #   multi-condition filters <-> engine filter chains)
+                       #   multi-condition filters <-> engine filter chains, pure graph
+                       #   edits: connect/disconnect/removeNode/insertRelated, AGG/GROUP_BY codes)
+    src/lib/queries.ts # TanStack Query keys (qk), shared query hooks, cache updates after
+                       #   changes (reportSaved, reportDeleted, connectionChanged, accessChanged)
+    src/pages/reports/reportEditor.tsx # shared by builder + wizard: route loader, role gate, save
     src/pages/         # auth, home, connections, reports, builder (React Flow), wizard, team, account
     tests/unit/        # node:test unit tests for lib/graph.ts + lib/sql.ts
     e2e/               # Playwright critical-flow tests
@@ -145,6 +149,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
 - New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`. Access and invitation rules belong in `DatabaseAccessManager` / `InvitationManager`, not in controllers; look accounts up by email with `DatabaseAccessManager.FindUserByEmail` / `UserManager.FindByEmailAsync` (indexed, any case).
+- SPA data: use the keys and hooks in `src/lib/queries.ts` (never a literal `queryKey`, except for editor-local preview caches) and refresh caches with its helpers after a change, so every page invalidates the same things. Graph edits belong in `src/lib/graph.ts` as pure functions with unit tests; use the `AGG` / `GROUP_BY` constants, not raw `'1'`–`'5'`.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
 - License: LGPLv3 (see `LICENSE`).

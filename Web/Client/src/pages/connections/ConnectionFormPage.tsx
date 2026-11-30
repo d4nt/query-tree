@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { connectionChanged, qk, useConnection } from '../../lib/queries';
 import type { Connection, ConnectionPayload, ConnectionTestResult } from '../../lib/types';
 import { usePageTitle } from '../../state/session';
 import { Topbar } from '../../layout/Shell';
@@ -81,8 +82,8 @@ export function ConnectionFormPage() {
   const toast = useToast();
   const qc = useQueryClient();
 
-  const existing = useQuery({ queryKey: ['connection', editingId], queryFn: () => endpoints.getConnection(editingId!), enabled: isEdit });
-  const keys = useQuery({ queryKey: ['ssh-keys'], queryFn: endpoints.sshKeys });
+  const existing = useConnection(isEdit ? editingId! : undefined);
+  const keys = useQuery({ queryKey: qk.sshKeys, queryFn: endpoints.sshKeys });
 
   const [form, setForm] = useState<FormState>(EMPTY);
   const [loaded, setLoaded] = useState(!isEdit);
@@ -171,10 +172,7 @@ export function ConnectionFormPage() {
   const save = useMutation({
     mutationFn: () => (isEdit ? endpoints.updateConnection(editingId!, payload()) : endpoints.createConnection(payload())),
     onSuccess: (c) => {
-      qc.invalidateQueries({ queryKey: ['connections'] });
-      qc.invalidateQueries({ queryKey: ['connection', c.id] });
-      qc.invalidateQueries({ queryKey: ['connection-status', c.id] });
-      qc.removeQueries({ queryKey: ['tables', c.id] });
+      connectionChanged(qc, c.id);
       toast(isEdit ? `Saved changes to “${c.name}”` : `Connection saved as “${c.name}” — you're the administrator`);
       navigate(`/databases/${c.id}`);
     },
@@ -183,7 +181,7 @@ export function ConnectionFormPage() {
   const upload = useMutation({
     mutationFn: (file: File) => endpoints.uploadSshKey(file),
     onSuccess: (k) => {
-      qc.invalidateQueries({ queryKey: ['ssh-keys'] });
+      qc.invalidateQueries({ queryKey: qk.sshKeys });
       set('sshKeyId', k.id);
       toast(`Uploaded key “${k.filename}”`);
     },

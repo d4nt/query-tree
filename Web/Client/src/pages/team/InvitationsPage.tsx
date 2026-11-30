@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { endpoints } from '../../lib/api';
+import { accessChanged, qk } from '../../lib/queries';
 import { useApp, usePageTitle } from '../../state/session';
 import { Avatar, Badge, Button, ConfirmDialog, EmptyState, ErrorAlert, Loading, useToast } from '../../components/ui';
 import { IconMail } from '../../components/icons';
@@ -32,12 +33,12 @@ export function ReceivedInvitations({ compact }: { compact?: boolean }) {
   const toast = useToast();
   const navigate = useNavigate();
   const { sessionChanged } = useApp();
-  const inv = useQuery({ queryKey: ['invitations'], queryFn: endpoints.invitations });
+  const inv = useQuery({ queryKey: qk.invitations, queryFn: endpoints.invitations });
   const [joining, setJoining] = useState<{ id: number; name: string } | null>(null);
 
   const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['invitations'] });
-    qc.invalidateQueries({ queryKey: ['connections'] });
+    qc.invalidateQueries({ queryKey: qk.invitations });
+    accessChanged(qc);
   };
 
   const acceptOrg = useMutation({

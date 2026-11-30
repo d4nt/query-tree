@@ -9,6 +9,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useApp, useSession } from '../state/session';
 import { endpoints } from '../lib/api';
+import { qk, useConnections } from '../lib/queries';
 import { Avatar } from '../components/ui';
 import { IconBrand, IconDatabase, IconLogout, IconMail, IconReport, IconSearch, IconTeam, IconUser } from '../components/icons';
 import { dbType, fullName, shortEmail } from '../lib/util';
@@ -62,7 +63,7 @@ export function Shell() {
     [topbarEl]
   );
 
-  const invitations = useQuery({ queryKey: ['invitations'], queryFn: endpoints.invitations, retry: false, staleTime: 60_000 });
+  const invitations = useQuery({ queryKey: qk.invitations, queryFn: endpoints.invitations, retry: false, staleTime: 60_000 });
   const inviteCount = (invitations.data?.organisations.length ?? 0) + (invitations.data?.databases.length ?? 0);
 
   const displayName = fullName(user.firstName, user.lastName) || user.email;
@@ -165,9 +166,9 @@ function GlobalSearch() {
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const conns = useQuery({ queryKey: ['connections'], queryFn: endpoints.listConnections, staleTime: 60_000 });
+  const conns = useConnections({ staleTime: 60_000 });
   const reports = useQuery({
-    queryKey: ['search-reports', conns.data?.map((c) => c.id).join(',')],
+    queryKey: qk.reportSearch(conns.data?.map((c) => c.id).join(',') ?? ''),
     enabled: open && !!conns.data,
     staleTime: 60_000,
     queryFn: async () => {

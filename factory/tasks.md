@@ -139,7 +139,14 @@ Code review (after Phase 3), **Batch A — correctness & security, done** (each 
 - Behaviour: `DELETE /organisation/members/{email}` is a 404 for a registered person with no link to the organisation (was a 204 that did nothing)
 - ApiTests: the factory's per-test hook now runs after its defaults (a test can replace the mail sender); new `AccessManagementApiTests` (mail failures, any-case account matching, role changes send no invite, invitations grouped per organisation, remove-member)
 
-Still to do from the review (agreed order): **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
+**Batch D — SPA structure, done:**
+- `src/pages/reports/reportEditor.tsx`: the builder and wizard share `useReportEditorData` (route → report, connection, tables), `<ReportEditorGate>` (error / loading / "you can view but not build" states, one wording) and `useSaveReport` (create-or-update, cache refresh, toast, navigation); `useDebouncedValue` (`src/lib/hooks.ts`) replaces the two hand-rolled debounces
+- `src/lib/queries.ts`: query-key factory `qk`, hooks (`useConnection`, `useTables`, `useReport`, `useReports`, `useConnections`, …) and cache-update helpers. Every page now refreshes the same things: deleting a report from its own page now also refreshes the database's detail and the global search (it didn't), the search list refreshes after saves, and access changes refresh connection lists everywhere
+- Graph edits are pure functions in `lib/graph.ts` with unit tests (`initialInputs`, `connect`, `disconnect`, `removeNode`, `insertRelated`): the Join placeholder slot is handled in one place, and the builder no longer parses edge ids back with a regex
+- The wizard takes its output column names (for the sort step) from `computeColumns` instead of re-deriving the Engine's Summarize naming; `AGG` / `GROUP_BY` constants, `aggNeedsNumber`, `groupColumnName` / `aggColumnName` replace raw `'1'`–`'5'` codes; legacy numeric Extract values map through `EXTRACT_START` / `EXTRACT_END`
+- SPA unit tests 14 → 21
+
+Still to do from the review: **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
 
 ## Phase 4 — Engine Review (while we have the tests)
 

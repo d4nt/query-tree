@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { qk, reportDeleted, useConnection, useReport } from '../../lib/queries';
 import type { NodeType, QueryResults } from '../../lib/types';
 import { usePageTitle, useSession } from '../../state/session';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
@@ -27,14 +28,10 @@ export function ReportPage() {
   const toast = useToast();
   const { user } = useSession();
 
-  const query = useQuery({ queryKey: ['query', id], queryFn: () => endpoints.getQuery(id) });
-  const conn = useQuery({
-    queryKey: ['connection', query.data?.connectionId],
-    queryFn: () => endpoints.getConnection(query.data!.connectionId),
-    enabled: !!query.data,
-  });
+  const query = useReport(id);
+  const conn = useConnection(query.data?.connectionId);
   const schedule = useQuery({
-    queryKey: ['schedule', id],
+    queryKey: qk.schedule(id),
     enabled: !!query.data?.hasSchedule,
     queryFn: () => endpoints.getSchedule(id).catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
   });
@@ -46,7 +43,7 @@ export function ReportPage() {
 
   // First request: up to CLIENT_LIMIT rows. If that's everything, we're in client mode.
   const head = useQuery({
-    queryKey: ['results', id, 'head'],
+    queryKey: [...qk.results(id), 'head'],
     enabled: !!query.data,
     retry: false,
     queryFn: async () => {
@@ -58,7 +55,7 @@ export function ReportPage() {
   });
   const serverMode = !!head.data && head.data.rowCount > head.data.rows.length;
   const pageQuery = useQuery({
-    queryKey: ['results', id, 'page', page, pageSize],
+    queryKey: [...qk.results(id), 'page', page, pageSize],
     enabled: serverMode && page * pageSize + pageSize > CLIENT_LIMIT,
     placeholderData: keepPreviousData,
     retry: false,
@@ -76,7 +73,7 @@ export function ReportPage() {
   }
 
   const runNow = useCallback(() => {
-    qc.removeQueries({ queryKey: ['results', id, 'page'] });
+    qc.removeQueries({ queryKey: [...qk.results(id), 'page'] });
     head.refetch();
   }, [qc, id, head]);
 
@@ -84,8 +81,7 @@ export function ReportPage() {
   const del = useMutation({
     mutationFn: () => endpoints.deleteQuery(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['queries'] });
-      qc.invalidateQueries({ queryKey: ['connections'] });
+      if (query.data) reportDeleted(qc, query.data);
       toast(`Deleted “${query.data?.name}”`);
       navigate(`/databases/${query.data?.connectionId}`);
     },

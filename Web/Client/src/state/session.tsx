@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../lib/api';
+import { qk } from '../lib/queries';
 import type { AppSettings, Organisation, SessionUser } from '../lib/types';
 
 export type AuthState =
@@ -28,7 +29,7 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export const SESSION_KEY = ['session'] as const;
+export const SESSION_KEY = qk.session;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -49,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
 
   const settingsQuery = useQuery({
-    queryKey: ['settings'],
+    queryKey: qk.settings,
     queryFn: endpoints.settings,
     staleTime: Infinity,
     retry: 1,
@@ -71,7 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settings,
       sessionChanged: async () => {
         // Everything else cached belongs to the previous identity.
-        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== SESSION_KEY[0] });
+        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.settings[0] && q.queryKey[0] !== SESSION_KEY[0] });
         await qc.refetchQueries({ queryKey: SESSION_KEY });
       },
     }),

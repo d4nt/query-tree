@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { qk, scheduleChanged } from '../../lib/queries';
 import type { Frequency, Schedule } from '../../lib/types';
 import { Alert, Button, ErrorAlert, Field, Input, Loading, Modal, Segmented, Select, useToast } from '../../components/ui';
 import { IconCalendar, IconCheckCircle, IconMail } from '../../components/icons';
@@ -33,7 +34,7 @@ export function ScheduleModal({
   const qc = useQueryClient();
   const toast = useToast();
   const existing = useQuery({
-    queryKey: ['schedule', queryId],
+    queryKey: qk.schedule(queryId),
     queryFn: async () => {
       try {
         return await endpoints.getSchedule(queryId);
@@ -77,12 +78,7 @@ export function ScheduleModal({
     return next;
   }
 
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['schedule', queryId] });
-    qc.invalidateQueries({ queryKey: ['query', queryId] });
-    qc.invalidateQueries({ queryKey: ['queries'] });
-    qc.invalidateQueries({ queryKey: ['connections'] });
-  };
+  const invalidate = () => scheduleChanged(qc, queryId);
 
   const save = useMutation({
     mutationFn: (list: string[]) =>

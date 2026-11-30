@@ -1,10 +1,11 @@
-// "My team" (design: team.html): members × per-database permissions, invite flow,
+// "My team" (design: team.html): members Ã— per-database permissions, invite flow,
 // pending / received invitations, remove-member confirmation.
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { accessChanged, qk, useConnections, useMembers, useOrganisation } from '../../lib/queries';
 import type { AccessType, ConnectionSummary, Member } from '../../lib/types';
 import { usePageTitle, useSession } from '../../state/session';
 import { Avatar, Badge, Button, ConfirmDialog, ErrorAlert, Field, Input, Loading, Modal, Select, Tabs, Toggle, useToast } from '../../components/ui';
@@ -21,9 +22,9 @@ export function TeamPage() {
   const toast = useToast();
   const [params] = useSearchParams();
 
-  const members = useQuery({ queryKey: ['members'], queryFn: endpoints.members });
-  const conns = useQuery({ queryKey: ['connections'], queryFn: endpoints.listConnections });
-  const org = useQuery({ queryKey: ['organisation'], queryFn: endpoints.organisation });
+  const members = useMembers();
+  const conns = useConnections();
+  const org = useOrganisation();
   const [removing, setRemoving] = useState<Member | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [invTab, setInvTab] = useState<'pending' | 'received'>('pending');
@@ -47,8 +48,7 @@ export function TeamPage() {
       return endpoints.updateMember(m.email, { email: m.email, isOrganisationAdmin: false, databasePermissions: perms });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['members'] });
-      qc.invalidateQueries({ queryKey: ['connection-users'] });
+      accessChanged(qc);
       toast('Permissions updated');
     },
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not update permissions', 'danger'),
@@ -57,9 +57,7 @@ export function TeamPage() {
   const remove = useMutation({
     mutationFn: (m: Member) => endpoints.removeMember(m.email),
     onSuccess: (_r, m) => {
-      qc.invalidateQueries({ queryKey: ['members'] });
-      qc.invalidateQueries({ queryKey: ['organisation'] });
-      qc.invalidateQueries({ queryKey: ['connection-users'] });
+      accessChanged(qc);
       toast(m.status === 'pending' ? `Revoked the invitation for ${m.email}` : `Removed ${m.email}`);
       setRemoving(null);
     },
@@ -72,7 +70,7 @@ export function TeamPage() {
         isOrganisationAdmin: m.isOrganisationAdmin,
         databasePermissions: m.isOrganisationAdmin ? null : m.permissions,
       }),
-    onSuccess: (r, m) => (r?.emailSent === false ? toast(`The email to ${m.email} couldn't be sent — check the mail settings.`, 'danger') : toast(`Invitation re-sent to ${m.email}`)),
+    onSuccess: (r, m) => (r?.emailSent === false ? toast(`The email to ${m.email} couldn't be sent â€” check the mail settings.`, 'danger') : toast(`Invitation re-sent to ${m.email}`)),
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not resend', 'danger'),
   });
 
@@ -88,7 +86,7 @@ export function TeamPage() {
             {members.data && (
               <>
                 {' '}
-                — {active.length} member{active.length === 1 ? '' : 's'} · {admins} organisation admin{admins === 1 ? '' : 's'}.
+                â€” {active.length} member{active.length === 1 ? '' : 's'} Â· {admins} organisation admin{admins === 1 ? '' : 's'}.
               </>
             )}{' '}
             Access per database is also managed on each connection's Users tab.
@@ -174,9 +172,9 @@ export function TeamPage() {
             </div>
           )}
           <div className="faint" style={{ fontSize: 12, padding: '12px 16px', borderTop: '1px solid var(--border)', lineHeight: 2 }}>
-            Permissions: <span className="perm perm-admin" style={{ fontSize: 11 }}>Admin</span> {ROLE_DESCRIPTIONS.admin} ·{' '}
-            <span className="perm perm-builder" style={{ fontSize: 11 }}>Builder</span> {ROLE_DESCRIPTIONS.reportBuilder} ·{' '}
-            <span className="perm perm-viewer" style={{ fontSize: 11 }}>Viewer</span> {ROLE_DESCRIPTIONS.reportViewer} ·{' '}
+            Permissions: <span className="perm perm-admin" style={{ fontSize: 11 }}>Admin</span> {ROLE_DESCRIPTIONS.admin} Â·{' '}
+            <span className="perm perm-builder" style={{ fontSize: 11 }}>Builder</span> {ROLE_DESCRIPTIONS.reportBuilder} Â·{' '}
+            <span className="perm perm-viewer" style={{ fontSize: 11 }}>Viewer</span> {ROLE_DESCRIPTIONS.reportViewer} Â·{' '}
             <span className="perm perm-none" style={{ fontSize: 11 }}>no access</span> invisible to that database. Organisation admins have full access to every database.
           </div>
         </div>
@@ -238,7 +236,7 @@ export function TeamPage() {
             ) : (
               <>
                 They will immediately lose access to <strong>all</strong> of this organisation's databases and reports. Reports they created remain.
-                This can't be undone — they'd need a new invitation.
+                This can't be undone â€” they'd need a new invitation.
               </>
             )
           }
@@ -293,7 +291,7 @@ function InviteCard({ databases, autoFocus, orgName }: { databases: ConnectionSu
               .map(([k, v]) => ({ databaseId: Number(k), accessType: v as string })),
       }),
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ['members'] });
+      accessChanged(qc);
       if (r?.emailSent === false) toast(`Invited ${email.trim()}, but the invitation email couldn't be sent (check the mail settings). They can still sign up with this address.`, 'danger');
       else toast(`Invitation sent to ${email.trim()}`);
       setEmail('');
@@ -331,13 +329,13 @@ function InviteCard({ databases, autoFocus, orgName }: { databases: ConnectionSu
           <Toggle id="invite-as-member" checked={asMember} onChange={setAsMember} label="Invite as organisation member" />
           <span className="hint">
             {asMember
-              ? 'Full access to every database and can connect new ones — ideal for asking a technical colleague to set up a connection.'
+              ? 'Full access to every database and can connect new ones â€” ideal for asking a technical colleague to set up a connection.'
               : 'Only the databases you choose below, with the role you pick.'}
           </span>
         </div>
         {!asMember && (
           <div>
-            {databases.length === 0 && <p className="faint" style={{ fontSize: 12.5 }}>Your organisation has no databases yet — invite them as a member instead.</p>}
+            {databases.length === 0 && <p className="faint" style={{ fontSize: 12.5 }}>Your organisation has no databases yet â€” invite them as a member instead.</p>}
             {databases.map((d) => (
               <div className="db-perm-row" key={d.id}>
                 <span>{d.name}</span>
@@ -365,9 +363,9 @@ function RenameOrgDialog({ current, onClose }: { current: string; onClose: () =>
   const save = useMutation({
     mutationFn: () => endpoints.updateOrganisation(name.trim()),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['organisation'] });
-      qc.invalidateQueries({ queryKey: ['session'] });
-      qc.invalidateQueries({ queryKey: ['connections'] });
+      qc.invalidateQueries({ queryKey: qk.organisation });
+      qc.invalidateQueries({ queryKey: qk.session });
+      qc.invalidateQueries({ queryKey: qk.connections });
       toast('Organisation renamed');
       onClose();
     },

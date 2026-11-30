@@ -3,9 +3,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AGG,
+  GROUP_BY,
   computeColumns,
+  connect,
   createNode,
+  disconnect,
   fromEngineNodes,
+  initialInputs,
+  insertRelated,
+  relationshipsOf,
+  removeNode,
   newId,
   parseDefinition,
   serializeDefinition,
@@ -196,4 +204,93 @@ test('every engine node id is SQL-identifier safe (the Engine builds unquoted al
   for (const n of toEngineNodes([t, f, legacy])) {
     assert.match(`node_${n.Id.replace(/-/g, '_')}`, /^[A-Za-z_][A-Za-z0-9_]*$/, n.Id);
   }
+});
+
+// ------------------------------------------------------------------ editing operations
+
+test('new nodes: a Join always has two slots, sources have no inputs', () => {
+  assert.deepEqual(initialInputs('Join'), ['', '']);
+  assert.deepEqual(initialInputs('Join', 'a'), ['a', '']);
+  assert.deepEqual(initialInputs('Filter', 'a'), ['a']);
+  assert.deepEqual(initialInputs('Filter'), []);
+  assert.deepEqual(initialInputs('Data Table', 'a'), []);
+});
+
+test('connect fills the chosen Join slot and pre-fills its match columns from the foreign key', () => {
+  let nodes: CanvasNode[] = [table('orders', 'o'), table('customers', 'c'), { ...createNode('Join', { x: 0, y: 0 }, ['', '']), Id: 'j' }];
+  nodes = connect(nodes, 'c', 'j', 1, tables);
+  assert.deepEqual(nodes[2].Inputs, ['', 'c']);
+  nodes = connect(nodes, 'o', 'j', 0, tables);
+  assert.deepEqual(nodes[2].Inputs, ['o', 'c']);
+  assert.equal(nodes[2].Table1Column, 'customer_id');
+  assert.equal(nodes[2].Table2Column, 'customer_id');
+});
+
+test('connect: Append collects inputs, others replace theirs, loops are refused', () => {
+  let nodes: CanvasNode[] = [
+    table('orders', 'a'),
+    table('orders', 'b'),
+    { ...createNode('Append', { x: 0, y: 0 }), Id: 'p', Inputs: [] },
+    { ...createNode('Sort', { x: 0, y: 0 }), Id: 's', Inputs: ['a'] },
+  ];
+  nodes = connect(connect(connect(nodes, 'a', 'p', 0, tables), 'b', 'p', 0, tables), 'a', 'p', 0, tables);
+  assert.deepEqual(nodes[2].Inputs, ['a', 'b']);
+  nodes = connect(nodes, 'p', 's', 0, tables);
+  assert.deepEqual(nodes[3].Inputs, ['p']);
+  assert.equal(connect(nodes, 's', 'p', 0, tables), nodes);
+  assert.equal(connect(nodes, 's', 's', 0, tables), nodes);
+});
+
+test('disconnect and removeNode keep the other side of a Join in place', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    table('customers', 'c'),
+    { ...createNode('Join', { x: 0, y: 0 }), Id: 'j', Inputs: ['o', 'c'] },
+    { ...createNode('Sort', { x: 0, y: 0 }), Id: 's', Inputs: ['j'] },
+  ];
+  assert.deepEqual(disconnect(nodes, 'j', 0)[2].Inputs, ['', 'c']);
+  assert.deepEqual(disconnect(nodes, 's', 0)[3].Inputs, []);
+
+  const without = removeNode(nodes, 'o');
+  assert.deepEqual(without.map((n) => n.Id), ['c', 'j', 's']);
+  assert.deepEqual(without[1].Inputs, ['', 'c']);
+  assert.deepEqual(removeNode(nodes, 'j')[2].Inputs, []);
+});
+
+test('insertRelated adds the related table and a Join, and rewires what consumed the original', () => {
+  const nodes: CanvasNode[] = [table('orders', 'o'), { ...createNode('Sort', { x: 0, y: 0 }), Id: 's', Inputs: ['o'] }];
+  const rel = relationshipsOf('orders', tables).parents[0];
+  const added = insertRelated(nodes, 'o', rel, 'parent')!;
+  assert.equal(added.table.Table, 'customers');
+  assert.deepEqual(added.join.Inputs, ['o', added.table.Id]);
+  assert.equal(added.join.Table1Column, 'customer_id');
+  assert.equal(added.join.Table2Column, 'customer_id');
+  assert.deepEqual(added.nodes.find((n) => n.Id === 's')!.Inputs, [added.join.Id]);
+  assert.equal(new Set(added.nodes.map((n) => n.Id.toLowerCase())).size, 4);
+  assert.equal(insertRelated(nodes, 'missing', rel, 'parent'), null);
+});
+
+test('summarise output names follow the engine: month / year groups, aggregate labels, count', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    {
+      ...createNode('Summarize', { x: 0, y: 0 }),
+      Id: 'm',
+      Inputs: ['o'],
+      GroupByColumnIndexes: [1, 1, 3],
+      GroupByFunctions: [GROUP_BY.Month, GROUP_BY.Year, GROUP_BY.Value],
+      AggFunctions: [AGG.Count, AGG.Total, AGG.Average],
+      AggColumnIndexes: [0, 4, 4],
+    },
+  ];
+  assert.deepEqual(
+    computeColumns(nodes, tables).get('m')!.map((c) => c.name),
+    ['order_date Month', 'order_date Year', 'status', 'Count', 'Total total_amount', 'Average total_amount']
+  );
+});
+
+test('legacy numeric Extract enum values are mapped to names', () => {
+  const [n] = fromEngineNodes([{ Id: 'x', Type: 'Extract', Inputs: [], StartType: '3', EndType: '5' } as NodeDef]);
+  assert.equal(n.StartType, 'OnFirstOccurrenceOf');
+  assert.equal(n.EndType, 'AfterNextOccurrenceOf');
 });

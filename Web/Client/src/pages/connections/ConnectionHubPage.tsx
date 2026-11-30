@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { accessChanged, qk, reportDeleted, useConnection, useConnectionStatus, useReports, useTables } from '../../lib/queries';
 import type { AccessType, Connection, ConnectionUser, Query, Table } from '../../lib/types';
 import { useApp, usePageTitle, useSession } from '../../state/session';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
@@ -51,11 +52,11 @@ export function ConnectionHubPage() {
   const qc = useQueryClient();
   const toast = useToast();
 
-  const conn = useQuery({ queryKey: ['connection', id], queryFn: () => endpoints.getConnection(id) });
+  const conn = useConnection(id);
   // The detail DTO has no report count; the list (shared with the Reports tab) does.
-  const reportList = useQuery({ queryKey: ['queries', id], queryFn: () => endpoints.listQueries(id) });
+  const reportList = useReports(id);
   const reportCount = reportList.data?.length ?? 0;
-  const status = useQuery({ queryKey: ['connection-status', id], queryFn: () => endpoints.connectionStatus(id), retry: false, staleTime: 5 * 60_000 });
+  const status = useConnectionStatus(id);
   usePageTitle(conn.data?.name);
 
   const tab = (params.get('tab') as TabId) || 'reports';
@@ -65,7 +66,8 @@ export function ConnectionHubPage() {
   const del = useMutation({
     mutationFn: () => endpoints.deleteConnection(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['connections'] });
+      qc.invalidateQueries({ queryKey: qk.connections });
+      qc.removeQueries({ queryKey: qk.connection(id) });
       toast(`Deleted “${conn.data?.name}”`);
       navigate('/');
     },
@@ -189,7 +191,7 @@ function ReportsTab({ connection }: { connection: Connection }) {
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
-  const queries = useQuery({ queryKey: ['queries', connection.id], queryFn: () => endpoints.listQueries(connection.id) });
+  const queries = useReports(connection.id);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'mine' | 'scheduled'>('all');
   const [deleting, setDeleting] = useState<Query | null>(null);
@@ -198,9 +200,7 @@ function ReportsTab({ connection }: { connection: Connection }) {
   const del = useMutation({
     mutationFn: (q: Query) => endpoints.deleteQuery(q.id),
     onSuccess: (_r, q) => {
-      qc.invalidateQueries({ queryKey: ['queries', connection.id] });
-      qc.invalidateQueries({ queryKey: ['connections'] });
-      qc.invalidateQueries({ queryKey: ['connection', connection.id] });
+      reportDeleted(qc, q);
       toast(`Deleted “${q.name}”`);
       setDeleting(null);
     },
@@ -441,8 +441,7 @@ function UsersTab({ connection }: { connection: Connection }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { user } = useSession();
-  const key = ['connection-users', connection.id];
-  const users = useQuery({ queryKey: key, queryFn: () => endpoints.connectionUsers(connection.id) });
+  const users = useQuery({ queryKey: qk.connectionUsers(connection.id), queryFn: () => endpoints.connectionUsers(connection.id) });
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<AccessType>('reportViewer');
   const [removing, setRemoving] = useState<ConnectionUser | null>(null);
@@ -451,8 +450,7 @@ function UsersTab({ connection }: { connection: Connection }) {
     mutationFn: ({ email, accessType }: { email: string; accessType: AccessType; isNew?: boolean }) =>
       endpoints.setConnectionUser(connection.id, email, accessType),
     onSuccess: (r, v) => {
-      qc.invalidateQueries({ queryKey: key });
-      qc.invalidateQueries({ queryKey: ['members'] });
+      accessChanged(qc);
       if (v.isNew) {
         const role = ROLE_OPTIONS.find((o) => o.value === v.accessType)?.label;
         if (r?.emailSent === false) toast(`${v.email} now has ${role} access, but the invitation email couldn't be sent (check the mail settings). They can still sign up with this address.`, 'danger');
@@ -466,8 +464,7 @@ function UsersTab({ connection }: { connection: Connection }) {
   const remove = useMutation({
     mutationFn: (u: ConnectionUser) => endpoints.removeConnectionUser(connection.id, u.email),
     onSuccess: (_r, u) => {
-      qc.invalidateQueries({ queryKey: key });
-      qc.invalidateQueries({ queryKey: ['members'] });
+      accessChanged(qc);
       toast(`Removed ${u.email}'s access`);
       setRemoving(null);
     },
@@ -594,7 +591,7 @@ function UsersTab({ connection }: { connection: Connection }) {
 // ------------------------------------------------------------------ Model tab
 
 export function ModelTab({ connectionId }: { connectionId: number }) {
-  const tables = useQuery({ queryKey: ['tables', connectionId], queryFn: () => endpoints.connectionTables(connectionId), staleTime: 5 * 60_000 });
+  const tables = useTables(connectionId);
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
 

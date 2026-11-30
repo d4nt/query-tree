@@ -2,8 +2,8 @@
 // live preview and generated SQL. Edits the same Engine graph the legacy builder did.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -17,7 +17,10 @@ import type { Connection as FlowConnection, Edge, EdgeChangeset } from '@xyflow/
 import '@xyflow/react/dist/base.css';
 import { ApiError, endpoints } from '../../lib/api';
 import type { NodeType, PreviewResults, Table } from '../../lib/types';
-import { useApp, usePageTitle } from '../../state/session';
+import { useApp } from '../../state/session';
+import { useDebouncedValue } from '../../lib/hooks';
+import { ReportEditorGate, useReportEditorData, useSaveReport } from '../reports/reportEditor';
+import type { LoadedEditor } from '../reports/reportEditor';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
 import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Modal, Select, Textarea, UpstreamError, useToast } from '../../components/ui';
 import { IconAlert, IconCode, IconFit, IconGraph, IconPlay, IconSave, IconTable, IconX, IconZoomIn, IconZoomOut } from '../../components/icons';
@@ -28,14 +31,17 @@ import {
   NODE_META,
   PALETTE,
   computeColumns,
+  connect,
   createNode,
   describeNode,
+  disconnect as disconnectInput,
   fromEngineNodes,
+  initialInputs,
+  insertRelated,
   isChart,
-  maxInputs,
   parseDefinition,
+  removeNode as removeNodeFrom,
   serializeDefinition,
-  suggestJoin,
   toEngineNodes,
   upstreamOf,
   validateNodes,
@@ -61,38 +67,17 @@ export default function BuilderPage() {
 }
 
 function Builder() {
-  const params = useParams();
-  const { pathname } = useLocation();
   const { settings } = useApp();
-  const isReportRoute = !!params.id && pathname.startsWith('/reports/');
-  const reportId = isReportRoute ? Number(params.id) : null;
-
-  const report = useQuery({ queryKey: ['query', reportId], queryFn: () => endpoints.getQuery(reportId!), enabled: reportId != null });
-  const connectionId = reportId != null ? report.data?.connectionId : Number(params.id);
-  const conn = useQuery({ queryKey: ['connection', connectionId], queryFn: () => endpoints.getConnection(connectionId!), enabled: connectionId != null });
-  const tables = useQuery({ queryKey: ['tables', connectionId], queryFn: () => endpoints.connectionTables(connectionId!), enabled: connectionId != null, staleTime: 5 * 60_000 });
-
-  usePageTitle(report.data ? `Edit ${report.data.name}` : 'New report');
+  const data = useReportEditorData();
 
   // New reports go to the wizard when the site has the advanced builder switched off.
-  if (reportId == null && !settings.allowAdvancedQuery) return <Navigate to={`/databases/${params.id}/reports/new`} replace />;
+  if (data.reportId == null && !settings.allowAdvancedQuery) return <Navigate to={`/databases/${data.connectionId}/reports/new`} replace />;
 
-  const error = report.error ?? conn.error;
-  if (error) return <main className="page"><ErrorAlert error={error} title="Couldn't open the builder" /></main>;
-  if ((reportId != null && report.isPending) || conn.isPending) return <main className="page"><Loading /></main>;
-  if (!conn.data!.permissions.canModifyQuery) {
-    return (
-      <main className="page">
-        <Alert tone="warning" title="You can view reports on this database, but not build them">
-          Ask an administrator of <strong>{conn.data!.name}</strong> for the Report Builder role.
-        </Alert>
-      </main>
-    );
-  }
-  if (tables.isError) return <main className="page"><ErrorAlert error={tables.error} title="Couldn't load the database's tables" /></main>;
-  if (tables.isPending) return <main className="page"><Loading label="Connecting to your database…" /></main>;
-
-  return <BuilderLoaded key={reportId ?? 'new'} reportId={reportId} report={report.data ?? null} connection={conn.data!} tables={tables.data} />;
+  return (
+    <ReportEditorGate data={data} editorName="builder" pageClassName="page">
+      {(loaded) => <BuilderLoaded key={loaded.reportId ?? 'new'} {...loaded} />}
+    </ReportEditorGate>
+  );
 }
 
 type PreviewState =
@@ -107,15 +92,8 @@ function BuilderLoaded({
   report,
   connection,
   tables,
-}: {
-  reportId: number | null;
-  report: import('../../lib/types').Query | null;
-  connection: import('../../lib/types').Connection;
-  tables: Table[];
-}) {
-  const navigate = useNavigate();
+}: LoadedEditor) {
   const toast = useToast();
-  const qc = useQueryClient();
   const flow = useReactFlow();
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -160,15 +138,7 @@ function BuilderLoaded({
 
   const removeNode = useCallback(
     (id: string) => {
-      mutate((ns) =>
-        ns
-          .filter((n) => n.Id !== id)
-          .map((n) => {
-            if (!n.Inputs?.includes(id)) return n;
-            // Join slots keep their position; other nodes just drop the link.
-            return { ...n, Inputs: n.Type === 'Join' ? n.Inputs.map((i) => (i === id ? '' : i)) : n.Inputs.filter((i) => i !== id) };
-          })
-      );
+      mutate((ns) => removeNodeFrom(ns, id));
       setSelectedId((s) => (s === id ? null : s));
       setPreview((p) => (p.state !== 'closed' && p.nodeId === id ? { state: 'closed' } : p));
     },
@@ -188,8 +158,7 @@ function BuilderLoaded({
           pos = flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 600) / 2 - 95, y: (rect?.top ?? 0) + (rect?.height ?? 400) / 3 });
         }
       }
-      const inputs = anchor && NODE_META[type].inputs !== 0 ? (type === 'Join' ? [anchor.Id, ''] : [anchor.Id]) : type === 'Join' ? ['', ''] : [];
-      const node = { ...createNode(type, pos, inputs, nodes.map((n) => n.Id)), ...extra };
+      const node = { ...createNode(type, pos, initialInputs(type, anchor?.Id), nodes.map((n) => n.Id)), ...extra };
       mutate((ns) => [...ns, node]);
       setSelectedId(node.Id);
       if (!outputId || (anchor && anchor.Id === effectiveOutput && type !== 'Data Table')) setOutputId(node.Id);
@@ -199,21 +168,13 @@ function BuilderLoaded({
   );
 
   function addRelated(fromId: string, rel: Relationship, direction: 'parent' | 'child') {
-    const from = nodes.find((n) => n.Id === fromId);
-    if (!from) return;
-    const otherTable = direction === 'parent' ? rel.parentTable : rel.childTable;
-    const taken = nodes.map((n) => n.Id);
-    const table = createNode('Data Table', { x: from.Left ?? 0, y: (from.Top ?? 0) + 190 }, [], taken);
-    table.Table = otherTable;
-    table.Name = otherTable;
-    const join = createNode('Join', { x: (from.Left ?? 0) + 280, y: (from.Top ?? 0) + 90 }, [from.Id, table.Id], [...taken, table.Id]);
-    join.Table1Column = direction === 'parent' ? rel.childColumn : rel.parentColumn;
-    join.Table2Column = direction === 'parent' ? rel.parentColumn : rel.childColumn;
-    // Anything that consumed `from` now consumes the join instead.
-    mutate((ns) => [...ns.map((n) => (n.Inputs?.includes(fromId) ? { ...n, Inputs: n.Inputs.map((i) => (i === fromId ? join.Id : i)) } : n)), table, join]);
+    const added = insertRelated(nodes, fromId, rel, direction);
+    if (!added) return;
+    const { table, join } = added;
+    mutate(() => added.nodes);
     if (effectiveOutput === fromId) setOutputId(join.Id);
     setSelectedId(join.Id);
-    toast(`Added ${otherTable} joined on ${join.Table1Column} = ${join.Table2Column}`);
+    toast(`Added ${table.Table} joined on ${join.Table1Column} = ${join.Table2Column}`);
   }
 
   // ---------------------------------------------------------------- React Flow wiring
@@ -247,12 +208,15 @@ function BuilderLoaded({
     );
   }, [nodes, columns, selectedId, issuesByNode, effectiveOutput]);
 
-  const edges: Edge[] = useMemo(() => {
+  // Each edge is input `slot` of its target; React Flow only hands back edge ids, so keep the lookup.
+  const { edges, edgeSlots } = useMemo(() => {
     const out: Edge[] = [];
+    const slots = new Map<string, { target: string; slot: number }>();
     for (const n of nodes) {
       (n.Inputs ?? []).forEach((src, slot) => {
         if (!src) return;
         const id = `${src}->${n.Id}#${slot}`;
+        slots.set(id, { target: n.Id, slot });
         out.push({
           id,
           source: src,
@@ -264,7 +228,7 @@ function BuilderLoaded({
         });
       });
     }
-    return out;
+    return { edges: out, edgeSlots: slots };
   }, [nodes, selectedEdge]);
 
   const onNodesChange = useCallback(
@@ -285,19 +249,11 @@ function BuilderLoaded({
 
   const disconnect = useCallback(
     (edgeId: string) => {
-      const m = edgeId.match(/^(.*)->(.*)#(\d+)$/);
-      if (!m) return;
-      const [, source, target, slot] = m;
-      mutate((ns) =>
-        ns.map((n) =>
-          n.Id !== target
-            ? n
-            : { ...n, Inputs: n.Type === 'Join' ? (n.Inputs ?? []).map((i, j) => (j === Number(slot) ? '' : i)) : (n.Inputs ?? []).filter((i) => i !== source) }
-        )
-      );
+      const edge = edgeSlots.get(edgeId);
+      if (edge) mutate((ns) => disconnectInput(ns, edge.target, edge.slot));
       setSelectedEdge(null);
     },
-    [mutate]
+    [mutate, edgeSlots]
   );
 
   const onEdgesChange = useCallback(
@@ -314,33 +270,10 @@ function BuilderLoaded({
 
   const onConnect = useCallback(
     (c: FlowConnection) => {
-      if (!c.source || !c.target || !isValidConnection(c)) return;
-      mutate((ns) =>
-        ns.map((n) => {
-          if (n.Id !== c.target) return n;
-          let inputs: string[];
-          if (n.Type === 'Join') {
-            const slot = c.targetHandle === 'in-1' ? 1 : 0;
-            inputs = [n.Inputs?.[0] ?? '', n.Inputs?.[1] ?? ''];
-            inputs[slot] = c.source!;
-          } else if (maxInputs(n.Type) === Infinity) {
-            inputs = [...new Set([...(n.Inputs ?? []), c.source!])];
-          } else {
-            inputs = [c.source!];
-          }
-          const next = { ...n, Inputs: inputs };
-          // Joining two inputs: pre-fill the matching columns from foreign keys / shared names.
-          if (n.Type === 'Join' && inputs[0] && inputs[1] && (!n.Table1Column || !n.Table2Column)) {
-            const cols = computeColumns(ns.map((x) => (x.Id === n.Id ? next : x)), tables);
-            const tableOf = (id: string) => ns.find((x) => x.Id === id && x.Type === 'Data Table')?.Table;
-            const s = suggestJoin(cols.get(inputs[0]) ?? [], cols.get(inputs[1]) ?? [], tableOf(inputs[0]), tableOf(inputs[1]), tables);
-            if (s) return { ...next, Table1Column: s.left, Table2Column: s.right };
-          }
-          return next;
-        })
-      );
+      if (!c.source || !c.target) return;
+      mutate((ns) => connect(ns, c.source!, c.target!, c.targetHandle === 'in-1' ? 1 : 0, tables));
     },
-    [mutate, isValidConnection, tables]
+    [mutate, tables]
   );
 
   function onDrop(e: DragEvent) {
@@ -349,7 +282,7 @@ function BuilderLoaded({
     if (!raw) return;
     const { type, table } = JSON.parse(raw) as { type: NodeType; table?: string };
     const pos = flow.screenToFlowPosition({ x: e.clientX - 95, y: e.clientY - 30 });
-    const node = createNode(type, pos, type === 'Join' ? ['', ''] : [], nodes.map((n) => n.Id));
+    const node = createNode(type, pos, initialInputs(type), nodes.map((n) => n.Id));
     if (table) {
       node.Table = table;
       node.Name = table;
@@ -389,11 +322,7 @@ function BuilderLoaded({
   const sqlTarget = selected && !issues.some((i) => upstreamOf(nodes, selected.Id).has(i.nodeId)) ? selected.Id : null;
   const sqlNodes = useMemo(() => (sqlTarget ? toEngineNodes(nodes.filter((n) => upstreamOf(nodes, sqlTarget).has(n.Id))) : null), [nodes, sqlTarget]);
   const sqlKey = sqlNodes ? JSON.stringify(sqlNodes.map(({ Left: _l, Top: _t, Name: _n, ...rest }) => rest)) : null;
-  const [debouncedSqlKey, setDebouncedSqlKey] = useState(sqlKey);
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSqlKey(sqlKey), 350);
-    return () => clearTimeout(t);
-  }, [sqlKey]);
+  const debouncedSqlKey = useDebouncedValue(sqlKey, 350);
   const sqlQuery = useQuery({
     queryKey: ['node-sql', connection.id, sqlTarget, debouncedSqlKey],
     enabled: !!sqlTarget && !!debouncedSqlKey && debouncedSqlKey === sqlKey,
@@ -410,30 +339,19 @@ function BuilderLoaded({
         : { state: 'loading' };
 
   // ---------------------------------------------------------------- save
-  const save = useMutation({
-    mutationFn: async (opts: { name: string; description: string; then?: 'view' }) => {
-      const queryDefinition = serializeDefinition(nodes, effectiveOutput, { Builder: 'visual' });
-      const payload = { name: opts.name.trim(), description: opts.description.trim() || null, queryDefinition };
-      const saved = reportId != null ? await endpoints.updateQuery(reportId, payload) : await endpoints.createQuery({ connectionId: connection.id, ...payload });
-      return { saved, then: opts.then };
-    },
-    onSuccess: ({ saved, then }) => {
+  const save = useSaveReport({
+    reportId,
+    connectionId: connection.id,
+    editorPath: (id) => `/reports/${id}/builder`,
+    onSaved: (saved) => {
       setDirty(false);
       setName(saved.name);
       setDescription(saved.description ?? '');
       setShowSave(false);
-      qc.setQueryData(['query', saved.id], saved);
-      qc.invalidateQueries({ queryKey: ['queries', connection.id] });
-      qc.invalidateQueries({ queryKey: ['connections'] });
-      qc.removeQueries({ queryKey: ['results', saved.id] });
-      toast(`Saved “${saved.name}”`);
-      // Let the dirty flag clear before navigating so the guard doesn't fire.
-      setTimeout(() => {
-        if (then === 'view') navigate(`/reports/${saved.id}`);
-        else if (reportId == null) navigate(`/reports/${saved.id}/builder`, { replace: true });
-      });
     },
   });
+  const saveAs = (opts: { name: string; description: string; then?: 'view' }) =>
+    save.mutate({ ...opts, queryDefinition: serializeDefinition(nodes, effectiveOutput, { Builder: 'visual' }) });
 
   const outputIssues = issues.filter((i) => upstreamOf(nodes, effectiveOutput).has(i.nodeId));
   const canSave = nodes.length > 0 && !!effectiveOutput && outputIssues.length === 0;
@@ -445,7 +363,7 @@ function BuilderLoaded({
       return;
     }
     if (reportId == null || !name.trim()) setShowSave(true);
-    else save.mutate({ name, description, then });
+    else saveAs({ name, description, then });
   }
 
   // Ctrl/⌘+S saves, Ctrl/⌘+Enter runs.
@@ -710,7 +628,7 @@ function BuilderLoaded({
           saving={save.isPending}
           error={save.error}
           onClose={() => setShowSave(false)}
-          onSave={(n, d, then) => save.mutate({ name: n, description: d, then })}
+          onSave={(n, d, then) => saveAs({ name: n, description: d, then })}
         />
       )}
       {showSql && effectiveOutput && (

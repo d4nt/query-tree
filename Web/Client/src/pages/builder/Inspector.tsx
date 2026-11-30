@@ -2,6 +2,9 @@
 // the node's generated SQL.
 import type { ReactNode } from 'react';
 import {
+  AGG,
+  GROUP_BY,
+  aggNeedsNumber,
   AGG_FUNCTIONS,
   EXTRACT_END,
   EXTRACT_START,
@@ -477,7 +480,7 @@ function SummarizeSettings({ node, columns, onChange }: InspectorProps) {
   const input = inputColumns(node, columns);
   if (input.length === 0) return <NeedsInput />;
   const groups = node.GroupByColumnIndexes ?? [];
-  const fns = (node.GroupByFunctions ?? []).map((f) => String(f ?? '1'));
+  const fns = (node.GroupByFunctions ?? []).map((f) => String(f ?? GROUP_BY.Value));
   const aggs = node.AggFunctions ?? [];
   const aggCols = node.AggColumnIndexes ?? [];
 
@@ -490,7 +493,7 @@ function SummarizeSettings({ node, columns, onChange }: InspectorProps) {
         return (
           <div className="list-row-3" key={i}>
             <ColumnSelect label={`Group column ${i + 1}`} columns={input} value={g} onChange={(v) => onChange({ GroupByColumnIndexes: groups.map((x, j) => (j === i ? v ?? 0 : x)) })} />
-            <Select aria-label={`Group by ${i + 1} as`} value={isDate ? fns[i] : '1'} disabled={!isDate} onChange={(e) => onChange({ GroupByFunctions: fns.map((x, j) => (j === i ? e.target.value : x)) })}>
+            <Select aria-label={`Group by ${i + 1} as`} value={isDate ? fns[i] : GROUP_BY.Value} disabled={!isDate} onChange={(e) => onChange({ GroupByFunctions: fns.map((x, j) => (j === i ? e.target.value : x)) })}>
               {GROUP_FUNCTIONS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
@@ -503,7 +506,7 @@ function SummarizeSettings({ node, columns, onChange }: InspectorProps) {
           </div>
         );
       })}
-      <Button variant="ghost" size="sm" icon={<IconPlus />} onClick={() => onChange({ GroupByColumnIndexes: [...groups, 0], GroupByFunctions: [...fns, '1'] })}>
+      <Button variant="ghost" size="sm" icon={<IconPlus />} onClick={() => onChange({ GroupByColumnIndexes: [...groups, 0], GroupByFunctions: [...fns, GROUP_BY.Value] })}>
         Add grouping
       </Button>
 
@@ -525,7 +528,7 @@ function SummarizeSettings({ node, columns, onChange }: InspectorProps) {
                 label={`Column for calculation ${i + 1}`}
                 columns={input}
                 value={aggCols[i]}
-                filter={f === '2' || f === '5' ? (c) => isNumericType(c.type) : undefined}
+                filter={aggNeedsNumber(f) ? (c) => isNumericType(c.type) : undefined}
                 onChange={(v) => onChange({ AggColumnIndexes: aggs.map((_, j) => (j === i ? v ?? 0 : aggCols[j] ?? 0)) })}
               />
             )}
@@ -541,7 +544,7 @@ function SummarizeSettings({ node, columns, onChange }: InspectorProps) {
         icon={<IconPlus />}
         onClick={() => {
           const firstNumeric = Math.max(0, input.findIndex((c) => isNumericType(c.type)));
-          onChange({ AggFunctions: [...aggs, aggs.length === 0 ? '1' : '2'], AggColumnIndexes: [...aggs.map((_, j) => aggCols[j] ?? 0), firstNumeric] });
+          onChange({ AggFunctions: [...aggs, aggs.length === 0 ? AGG.Count : AGG.Total], AggColumnIndexes: [...aggs.map((_, j) => aggCols[j] ?? 0), firstNumeric] });
         }}
       >
         Add calculation

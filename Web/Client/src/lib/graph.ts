@@ -125,19 +125,38 @@ export function operatorMeta(op: string | undefined): OperatorMeta {
   return OPERATORS.find((o) => o.value === op) ?? OPERATORS[0];
 }
 
+/** Engine `AggregationFunction` values (the Engine stores enums as numeric strings). */
+export const AGG = { Count: '1', Total: '2', Minimum: '3', Maximum: '4', Average: '5' } as const;
+/** Engine `GroupByFunction` values: group on the exact value, or on its month / year. */
+export const GROUP_BY = { Value: '1', Month: '2', Year: '3' } as const;
+
 export const AGG_FUNCTIONS = [
-  { value: '1', label: 'Count of rows', short: 'Count', needsColumn: false },
-  { value: '2', label: 'Total (sum)', short: 'Total', needsColumn: true },
-  { value: '5', label: 'Average', short: 'Average', needsColumn: true },
-  { value: '3', label: 'Minimum', short: 'Minimum', needsColumn: true },
-  { value: '4', label: 'Maximum', short: 'Maximum', needsColumn: true },
+  { value: AGG.Count, label: 'Count of rows', short: 'Count', needsColumn: false },
+  { value: AGG.Total, label: 'Total (sum)', short: 'Total', needsColumn: true },
+  { value: AGG.Average, label: 'Average', short: 'Average', needsColumn: true },
+  { value: AGG.Minimum, label: 'Minimum', short: 'Minimum', needsColumn: true },
+  { value: AGG.Maximum, label: 'Maximum', short: 'Maximum', needsColumn: true },
 ] as const;
 
+/** Total and average only make sense on numbers; count, minimum and maximum work on anything. */
+export const aggNeedsNumber = (fn: string) => fn === AGG.Total || fn === AGG.Average;
+
 export const GROUP_FUNCTIONS = [
-  { value: '1', label: 'exact value' },
-  { value: '2', label: 'month' },
-  { value: '3', label: 'year' },
+  { value: GROUP_BY.Value, label: 'exact value' },
+  { value: GROUP_BY.Month, label: 'month' },
+  { value: GROUP_BY.Year, label: 'year' },
 ] as const;
+
+/** Output column name of a Summarize group-by, as the Engine names it. */
+export function groupColumnName(column: string, fn: string): string {
+  return fn === GROUP_BY.Month ? `${column} Month` : fn === GROUP_BY.Year ? `${column} Year` : column;
+}
+
+/** Output column name of a Summarize aggregate, as the Engine names it. */
+export function aggColumnName(fn: string, column: string | undefined): string {
+  if (fn === AGG.Count) return 'Count';
+  return `${AGG_FUNCTIONS.find((a) => a.value === fn)?.short ?? fn} ${column ?? '?'}`;
+}
 
 export const JOIN_TYPES = [
   { value: 'Inner', label: 'Inner join', help: 'Only rows that match on both sides.' },
@@ -202,7 +221,7 @@ export function createNode(
     case 'Select':
       return { ...base, IncludedColumnIndexes: [], ColumnAliases: [] };
     case 'Summarize':
-      return { ...base, GroupByColumnIndexes: [], GroupByFunctions: [], AggFunctions: ['1'], AggColumnIndexes: [0] };
+      return { ...base, GroupByColumnIndexes: [], GroupByFunctions: [], AggFunctions: [AGG.Count], AggColumnIndexes: [0] };
     case 'Extract':
       return {
         ...base,
@@ -339,11 +358,11 @@ function normaliseNode(n: CanvasNode): CanvasNode {
     // them positionally, so expand to one entry per aggregate.
     if (idx.length < aggs.length) {
       const queue = [...idx];
-      idx = aggs.map((f) => (f === '1' ? 0 : queue.shift() ?? 0));
+      idx = aggs.map((f) => (f === AGG.Count ? 0 : queue.shift() ?? 0));
     }
     const groups = (n.GroupByColumnIndexes ?? []).map(Number);
-    const fns = (n.GroupByFunctions ?? []).map((f) => (f == null ? '1' : String(f)));
-    while (fns.length < groups.length) fns.push('1');
+    const fns = (n.GroupByFunctions ?? []).map((f) => (f == null ? GROUP_BY.Value : String(f)));
+    while (fns.length < groups.length) fns.push(GROUP_BY.Value);
     n.AggFunctions = aggs;
     n.AggColumnIndexes = idx;
     n.GroupByColumnIndexes = groups;
@@ -363,10 +382,9 @@ function normaliseNode(n: CanvasNode): CanvasNode {
   }
   if (n.Type === 'Extract') {
     // Enum values may have been stored as numbers ("1") by older clients.
-    const start = ['TheBeginning', 'SpecificPosition', 'OnFirstOccurrenceOf', 'AfterFirstOccurrenceOf'];
-    const end = ['TheEnd', 'SpecificPosition', 'SpecificLength', 'OnNextOccurrenceOf', 'AfterNextOccurrenceOf'];
-    if (n.StartType && /^\d+$/.test(n.StartType)) n.StartType = start[Number(n.StartType) - 1] ?? 'TheBeginning';
-    if (n.EndType && /^\d+$/.test(n.EndType)) n.EndType = end[Number(n.EndType) - 1] ?? 'TheEnd';
+    // EXTRACT_START / EXTRACT_END are in the Engine's enum order (1-based).
+    if (n.StartType && /^\d+$/.test(n.StartType)) n.StartType = EXTRACT_START[Number(n.StartType) - 1]?.value ?? 'TheBeginning';
+    if (n.EndType && /^\d+$/.test(n.EndType)) n.EndType = EXTRACT_END[Number(n.EndType) - 1]?.value ?? 'TheEnd';
   }
   return n;
 }
@@ -486,21 +504,13 @@ export function computeColumns(nodes: CanvasNode[], tables: Table[]): Map<string
         const out: ColumnInfo[] = [];
         (n.GroupByColumnIndexes ?? []).forEach((idx, i) => {
           if (idx >= input.length || i >= (n.GroupByFunctions ?? []).length) return;
-          const fn = String(n.GroupByFunctions![i] ?? '1');
+          const fn = String(n.GroupByFunctions![i] ?? GROUP_BY.Value);
           const c = input[idx];
-          out.push({
-            name: fn === '2' ? `${c.name} Month` : fn === '3' ? `${c.name} Year` : c.name,
-            type: fn === '2' || fn === '3' ? 'int' : c.type,
-          });
+          out.push({ name: groupColumnName(c.name, fn), type: fn === GROUP_BY.Value ? c.type : 'int' });
         });
         (n.AggFunctions ?? []).forEach((fn, i) => {
-          if (fn === '1') {
-            out.push({ name: 'Count', type: 'double' });
-            return;
-          }
-          const c = input[n.AggColumnIndexes?.[i] ?? -1];
-          const label = AGG_FUNCTIONS.find((a) => a.value === fn)?.short ?? fn;
-          out.push({ name: `${label} ${c?.name ?? '?'}`, type: 'double' });
+          const c = fn === AGG.Count ? undefined : input[n.AggColumnIndexes?.[i] ?? -1];
+          out.push({ name: aggColumnName(fn, c?.name), type: 'double' });
         });
         return out;
       }
@@ -602,7 +612,7 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
         if ((n.AggFunctions ?? []).length === 0) add(n, 'Add at least one calculation.');
         if ((n.GroupByColumnIndexes ?? []).some((i) => i >= input.length)) add(n, 'A group-by column no longer exists.');
         (n.AggFunctions ?? []).forEach((f, i) => {
-          if (f !== '1' && (n.AggColumnIndexes?.[i] ?? input.length) >= input.length) add(n, 'Choose a column for each calculation.');
+          if (f !== AGG.Count && (n.AggColumnIndexes?.[i] ?? input.length) >= input.length) add(n, 'Choose a column for each calculation.');
         });
         break;
       case 'Extract':
@@ -634,6 +644,92 @@ export function upstreamOf(nodes: CanvasNode[], id: string): Set<string> {
 /** True when `target` is reachable downstream from `source` (would create a cycle). */
 export function wouldCycle(nodes: CanvasNode[], source: string, target: string): boolean {
   return upstreamOf(nodes, source).has(target);
+}
+
+// ------------------------------------------------------------------ editing
+//
+// Pure graph edits used by the builder. A Join always has exactly two input slots, and an
+// unconnected slot holds '' so the other input keeps its side (left/right); every other
+// node type just lists its connected inputs.
+
+/** Inputs for a new node, optionally wired to `from`. */
+export function initialInputs(type: NodeType, from?: string): string[] {
+  if (type === 'Join') return [from ?? '', ''];
+  return from && NODE_META[type].inputs !== 0 ? [from] : [];
+}
+
+/** Removes a node and every link to it. */
+export function removeNode(nodes: CanvasNode[], id: string): CanvasNode[] {
+  return nodes
+    .filter((n) => n.Id !== id)
+    .map((n) => {
+      if (!n.Inputs?.includes(id)) return n;
+      return { ...n, Inputs: n.Type === 'Join' ? n.Inputs.map((i) => (i === id ? '' : i)) : n.Inputs.filter((i) => i !== id) };
+    });
+}
+
+/** Removes the link into input `slot` of `target`. */
+export function disconnect(nodes: CanvasNode[], target: string, slot: number): CanvasNode[] {
+  return nodes.map((n) => {
+    if (n.Id !== target) return n;
+    const inputs = n.Inputs ?? [];
+    return { ...n, Inputs: n.Type === 'Join' ? inputs.map((i, j) => (j === slot ? '' : i)) : inputs.filter((_, j) => j !== slot) };
+  });
+}
+
+/**
+ * Links `source` into `target`: a Join into the given slot (0 = left, 1 = right), an Append
+ * as one more input, anything else as its only input. When that completes a Join without
+ * match columns, they are pre-filled from foreign keys / shared names. Unchanged when the
+ * link would be a loop.
+ */
+export function connect(nodes: CanvasNode[], source: string, target: string, slot: number, tables: Table[]): CanvasNode[] {
+  if (source === target || wouldCycle(nodes, source, target)) return nodes;
+  return nodes.map((n) => {
+    if (n.Id !== target) return n;
+    let inputs: string[];
+    if (n.Type === 'Join') {
+      inputs = [n.Inputs?.[0] ?? '', n.Inputs?.[1] ?? ''];
+      inputs[slot === 1 ? 1 : 0] = source;
+    } else if (maxInputs(n.Type) === Infinity) {
+      inputs = [...new Set([...(n.Inputs ?? []), source])];
+    } else {
+      inputs = [source];
+    }
+    const next = { ...n, Inputs: inputs };
+    if (n.Type === 'Join' && inputs[0] && inputs[1] && (!n.Table1Column || !n.Table2Column)) {
+      const cols = computeColumns(nodes.map((x) => (x.Id === n.Id ? next : x)), tables);
+      const tableOf = (id: string) => nodes.find((x) => x.Id === id && x.Type === 'Data Table')?.Table;
+      const s = suggestJoin(cols.get(inputs[0]) ?? [], cols.get(inputs[1]) ?? [], tableOf(inputs[0]), tableOf(inputs[1]), tables);
+      if (s) return { ...next, Table1Column: s.left, Table2Column: s.right };
+    }
+    return next;
+  });
+}
+
+/**
+ * Brings in the table on the other end of `rel` from node `fromId`: adds a Data Table for
+ * it and a Join matching the key columns, and rewires whatever consumed `fromId` to consume
+ * the Join instead. Null when `fromId` isn't in the graph.
+ */
+export function insertRelated(
+  nodes: CanvasNode[],
+  fromId: string,
+  rel: Relationship,
+  direction: 'parent' | 'child'
+): { nodes: CanvasNode[]; table: CanvasNode; join: CanvasNode } | null {
+  const from = nodes.find((n) => n.Id === fromId);
+  if (!from) return null;
+  const otherTable = direction === 'parent' ? rel.parentTable : rel.childTable;
+  const taken = nodes.map((n) => n.Id);
+  const table = { ...createNode('Data Table', { x: from.Left ?? 0, y: (from.Top ?? 0) + 190 }, [], taken), Table: otherTable, Name: otherTable };
+  const join = {
+    ...createNode('Join', { x: (from.Left ?? 0) + 280, y: (from.Top ?? 0) + 90 }, [from.Id, table.Id], [...taken, table.Id]),
+    Table1Column: direction === 'parent' ? rel.childColumn : rel.parentColumn,
+    Table2Column: direction === 'parent' ? rel.parentColumn : rel.childColumn,
+  };
+  const rewired = nodes.map((n) => (n.Inputs?.includes(fromId) ? { ...n, Inputs: n.Inputs.map((i) => (i === fromId ? join.Id : i)) } : n));
+  return { nodes: [...rewired, table, join], table, join };
 }
 
 // ------------------------------------------------------------------ descriptions

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
+import { qk } from '../../lib/queries';
 import { usePageTitle, useSession } from '../../state/session';
 import { Alert, Avatar, Badge, Button, ErrorAlert, Field, Input, KV, Loading, useToast } from '../../components/ui';
 import { IconKey } from '../../components/icons';
@@ -14,7 +15,7 @@ export function AccountPage() {
   const { organisation } = useSession();
   const qc = useQueryClient();
   const toast = useToast();
-  const account = useQuery({ queryKey: ['account'], queryFn: endpoints.account });
+  const account = useQuery({ queryKey: qk.account, queryFn: endpoints.account });
 
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
@@ -28,8 +29,8 @@ export function AccountPage() {
   const saveName = useMutation({
     mutationFn: () => endpoints.updateAccount({ firstName: first.trim(), lastName: last.trim() }),
     onSuccess: (a) => {
-      qc.setQueryData(['account'], a);
-      qc.invalidateQueries({ queryKey: ['session'] });
+      qc.setQueryData(qk.account, a);
+      qc.invalidateQueries({ queryKey: qk.session });
       toast('Profile updated');
     },
   });

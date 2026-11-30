@@ -116,6 +116,7 @@ export const OPERATORS: OperatorMeta[] = [
   { value: 'ThisMonth', label: 'this month', symbol: 'this month', needs: 'none', dateOnly: true },
   { value: 'LastMonth', label: 'last month', symbol: 'last month', needs: 'none', dateOnly: true },
   { value: 'NextMonth', label: 'next month', symbol: 'next month', needs: 'none', dateOnly: true },
+  { value: 'Next24Hours', label: 'in the next 24 hours', symbol: 'next 24h', needs: 'none', dateOnly: true },
   { value: 'Next7Days', label: 'in the next 7 days', symbol: 'next 7 days', needs: 'none', dateOnly: true },
   { value: 'Next90Days', label: 'in the next 90 days', symbol: 'next 90 days', needs: 'none', dateOnly: true },
   { value: 'NextNDays', label: 'in the next N days', symbol: 'next N days', needs: 'days', dateOnly: true },

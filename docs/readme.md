@@ -1,11 +1,22 @@
-# QueryTree Guides and Docs
+# QueryTree guides
 
-* [Scheduling Reports](/docs/scheduling.md)
-* [Sharing Individual Reports](/docs/sharing.md)
-* [Team Management](/docs/teams.md)
-* [The Advanced Query Builder](/docs/advanced.md)
-* [Auto Join](/docs/autojoin.md)
-* [Customizing QueryTree](/docs/customizing.md)
-* [Building a password manager](/docs/password-manager.md)
-* [Using with Docker](/docs/docker.md)
-* [Configuring Email](/docs/mail.md)
+**Using QueryTree**
+
+- [Building reports](reports.md): the guided wizard, the report page and Excel export
+- [The visual node builder](advanced.md)
+- [Auto-join and the database model](autojoin.md)
+- [Scheduling reports](scheduling.md)
+- [Sharing databases and reports](sharing.md)
+- [Team management](teams.md)
+
+**Running QueryTree**
+
+- [Running with Docker](docker.md)
+- [Configuring email](mail.md)
+- [Customizing QueryTree](customizing.md)
+- [Building a password manager](password-manager.md)
+
+**Working on QueryTree**
+
+- [Development guide](dev.md)
+- [JSON API](api.md)

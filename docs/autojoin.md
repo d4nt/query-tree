@@ -1,26 +1,42 @@
-# Auto-Join
+# Auto-join and the database model
 
-When a table is selected in the query builder, QueryTree checks for other tables that it can automatically join onto and prompts the user to select those related tables, thereby including the columns from the related table in the results that are returned.
+When you pick a table, in the wizard or in the builder, QueryTree lists the tables it can join
+to it. One click brings in the related table's columns, joined on the right key.
 
-QueryTree can automatically join from "child" tables onto "parent" tables, but not the other way around. For example, if the user selected the "Orders" table, QueryTree could auto-join onto "Users" or "Products". But selecting "Users" will not prompt you to include information from the "Orders" table.
+Related tables are shown in both directions:
 
-This limitation is primarily for usability, not a technical reasons. The level of user that QueryTree is aimed at, generally seem to understand the idea of selecting Orders and then adding in the related User or Product information. However, if QueryTree were to join from Users onto Orders, the QueryTree user would see the User information repeated multiple times, in our experience, this causes confusion.
+- **many : 1** (a *parent* table): each row has one related row. Picking `orders` offers
+  `customers`, because each order has one customer. The number of rows stays the same, and each
+  row gains the parent's columns.
+- **1 : many** (a *child* table): each row may have many related rows. Picking `orders` offers
+  `order_items`, and each order then appears once per order line. Use this on purpose, for example
+  before a Summarise that totals the lines.
 
-There are two ways to tell QueryTree how to join between tables.
+![Wizard step 1 offering customers (many : 1) and order_items (1 : many)](images/wizard-table.png)
 
-## Foreign Keys
+## The database model
 
-The most robust way to tell QueryTree how to join between tables is to create a foreign key relationship between the tables. 
+Each database's **Database model** tab lists its tables and columns, the primary key (`PK`) and
+foreign keys (`FK`, with the column they point to), and the related tables QueryTree will
+suggest. Use it to check why a join is, or isn't, offered.
 
-For example, given the following two tables, QueryTree will prompt to join from "orders" to "users".
+![The Database model tab for the orders table](images/database-model.png)
+
+## How QueryTree finds relationships
+
+There are two ways to tell QueryTree how your tables join.
+
+### Foreign keys
+
+The most reliable way is a foreign key constraint. With these two tables, QueryTree offers
+`users` from `orders` (many : 1) and `orders` from `users` (1 : many):
 
 ```sql
 create table users
 (
   id         int not null primary key,
   first_name varchar(250) null,
-  last_name  varchar(250) null,
-  dob        date null
+  last_name  varchar(250) null
 );
 
 create table orders
@@ -29,41 +45,29 @@ create table orders
   orderer    int not null,
   order_date date null,
   total      decimal null,
-  constraint orders_users_fk
-  foreign key (orderer) references users (id)
+  constraint orders_users_fk foreign key (orderer) references users (id)
 );
 ```
 
-Foreign keys on to compound (multiple column) keys are not supported.
+Foreign keys to compound (multi-column) keys are not supported.
 
-## Naming Convention
+### Naming convention
 
-In addition to looking for foreign keys, QueryTree will look for columns on the selected table, that:
+Without a foreign key, QueryTree also looks for columns that:
 
-* Are not the primary key
-* Are not already part of a foreign key
-* Match the name of another table, followed by the letters "_id" or "id". This check is not case sensitive.
+- are not the primary key,
+- are not already part of a foreign key, and
+- are named after another table followed by `_id` or `id` (not case-sensitive).
 
-For example, given the following two tables, QueryTree will prompt to join from "orders" to "users". Despite the fact that there are no foreign keys.
+Such a column joins to the first column of the table it names (usually its primary key). With
+these tables, `orders.usersid` joins to `users.id` even though there is no foreign key:
 
 ```sql
-create table users
-(
-  id         int not null primary key,
-  first_name varchar(250) null,
-  last_name  varchar(250) null,
-  dob        date null
-);
-
-create table orders
-(
-  id         int not null primary key,
-  usersid    int not null,
-  order_date date null,
-  total      decimal null
-);
+create table users  (id int not null primary key, first_name varchar(250) null);
+create table orders (id int not null primary key, usersid int not null, order_date date null);
 ```
 
 ## Caching
 
-QueryTree will interrogate the structure of your database the first time it is queried, and cache the information for an hour. If you change the database structure and want to see the effects immidiately, please restart the QueryTree process to flush the cache.
+QueryTree reads your database's structure the first time it's needed and caches it for an hour.
+If you change the structure and want to see the change straight away, restart QueryTree.

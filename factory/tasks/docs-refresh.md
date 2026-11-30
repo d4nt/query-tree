@@ -1,6 +1,6 @@
 ---
 title: Update the docs/ guides for the new UI and stack
-status: in-review
+status: done
 pr: 2
 branch: task/docs-refresh
 updated: 2026-11-30
@@ -8,7 +8,6 @@ priority: p2
 initiative: release
 phase: 5
 tags: [docs]
-depends_on: [docker-image-refresh]
 created: 2026-11-30
 ---
 
@@ -37,3 +36,5 @@ created: 2026-11-30
   `restore-migration-regressions` (p1: scheduled emails never send without `RunHangfire=true`;
   `usersettings.json` ignored), `schedule-time-zone`, `email-template-images`.
 - 2026-11-30: PR #2 opened.
+- 2026-11-30: PR #2 merged.
+- 2026-11-30: dropped the dependency on `docker-image-refresh`: the docs were done first (image checked for port and data path); that task still owns the full image re-test and any docker.md follow-up.

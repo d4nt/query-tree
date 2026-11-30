@@ -1,10 +1,12 @@
 ---
 title: When to remove the legacy jQuery/Razor UI
-status: open
+status: decided
 initiative: release
 tags: [cleanup]
 tasks: [remove-legacy-ui]
 created: 2026-11-30
+decided: 2026-11-30
+updated: 2026-11-30
 ---
 
 ## Context
@@ -28,4 +30,15 @@ Option 1. Nothing in the remaining plan needs the legacy UI, saved reports stay 
 
 ## Decision
 
-(open — needs the maintainer's call)
+**Remove the legacy UI now** (option 1). The maintainer confirmed on 2026-11-30 that it should go.
+They didn't name a timing, so this records the recommended option: remove it before the Phase 4
+engine work rather than keeping it until 1.0.
+
+## Consequences
+
+- `remove-legacy-ui` is unblocked. It needs the SPA on `master`, so it starts after PR #1
+  (`phase-3-react-spa`) merges.
+- Two non-blocking findings from the PR #1 review only matter while `/legacy` exists: the SPA losing
+  a filter condition that the legacy builder rewired, and return URLs that point at `/legacy` paths.
+  They can be left to this removal instead of being fixed separately.
+- The `security-review` gets smaller: one API and one UI to check.

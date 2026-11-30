@@ -1,0 +1,289 @@
+// DTO types matching the /api/v1 contracts (see docs/api.md).
+
+export interface SessionUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+}
+
+export interface Organisation {
+  id: number;
+  name: string | null;
+}
+
+export interface Session {
+  user: SessionUser;
+  organisation: Organisation;
+}
+
+export interface AppSettings {
+  systemName: string;
+  systemLogo: string | null;
+  extraCss: string | null;
+  allowAdvancedQuery: boolean;
+}
+
+export type DbType = 'sqlserver' | 'postgresql' | 'mysql';
+
+export interface ConnectionPermissions {
+  canModifyQuery: boolean;
+  canModifyDatabase: boolean;
+  canManageAccess: boolean;
+  canDeleteDatabase: boolean;
+}
+
+export interface ConnectionSummary {
+  id: number;
+  name: string;
+  type: DbType;
+  server: string;
+  port: number;
+  username: string;
+  databaseName: string;
+  description: string | null;
+  useSsh: boolean;
+  organisationName: string | null;
+  /** The database belongs to the signed-in user's organisation (not shared in from another). */
+  ownedByMyOrganisation: boolean;
+  queryCount: number;
+  scheduledReportCount: number;
+  permissions: ConnectionPermissions;
+}
+
+export interface Connection extends ConnectionSummary {
+  useSshKey: boolean;
+  sshServer: string | null;
+  sshPort: number | null;
+  sshUsername: string | null;
+  sshKeyId: number | null;
+  createdOn: string;
+}
+
+export interface ConnectionPayload {
+  name: string;
+  type: DbType;
+  server: string;
+  port: number;
+  username: string;
+  databaseName: string;
+  description?: string | null;
+  password?: string | null;
+  useSsh: boolean;
+  sshServer?: string | null;
+  sshPort?: number | null;
+  sshUsername?: string | null;
+  sshPassword?: string | null;
+  sshKeyId?: number | null;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  error: string | null;
+}
+
+export interface TableColumn {
+  name: string;
+  dataType: string;
+  isPrimaryKey: boolean;
+  /** Set for foreign keys: the parent table's display name and key column. */
+  referencesTable?: string | null;
+  referencesColumn?: string | null;
+}
+
+export interface Table {
+  name: string;
+  displayName: string;
+  columns: TableColumn[];
+}
+
+export interface Query {
+  id: number;
+  name: string;
+  description: string | null;
+  connectionId: number;
+  queryDefinition: string | null;
+  createdByEmail: string | null;
+  createdOn: string | null;
+  lastEditedByEmail: string | null;
+  lastEditedOn: string | null;
+  hasSchedule: boolean;
+}
+
+export type CellValue = string | number | boolean | null;
+
+export interface QueryResults {
+  status: string;
+  columns: string[];
+  columnTypes: string[];
+  rows: CellValue[][];
+  rowCount: number;
+}
+
+export interface PreviewResults extends QueryResults {
+  sql: string | null;
+  elapsedMs: number;
+}
+
+export type Frequency = 'daily' | 'weekly' | 'monthly' | 'none';
+
+export interface Schedule {
+  frequency: string;
+  time: string | null;
+  dayOfWeek: string | null;
+  dayOfMonth: number | null;
+  recipients: string;
+  /** From the Hangfire recurring job; null until known. */
+  nextRun?: string | null;
+  lastRun?: string | null;
+  lastRunStatus?: string | null;
+}
+
+export interface SchedulePayload {
+  frequency: Frequency;
+  time: string;
+  dayOfWeek?: string | null;
+  dayOfMonth?: number | null;
+  recipients: string;
+}
+
+export interface MemberPermission {
+  databaseId: number;
+  accessType: string;
+}
+
+export interface Member {
+  email: string;
+  isOrganisationAdmin: boolean;
+  permissions: MemberPermission[];
+  status: 'active' | 'pending';
+  name: string | null;
+}
+
+export type AccessType = 'admin' | 'reportBuilder' | 'reportViewer';
+
+export interface ConnectionUser {
+  email: string;
+  name: string | null;
+  /** 'organisationAdmin' = implicit full access via the owning organisation. */
+  role: AccessType | 'organisationAdmin';
+  status: 'active' | 'pending';
+}
+
+export interface Account {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  emailConfirmed: boolean;
+  createdOn: string;
+  organisation: Organisation;
+  otherDatabases: { databaseId: number; databaseName: string; accessType: AccessType }[];
+}
+
+export interface OrganisationDetail {
+  id: number;
+  name: string;
+  connectionCount: number;
+  userCount: number;
+}
+
+export interface InviteRequest {
+  email: string;
+  isOrganisationAdmin: boolean;
+  databasePermissions?: MemberPermission[] | null;
+}
+
+export interface OrganisationInvitation {
+  id: number;
+  organisationName: string;
+  invitedByEmail: string;
+}
+
+export interface DatabaseInvitation {
+  databaseId: number;
+  databaseName: string;
+  accessType: AccessType;
+}
+
+export interface MyInvitations {
+  organisations: OrganisationInvitation[];
+  databases: DatabaseInvitation[];
+}
+
+export interface SshKey {
+  id: number;
+  filename: string;
+  createdOn: string;
+}
+
+// ------------------------------------------------------------------ engine
+// Node-graph definition (Engine JSON). The backend parses a flat list of
+// node objects plus a SelectedNodeId; see Engine/Query.cs.
+
+export type NodeType =
+  | 'Data Table'
+  | 'Join'
+  | 'Filter'
+  | 'Sort'
+  | 'Select'
+  | 'Summarize'
+  | 'Extract'
+  | 'Append'
+  | 'Bar Chart'
+  | 'Line Chart'
+  | 'Pie Chart';
+
+export interface NodeDef {
+  Id: string;
+  Type: NodeType;
+  Inputs?: string[];
+  // Canvas metadata (ignored by the Engine). Same keys the legacy jQuery builder
+  // saved, so reports open in either builder with their layout intact.
+  Name?: string;
+  Top?: number;
+  Left?: number;
+  // Data Table
+  Table?: string;
+  // Join
+  JoinType?: string;
+  Table1Column?: string;
+  Table2Column?: string;
+  // Filter
+  FilterColumnIndex?: number;
+  Operator?: string;
+  FilterCompareColumnIndex?: number | null;
+  FilterValue1?: string | null;
+  CaseSensitive?: boolean;
+  // Sort
+  SortColumns?: string[];
+  SortDirections?: boolean[];
+  // Select
+  IncludedColumnIndexes?: number[];
+  ColumnAliases?: (string | null)[];
+  // Summarize (enums serialised as numeric strings)
+  GroupByColumnIndexes?: number[];
+  GroupByFunctions?: (string | null)[];
+  AggFunctions?: string[];
+  AggColumnIndexes?: number[];
+  // Extract (enums are name strings)
+  InputColumnIndex?: number;
+  StartType?: string;
+  StartPosition?: number;
+  StartSearch?: string;
+  EndType?: string;
+  EndPosition?: number;
+  EndSearch?: string;
+  ResultColumnName?: string;
+  // Append
+  IncludeUniqueColumns?: boolean;
+  // Charts
+  HorizontalAxis?: string;
+  Values1?: string;
+  DataSeriesColumnIndexes?: number[];
+}
+
+export interface QueryDefinition {
+  Nodes: NodeDef[];
+  SelectedNodeId: string;
+}

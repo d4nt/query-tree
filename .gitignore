@@ -22,3 +22,12 @@ querytree.db
 Tests/TestResults/
 Web/querytree.db*
 Web/querytree.key
+
+# React SPA build output copied into wwwroot by `npm run build:deploy` (Web/Client)
+Web/wwwroot/index.html
+Web/wwwroot/assets/
+Web/wwwroot/robots.txt
+
+# Python bytecode (factory scripts)
+__pycache__/
+*.pyc

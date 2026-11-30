@@ -1,0 +1,27 @@
+---
+title: Expand Engine unit-test coverage across node types and dialects
+status: todo
+priority: p2
+initiative: engine-review
+phase: 4
+tags: [engine, tests]
+created: 2026-11-30
+---
+
+## Context
+
+`Tests/` passes after the .NET 10 / System.Text.Json upgrades, but baseline Engine line
+coverage was ~44.7% (Phase 0). The other Phase 4 engine work (filter fixes, cross joins, SQL
+safety review) is much safer once each node type is covered per dialect.
+
+## Acceptance criteria
+
+- [ ] Every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append) has
+      SQL-generation tests for MSSQL, PostgreSQL and MySQL
+- [ ] Every `FilterOperator` value has a test per dialect
+- [ ] Line coverage of `Engine/` recorded in the PR (target: 75%+)
+- [ ] No production code changes except bug fixes found by the tests (each called out)
+
+## Notes
+
+- 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).

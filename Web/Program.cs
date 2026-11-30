@@ -59,6 +59,16 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
+// Browsers that hit a protected page while signed out are sent to the SPA's login page
+// (it honours ?returnUrl= for local paths). JSON API calls get a 401 instead (see below).
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/login";
+    options.AccessDeniedPath = "/";
+    options.ReturnUrlParameter = "returnUrl"; // the name the SPA's login page reads (Identity's default is ReturnUrl)
+    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
+});
+
 builder.Services.AddAntiforgery(options =>
 {
     // SPA + cookie auth pattern: the anti-forgery token is delivered in the XSRF-TOKEN
@@ -110,6 +120,9 @@ builder.Services.AddTransient<IScheduledEmailManager, ScheduledEmailManager>();
 builder.Services.AddTransient<ScheduleManager>();
 builder.Services.AddTransient<IOrganisationInviteManager, OrganisationInviteManager>();
 builder.Services.AddTransient<DbManager>();
+builder.Services.AddScoped<DatabaseAccessManager>();
+builder.Services.AddScoped<InvitationManager>();
+builder.Services.AddScoped<AccountEmails>();
 builder.Services.AddMemoryCache();
 var app = builder.Build();
 
@@ -146,6 +159,24 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// Sub-folder hosting (Customization:BaseUri, e.g. "/reports"): links, redirects and the
+// SPA's <base href> are generated under that prefix. A reverse proxy may forward requests
+// with the prefix stripped (the original behaviour) or intact; both work.
+var baseUri = builder.Configuration.GetValue<string>("Customization:BaseUri")?.TrimEnd('/');
+if (!String.IsNullOrWhiteSpace(baseUri))
+{
+    var pathBase = new PathString(baseUri.StartsWith('/') ? baseUri : "/" + baseUri);
+    app.Use((context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments(pathBase, out var remaining))
+        {
+            context.Request.Path = remaining.HasValue ? remaining : new PathString("/");
+        }
+        context.Request.PathBase = pathBase;
+        return next();
+    });
+}
+
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
@@ -154,10 +185,11 @@ app.UseAuthentication();
 
 // API requests (JSON clients) get a 401 JSON response when unauthenticated instead of
 // a redirect to the login page. Browsers on MVC pages keep the normal redirect flow.
+// Endpoints marked [AllowAnonymous] (antiforgery, settings, auth flows) are let through.
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api") &&
-        context.Request.Path.StartsWithSegments("/api/v1/antiforgery") == false &&
+        context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() == null &&
         context.User.Identity?.IsAuthenticated != true)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -179,14 +211,28 @@ if (builder.Configuration["RunHangfire"] == "true")
     };
     app.UseHangfireDashboard("/hangfire", dashboardOptions);
 }
+// The legacy jQuery/Razor UI stays reachable under /legacy/... while the React SPA
+// replaces it (side-by-side comparison; removal is tracked in factory/tasks/remove-legacy-ui.md).
+// /Account/* keeps its old address because external clients and the API tests sign in
+// through the MVC form POST (POST /Account/Login).
 app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}");
-if (!String.IsNullOrWhiteSpace(builder.Configuration.GetValue<string>("Customization:BaseUri")))
+    name: "account",
+    pattern: "Account/{action}/{id?}",
+    defaults: new { controller = "Account" });
+app.MapControllerRoute(
+    name: "legacy",
+    pattern: "legacy/{controller=Home}/{action=Index}/{id?}");
+
+// The React SPA (built into wwwroot/) is the front door: "/" and every other path that
+// isn't an API route, MVC route or static file serves its index.html, and the client
+// router takes it from there.
+// index.html gets a <base href> for Customization:BaseUri (see SpaIndex).
+// Unknown /api paths are a JSON 404 in the standard error envelope, not the SPA's page.
+app.Map("api/{**rest}", async context =>
 {
-    app.Use((context, next) => {
-        context.Request.PathBase = new PathString(builder.Configuration.GetValue<string>("Customization:BaseUri"));
-        return next();
-    });
-}
+    context.Response.StatusCode = StatusCodes.Status404NotFound;
+    context.Response.ContentType = "application/json";
+    await context.Response.WriteAsync(ApiConventions.ErrorJson(ApiConventions.NotFound, "There is no such API endpoint."));
+});
+app.MapFallback("{*path:nonfile}", context => SpaIndex.WriteAsync(context, app.Environment));
 app.Run();

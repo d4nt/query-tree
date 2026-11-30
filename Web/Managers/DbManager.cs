@@ -407,9 +407,9 @@ namespace QueryTree.Managers
                     if (column.IsPrimaryKey == false && column.Parent == null)
                     {
                         dbTable = dbModel.Tables.FirstOrDefault(t => 
-                            t.Schema == table.Schema && 
-                            ((t.Name.ToLower() + "_id") == column.Name.ToLower()) ||
-                            ((t.Name.ToLower() + "id") == column.Name.ToLower()));
+                            t.Schema == table.Schema &&
+                            ((t.Name.ToLower() + "_id") == column.Name.ToLower() ||
+                             (t.Name.ToLower() + "id") == column.Name.ToLower()));
                      
                         if (dbTable != null)
                         {
@@ -420,36 +420,7 @@ namespace QueryTree.Managers
             }
         }
 
-        public static List<DbTable> GetTableParents(DbTable table)
-        {
-            Stack<DbTable> queue = new Stack<DbTable>();
-            queue.Push(table);
-
-            HashSet<DbTable> parents = new HashSet<DbTable>();
-            
-            while (queue.Any())
-            {
-                var curr = queue.Pop();
-
-                if (parents.Contains(curr) == false)
-                {
-                    parents.Add(curr);
-
-                    foreach (var col in curr.Columns.Select(c => c as Models.DbColumn))
-                    {
-                        if (col.Parent != null)
-                        {
-                            queue.Push(col.Parent.Table);
-                        }
-                    }
-                }
-            }
-
-            parents.Remove(table);
-
-            return parents.ToList();
-        }
-
+        /// <summary>Only the legacy jQuery UI uses this (ApiController); remove it with the legacy UI.</summary>
         public DbJoinStructure GetJoinStructure(DbTable table)
         {
             var result = new DbJoinStructure
@@ -529,6 +500,14 @@ namespace QueryTree.Managers
                     case DatabaseType.SQLServer:
                         cmd = CreateCommand(connection.Type, conn, "SELECT @@VERSION");
                         break;
+                    case DatabaseType.PostgreSQL:
+                        // Previously missing: cmd stayed null, the NullReferenceException was
+                        // swallowed by TryUseDbConnection and every PostgreSQL connection
+                        // reported as unreachable.
+                        cmd = CreateCommand(connection.Type, conn, "SELECT version()");
+                        break;
+                    default:
+                        throw new NotSupportedException($"No status check for database type {connection.Type}.");
                 }
 
                 using (var reader = cmd.ExecuteReader())
@@ -542,7 +521,7 @@ namespace QueryTree.Managers
 
         public bool TryUseDbConnection(DatabaseConnection connection, Action<DbConnection> action, out string error)
         {
-            string password = _passwordManager.GetSecret(SecretType.DatabasePassword.ToString() + "_" + connection.DatabaseConnectionID);
+            string password = _passwordManager.GetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
             SshProxyCredentials credentials = null;
             if (connection.UseSsh)
                 credentials = new SshProxyCredentials(_passwordManager, connection);
@@ -725,6 +704,24 @@ namespace QueryTree.Managers
             }
 
             return data;
+        }
+
+        /// <summary>
+        /// Generates (without executing) the SQL the engine would run for <paramref name="nodeId"/>.
+        /// Used by the SPA builder to show the generated query. Throws if the graph can't be built.
+        /// </summary>
+        public string GetSql(DatabaseConnection connection, string nodes, string nodeId, int? startRow, int? rowCount)
+        {
+            var dbModel = GetDbModel(connection);
+            if (dbModel == null)
+            {
+                throw new InvalidOperationException("The database model could not be loaded.");
+            }
+
+            var tableNames = ExtractTableNamesFromNodes(nodes).ToList();
+            var dbTables = dbModel.Tables.Where(t => tableNames.Contains(t.DisplayName)).Select(t => t as Engine.ITableInfo).ToList();
+            var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+            return engine.GetSql(nodeId, startRow, rowCount);
         }
 
         private static List<string> ExtractTableNamesFromNodes(string nodeJson)

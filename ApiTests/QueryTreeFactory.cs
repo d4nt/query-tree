@@ -27,10 +27,24 @@ namespace QueryTree.ApiTests
     {
         public string WorkDir { get; }
 
-        public QueryTreeFactory()
+        private readonly Action<IWebHostBuilder> _configure;
+
+        /// <param name="configure">Extra host settings for one test class (e.g. a BaseUri).</param>
+        public QueryTreeFactory(Action<IWebHostBuilder> configure = null)
         {
+            _configure = configure;
             WorkDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "querytree_api_tests", Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(WorkDir);
+        }
+
+        /// <summary>Runs <paramref name="action"/> against the app database in its own scope.</summary>
+        public T WithDb<T>(Func<ApplicationDbContext, T> action)
+        {
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var result = action(db);
+            db.SaveChanges();
+            return result;
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -49,6 +63,9 @@ namespace QueryTree.ApiTests
                 if (descriptor != null) services.Remove(descriptor);
                 services.AddSingleton<IEmailSender>(_ => new NoOpEmailSender());
             });
+
+            // Last, so a test's own settings and services win over the defaults above.
+            _configure?.Invoke(builder);
         }
 
         public void Dispose()
@@ -83,6 +100,13 @@ namespace QueryTree.ApiTests
     {
         public void SendMail(MimeMessage message) { }
         public void SendMail(string to, string subject, string body) { }
+    }
+
+    /// <summary>A mail server that refuses every message (for testing what happens when SMTP is down).</summary>
+    public sealed class FailingEmailSender : IEmailSender
+    {
+        public void SendMail(MimeMessage message) => throw new InvalidOperationException("SMTP down");
+        public void SendMail(string to, string subject, string body) => throw new InvalidOperationException("SMTP down");
     }
 
     /// <summary>Helpers for creating signed-in test users.</summary>
@@ -151,8 +175,8 @@ namespace QueryTree.ApiTests
         }
 
         /// <summary>
-        /// Signs the user in through the REAL login flow (POST /Account/LogIn with an
-        /// anti-forgery token), then fetches an anti-forgery token bound to the
+        /// Signs the user in through the SPA's real login flow (POST /api/v1/auth/login with
+        /// an anti-forgery token), then fetches an anti-forgery token bound to the
         /// authenticated user (anti-forgery tokens embed the identity, so the token
         /// used for mutations must be minted AFTER sign-in).
         ///
@@ -162,7 +186,7 @@ namespace QueryTree.ApiTests
         /// </summary>
         public static async Task<string> LoginAsync(HttpClient client, QueryTreeFactory factory, ApplicationUser user)
         {
-            // 1) anonymous token pair, needed for the login form POST
+            // 1) anonymous token pair, needed for the login POST
             using var af0 = await client.GetAsync("/api/v1/antiforgery");
             af0.EnsureSuccessStatusCode();
             var body0 = await af0.Content.ReadFromJsonAsync<JsonObject>();
@@ -170,17 +194,15 @@ namespace QueryTree.ApiTests
             string cookie0 = FirstCookie(af0, "XSRF-TOKEN=");
 
             // 2) real login POST
-            var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
             {
-                { "Email", user.Email },
-                { "Password", Password },
-                { "RememberMe", "true" }
-            });
-            form.Headers.Add("X-XSRF-TOKEN", token0);
-            form.Headers.Add("Cookie", cookie0);
+                Content = JsonContent.Create(new { email = user.Email, password = Password, rememberMe = true })
+            };
+            request.Headers.Add("X-XSRF-TOKEN", token0);
+            request.Headers.Add("Cookie", cookie0);
 
-            using var login = await client.PostAsync("/Account/LogIn", form);
-            if (login.StatusCode != System.Net.HttpStatusCode.Redirect)
+            using var login = await client.SendAsync(request);
+            if (login.StatusCode != System.Net.HttpStatusCode.NoContent)
             {
                 var loginBody = await login.Content.ReadAsStringAsync();
                 throw new InvalidOperationException($"login POST failed: {(int)login.StatusCode} body=[{loginBody[..Math.Min(loginBody.Length, 300)]}]");

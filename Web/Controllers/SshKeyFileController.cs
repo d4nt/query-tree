@@ -55,7 +55,7 @@ namespace QueryTree.Controllers
                     db.SaveChanges();
 
                     string dataString = Convert.ToBase64String(data);
-                    _passwordManager.SetSecret(SecretType.SshKeyFile.ToString() + "_" + keyFile.Id, dataString);
+                    _passwordManager.SetSecret(SecretKeys.SshKeyFile(keyFile.Id), dataString);
                 }
                 else
                 {
@@ -94,7 +94,7 @@ namespace QueryTree.Controllers
             foreach (var keyFile in filesToDelete)
             {
 
-                _passwordManager.DeleteSecret(SecretType.SshKeyFile.ToString() + "_" + keyFile.Id);
+                _passwordManager.DeleteSecret(SecretKeys.SshKeyFile(keyFile.Id));
             }
 
             db.SshKeyFiles.RemoveRange(filesToDelete);

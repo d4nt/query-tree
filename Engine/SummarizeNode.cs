@@ -128,13 +128,19 @@ namespace QueryTree.Engine
 
         private string GetGroupByStr(int columnIndex, GroupByFunction groupByFunction)
         {
+            // SQL Server and MySQL have MONTH()/YEAR(); PostgreSQL only has EXTRACT
+            // (previously grouping by month/year failed there: "function month(date) does not exist").
             if (groupByFunction == GroupByFunction.Month)
             {
-                return string.Format("Month(Column_{0:D})", columnIndex);
+                return DatabaseType == DatabaseType.PostgreSQL
+                    ? string.Format("CAST(EXTRACT(MONTH FROM Column_{0:D}) AS INTEGER)", columnIndex)
+                    : string.Format("Month(Column_{0:D})", columnIndex);
             }
             else if (groupByFunction == GroupByFunction.Year)
             {
-                return string.Format("Year(Column_{0:D})", columnIndex);
+                return DatabaseType == DatabaseType.PostgreSQL
+                    ? string.Format("CAST(EXTRACT(YEAR FROM Column_{0:D}) AS INTEGER)", columnIndex)
+                    : string.Format("Year(Column_{0:D})", columnIndex);
             }
             else
             {

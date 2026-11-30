@@ -17,13 +17,18 @@ namespace QueryTree.Api
     /// </summary>
     public sealed class ApiV1ConnectionsController : ApiV1Controller
     {
+        private readonly IPasswordManager _passwords;
+        private readonly DbManager _dbManager;
+
         public ApiV1ConnectionsController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
             IPasswordManager passwordManager,
             DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
+            _passwords = passwordManager;
+            _dbManager = dbManager;
         }
 
         // --------------------------------------------------------------------- list
@@ -31,30 +36,23 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections")]
         public IActionResult List()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            string myId = Me.Id;
+            int myOrg = Me.OrganisationId;
 
-            var orgConns = Db.DatabaseConnections
-                .Where(d => d.OrganisationId == user.OrganisationId)
+            // The organisation's own databases first, then those shared with the caller.
+            var connections = Db.DatabaseConnections
                 .Include(d => d.Organisation)
-                .Include(d => d.Queries)
-                .ThenInclude(q => q.ScheduledReport)
-                .ToList();
+                .Include(d => d.Queries).ThenInclude(q => q.ScheduledReport)
+                .Where(d => d.OrganisationId == myOrg ||
+                            Db.UserDatabaseConnections.Any(uc => uc.DatabaseConnectionID == d.DatabaseConnectionID && uc.ApplicationUserID == myId))
+                .ToList()
+                .OrderBy(c => c.OrganisationId == myOrg ? 0 : 1)
+                .ThenBy(c => c.Name);
 
-            var sharedConns = Db.DatabaseConnections
-                .Include(d => d.Organisation)
-                .Include(d => d.Queries)
-                .Where(d => Db.UserDatabaseConnections.Any(uc => uc.DatabaseConnectionID == d.DatabaseConnectionID && uc.ApplicationUserID == user.Id))
-                .ToList();
-
-            var result = new List<ConnectionSummaryDto>();
-
-            void Add(DatabaseConnection c, int? sharedType = null)
+            return Ok(connections.Select(c =>
             {
-                if (result.Any(r => r.Id == c.DatabaseConnectionID)) return;
-
                 var queries = c.Queries?.ToList() ?? new List<Query>();
-                result.Add(new ConnectionSummaryDto(
+                return new ConnectionSummaryDto(
                     c.DatabaseConnectionID,
                     c.Name,
                     ApiConventions.ToApiString(c.Type),
@@ -65,15 +63,11 @@ namespace QueryTree.Api
                     c.Description,
                     c.UseSsh,
                     c.Organisation?.OrganisationName,
+                    c.OrganisationId == myOrg,
                     queries.Count,
                     queries.Count(q => q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != FrequencyScheduled.None),
-                    PermissionsFor(c)));
-            }
-
-            foreach (var c in orgConns.OrderBy(c => c.Name)) Add(c);
-            foreach (var c in sharedConns.OrderBy(c => c.Name)) Add(c);
-
-            return Ok(result);
+                    PermissionsFor(c));
+            }).ToList());
         }
 
         // ------------------------------------------------------------------- detail
@@ -81,13 +75,8 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections/{id:int}")]
         public IActionResult Detail(int id)
         {
-            var connection = Db.DatabaseConnections
-                .Include(d => d.Organisation)
-                .Include(d => d.SshKeyFile)
-                .FirstOrDefault(d => d.DatabaseConnectionID == id);
-
-            if (connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.View);
+            if (connection == null) return ResourceNotFound();
 
             return Ok(ToDto(connection));
         }
@@ -95,94 +84,45 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- create
 
         [HttpPost("/api/v1/connections")]
-        public IActionResult Create([FromBody] ConnectionCreateRequest request)
+        public IActionResult Create([FromBody] ConnectionRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
-
-            if (string.IsNullOrWhiteSpace(request.Name) ||
-                string.IsNullOrWhiteSpace(request.Server) ||
-                string.IsNullOrWhiteSpace(request.DatabaseName) ||
-                !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type))
-            {
-                return Validation("name, type, server and databaseName are required and type must be one of: mysql, sqlserver, postgresql.");
-            }
-
-            // SSH tunneling is only supported for MySQL / PostgreSQL (same rule as the legacy UI).
-            bool useSsh = request.UseSsh && (type == DatabaseType.MySQL || type == DatabaseType.PostgreSQL);
-
-            // Presence of sshKeyId means key-based SSH auth; otherwise sshPassword is used.
-            int? sshKeyId = null;
-            if (useSsh && request.SshKeyId != null)
-            {
-                if (Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value && k.CreatedBy.Id == user.Id) == null)
-                {
-                    return Validation("sshKeyId does not reference an SSH key file you uploaded.", "sshKeyId");
-                }
-                sshKeyId = request.SshKeyId.Value;
-            }
+            if (!TryValidate(request, existing: null, out var valid, out var invalid))
+                return invalid;
 
             var connection = new DatabaseConnection
             {
                 CreatedOn = DateTime.Now,
-                OrganisationId = user.OrganisationId
+                OrganisationId = Me.OrganisationId
             };
-
-            ApplyFields(connection, request.Name, type, request.Server, request.Port, request.Username, request.DatabaseName, request.Description, useSsh, request.SshServer, request.SshPort, request.SshUsername, sshKeyId);
+            Apply(connection, request, valid);
 
             Db.DatabaseConnections.Add(connection);
             Db.SaveChanges();
 
-            SaveSecrets(connection, request.Password, useSsh && sshKeyId == null ? request.SshPassword : null);
+            SaveSecrets(connection, request.Password, request.SshPassword);
 
-            return CreatedAtAction(nameof(Detail), new { id = connection.DatabaseConnectionID }, ToDto(Fetch(connection.DatabaseConnectionID)));
+            return CreatedAtAction(nameof(Detail), new { id = connection.DatabaseConnectionID },
+                ToDto(LoadConnection(connection.DatabaseConnectionID, DatabaseAccess.View)!));
         }
 
         // -------------------------------------------------------------------- update
 
         [HttpPut("/api/v1/connections/{id:int}")]
-        public IActionResult Update(int id, [FromBody] ConnectionUpdateRequest request)
+        public IActionResult Update(int id, [FromBody] ConnectionRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
 
-            var connection = Db.DatabaseConnections
-                .Include(d => d.SshKeyFile)
-                .FirstOrDefault(d => d.DatabaseConnectionID == id);
+            if (!TryValidate(request, connection, out var valid, out var invalid))
+                return invalid;
 
-            if (connection == null || UserCanModifyDatabase(connection) == false)
-                return ResourceNotFound();
-
-            if (string.IsNullOrWhiteSpace(request.Name) ||
-                string.IsNullOrWhiteSpace(request.Server) ||
-                string.IsNullOrWhiteSpace(request.DatabaseName) ||
-                !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type))
-            {
-                return Validation("name, type, server and databaseName are required and type must be one of: mysql, sqlserver, postgresql.");
-            }
-
-            bool useSsh = request.UseSsh && (type == DatabaseType.MySQL || type == DatabaseType.PostgreSQL);
-
-            int? sshKeyId = null;
-            if (useSsh && request.SshKeyId != null)
-            {
-                if (Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value && k.CreatedBy.Id == user.Id) == null)
-                {
-                    return Validation("sshKeyId does not reference an SSH key file you uploaded.", "sshKeyId");
-                }
-                sshKeyId = request.SshKeyId.Value;
-            }
-
-            ApplyFields(connection, request.Name, type, request.Server, request.Port, request.Username, request.DatabaseName, request.Description, useSsh, request.SshServer, request.SshPort, request.SshUsername, sshKeyId);
-
-            Db.Entry(connection).State = EntityState.Modified;
+            Apply(connection, request, valid);
             Db.SaveChanges();
 
-            // When a new password was supplied it replaces the stored secret; otherwise the
-            // existing secret is kept. (The legacy UI behaves the same via its view model.)
-            SaveSecrets(connection, request.Password, useSsh && sshKeyId == null ? request.SshPassword : null);
+            // A supplied password replaces the stored secret; an omitted one keeps it.
+            SaveSecrets(connection, request.Password, request.SshPassword);
 
-            return Ok(ToDto(Fetch(connection.DatabaseConnectionID)));
+            return Ok(ToDto(LoadConnection(id, DatabaseAccess.View)!));
         }
 
         // --------------------------------------------------------------------- delete
@@ -190,14 +130,11 @@ namespace QueryTree.Api
         [HttpDelete("/api/v1/connections/{id:int}")]
         public IActionResult Delete(int id)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
 
-            var connection = Db.DatabaseConnections.Find(id);
-            if (connection == null || UserCanDeleteDatabase(connection) == false)
-                return ResourceNotFound();
-
-            DeleteSecrets(connection);
+            _passwords.DeleteSecret(SecretKeys.DatabasePassword(id));
+            _passwords.DeleteSecret(SecretKeys.SshPassword(id));
 
             Db.DatabaseConnections.Remove(connection);
             Db.UserDatabaseConnections.RemoveWhere(uc => uc.DatabaseConnectionID == id);
@@ -209,30 +146,41 @@ namespace QueryTree.Api
         // ---------------------------------------------------------------------- test
 
         [HttpPost("/api/v1/connections/test")]
-        public IActionResult Test([FromBody] ConnectionTestRequest request)
+        public IActionResult Test([FromBody] ConnectionRequest request)
         {
-            if (CurrentUser == null) return Unauthorized();
-            if (string.IsNullOrWhiteSpace(request.Server) || !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type))
-                return Validation("server and a valid type are required.");
+            // Editing a saved connection: blank secrets mean "use the stored one".
+            DatabaseConnection? existing = null;
+            if (request.ConnectionId != null)
+            {
+                existing = LoadConnection(request.ConnectionId.Value, DatabaseAccess.Admin);
+                if (existing == null) return ResourceNotFound();
+            }
+
+            if (!TryValidate(request, existing, out var valid, out var invalid, requireNames: false))
+                return invalid;
+
+            string? password = request.Password;
+            if (password == null && existing != null)
+                password = _passwords.GetSecret(SecretKeys.DatabasePassword(existing.DatabaseConnectionID));
 
             SshProxyCredentials? credentials = null;
-            if (request.UseSsh)
+            if (valid.UseSsh)
             {
-                if (request.SshKeyId != null)
+                if (valid.SshKey != null)
                 {
-                    var key = Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value);
-                    if (key == null)
-                        return Validation("sshKeyId does not reference an uploaded SSH key file.", "sshKeyId");
-                    credentials = new SshProxyCredentials(Passwords, request.SshUsername, key);
+                    credentials = new SshProxyCredentials(_passwords, request.SshUsername, valid.SshKey);
                 }
                 else
                 {
-                    credentials = new SshProxyCredentials(Passwords, request.SshUsername, request.SshPassword);
+                    string? sshPassword = request.SshPassword;
+                    if (sshPassword == null && existing != null)
+                        sshPassword = _passwords.GetSecret(SecretKeys.SshPassword(existing.DatabaseConnectionID));
+                    credentials = new SshProxyCredentials(_passwords, request.SshUsername, sshPassword);
                 }
             }
 
-            string? error;
-            bool ok = DbMgr.TryUseDbConnection(type, request.Server, request.Port, request.UseSsh, request.SshServer, request.SshPort, credentials, request.Username, request.Password, request.DatabaseName, out error);
+            bool ok = _dbManager.TryUseDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
+                request.SshServer, request.SshPort, credentials, request.Username, password, request.DatabaseName, out string? error);
 
             return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
         }
@@ -242,11 +190,10 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections/{id:int}/status")]
         public IActionResult Status(int id)
         {
-            var connection = Fetch(id);
-            if (connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.View);
+            if (connection == null) return ResourceNotFound();
 
-            return Ok(new ConnectionStatusDto(DbMgr.CheckConnection(connection) ? "ok" : "error"));
+            return Ok(new ConnectionStatusDto(_dbManager.CheckConnection(connection) ? "ok" : "error"));
         }
 
         // --------------------------------------------------------------------- tables
@@ -254,22 +201,27 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections/{id:int}/tables")]
         public IActionResult Tables(int id)
         {
-            var connection = Fetch(id);
-            if (connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.View);
+            if (connection == null) return ResourceNotFound();
 
-            var model = DbMgr.GetDbModel(connection);
-            if (model == null)
-                return ResourceNotFound();
+            var model = _dbManager.GetDbModel(connection);
+            if (model == null) return Upstream("Could not connect to the database to read its tables.");
 
             var tables = model.Tables
                 .OrderBy(t => t.DisplayName)
                 .Select(t => new TableDto(
                     t.Name,
                     t.DisplayName,
+                    // Keep the database model's column order (no re-sorting here): the engine
+                    // addresses columns by index, so clients building node graphs must see
+                    // exactly the order it uses.
                     (t.Columns ?? new List<DbColumn>())
-                        .OrderBy(c => c.Name)
-                        .Select(c => new TableColumnDto(c.Name, c.DataType, c.IsPrimaryKey))
+                        .Select(c => new TableColumnDto(
+                            c.Name,
+                            c.DataType,
+                            c.IsPrimaryKey,
+                            c.Parent?.Table?.DisplayName,
+                            c.Parent?.Name))
                         .ToList()))
                 .ToList();
 
@@ -278,12 +230,48 @@ namespace QueryTree.Api
 
         // --------------------------------------------------------------------- helpers
 
-        private DatabaseConnection? Fetch(int id)
+        /// <summary>A validated connection request: the parsed type and the SSH settings to store.</summary>
+        private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey);
+
+        /// <summary>
+        /// The rules shared by create, update and test: required fields, a known type, SSH
+        /// tunnelling only for MySQL / PostgreSQL (as in the legacy UI), and an SSH key the
+        /// caller uploaded or the one already configured on <paramref name="existing"/>.
+        /// </summary>
+        private bool TryValidate(ConnectionRequest request, DatabaseConnection? existing,
+            out ValidConnection valid, out IActionResult invalid, bool requireNames = true)
         {
-            return Db.DatabaseConnections
-                .Include(d => d.Organisation)
-                .Include(d => d.SshKeyFile)
-                .FirstOrDefault(d => d.DatabaseConnectionID == id);
+            valid = null!;
+            invalid = null!;
+
+            if (string.IsNullOrWhiteSpace(request.Server) ||
+                !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type) ||
+                (requireNames && (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.DatabaseName))))
+            {
+                invalid = Validation(requireNames
+                    ? "name, type, server and databaseName are required and type must be one of: mysql, sqlserver, postgresql."
+                    : "server and a valid type are required.");
+                return false;
+            }
+
+            bool useSsh = request.UseSsh && (type == DatabaseType.MySQL || type == DatabaseType.PostgreSQL);
+
+            // Presence of sshKeyId means key-based SSH auth; otherwise sshPassword is used.
+            SshKeyFile? key = null;
+            if (useSsh && request.SshKeyId != null)
+            {
+                string myId = Me.Id;
+                int? currentKeyId = existing?.SshKeyFileID;
+                key = Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value && (k.CreatedBy.Id == myId || k.Id == currentKeyId));
+                if (key == null)
+                {
+                    invalid = Validation("sshKeyId does not reference an SSH key file you uploaded.", "sshKeyId");
+                    return false;
+                }
+            }
+
+            valid = new ValidConnection(type, useSsh, key);
+            return true;
         }
 
         private ConnectionDto ToDto(DatabaseConnection c) => new(
@@ -302,68 +290,42 @@ namespace QueryTree.Api
             c.UseSsh ? c.SshUsername : null,
             c.UseSsh && c.UseSshKey ? c.SshKeyFileID : null,
             c.Organisation?.OrganisationName,
+            c.OrganisationId == Me.OrganisationId,
             c.CreatedOn,
             PermissionsFor(c));
 
-        private static void ApplyFields(
-            DatabaseConnection c, string name, DatabaseType type, string server, int port,
-            string username, string databaseName, string? description,
-            bool useSsh, string? sshServer, int? sshPort, string? sshUsername, int? sshKeyId)
+        private static void Apply(DatabaseConnection c, ConnectionRequest request, ValidConnection valid)
         {
-            c.Name = name;
-            c.Type = type;
-            c.Server = server;
-            c.Port = port;
-            c.Username = username;
-            c.DatabaseName = databaseName;
-            c.Description = description;
+            c.Name = request.Name!.Trim();
+            c.Type = valid.Type;
+            c.Server = request.Server!.Trim();
+            c.Port = request.Port;
+            c.Username = request.Username;
+            c.DatabaseName = request.DatabaseName!.Trim();
+            c.Description = request.Description;
 
-            c.UseSsh = useSsh;
-            if (useSsh)
-            {
-                c.SshServer = sshServer;
-                c.SshPort = sshPort;
-                c.SshUsername = sshUsername;
-                c.UseSshKey = sshKeyId != null;
-                c.SshKeyFileID = sshKeyId;
-            }
-            else
-            {
-                c.SshServer = null;
-                c.SshPort = null;
-                c.SshUsername = null;
-                c.UseSshKey = false;
-                c.SshKeyFileID = null;
-            }
+            c.UseSsh = valid.UseSsh;
+            c.SshServer = valid.UseSsh ? request.SshServer : null;
+            c.SshPort = valid.UseSsh ? request.SshPort : null;
+            c.SshUsername = valid.UseSsh ? request.SshUsername : null;
+            c.UseSshKey = valid.SshKey != null;
+            c.SshKeyFileID = valid.SshKey?.Id;
         }
 
         private void SaveSecrets(DatabaseConnection c, string? password, string? sshPassword)
         {
             if (password != null)
-            {
-                Passwords.SetSecret(SecretType.DatabasePassword.ToString() + "_" + c.DatabaseConnectionID, password);
-            }
+                _passwords.SetSecret(SecretKeys.DatabasePassword(c.DatabaseConnectionID), password);
 
             if (c.UseSsh && !c.UseSshKey)
             {
                 if (sshPassword != null)
-                {
-                    Passwords.SetSecret(SecretType.SSHPassword.ToString() + "_" + c.DatabaseConnectionID, sshPassword);
-                }
+                    _passwords.SetSecret(SecretKeys.SshPassword(c.DatabaseConnectionID), sshPassword);
             }
             else
             {
-                // SSH disabled or key based: make sure no stale SSH password remains.
-                Passwords.DeleteSecret(SecretType.SSHPassword.ToString() + "_" + c.DatabaseConnectionID);
-            }
-        }
-
-        private void DeleteSecrets(DatabaseConnection c)
-        {
-            Passwords.DeleteSecret(SecretType.DatabasePassword.ToString() + "_" + c.DatabaseConnectionID);
-            if (c.UseSsh && !c.UseSshKey)
-            {
-                Passwords.DeleteSecret(SecretType.SSHPassword.ToString() + "_" + c.DatabaseConnectionID);
+                // SSH off or key based: no stale SSH password may remain.
+                _passwords.DeleteSecret(SecretKeys.SshPassword(c.DatabaseConnectionID));
             }
         }
     }

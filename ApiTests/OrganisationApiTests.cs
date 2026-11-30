@@ -107,7 +107,7 @@ namespace QueryTree.ApiTests
             Assert.False(invited.GetValue<bool>("isOrganisationAdmin"));
             var perms = invited.GetValue<JsonArray>("permissions");
             Assert.Single(perms);
-            Assert.Equal("ReportViewer", ((JsonObject)perms[0])["accessType"]!.GetValue<string>());
+            Assert.Equal("reportViewer", ((JsonObject)perms[0])["accessType"]!.GetValue<string>());
         }
 
         [Fact]

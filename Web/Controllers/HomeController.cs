@@ -239,11 +239,11 @@ namespace QueryTree.Controllers
 
         private void DeleteSecureInformation(DatabaseConnection connection)
         {
-            _passwordManager.DeleteSecret(SecretType.DatabasePassword.ToString() + "_" + connection.DatabaseConnectionID);
+            _passwordManager.DeleteSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
 
             if (connection.UseSsh && connection.UseSshKey == false)
             {
-                _passwordManager.DeleteSecret(SecretType.SSHPassword.ToString() + "_" + connection.DatabaseConnectionID);
+                _passwordManager.DeleteSecret(SecretKeys.SshPassword(connection.DatabaseConnectionID));
             }
         }
         
@@ -527,17 +527,17 @@ namespace QueryTree.Controllers
 		{
             if (viewModel.DbPssword != null)
             {
-                _passwordManager.SetSecret(SecretType.DatabasePassword.ToString() + "_" + connection.DatabaseConnectionID, viewModel.DbPssword);
+                _passwordManager.SetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID), viewModel.DbPssword);
             }
 
 			if (connection.UseSsh && connection.UseSshKey == false && viewModel.SshPassword != null)
 			{
-				_passwordManager.SetSecret(SecretType.SSHPassword.ToString() + "_" + connection.DatabaseConnectionID, viewModel.SshPassword);
+				_passwordManager.SetSecret(SecretKeys.SshPassword(connection.DatabaseConnectionID), viewModel.SshPassword);
 			}
 
             if (connection.UseSsh == false || connection.UseSshKey)
 			{
-				_passwordManager.DeleteSecret(SecretType.SSHPassword.ToString() + "_" + connection.DatabaseConnectionID);
+				_passwordManager.DeleteSecret(SecretKeys.SshPassword(connection.DatabaseConnectionID));
 			}
 		}
     }

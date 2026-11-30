@@ -2,13 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using QueryTree.Managers;
-using QueryTree.ViewModels;
 using QueryTree.Models;
+using QueryTree.ViewModels;
 
 namespace QueryTree.Api
 {
@@ -18,15 +17,20 @@ namespace QueryTree.Api
     /// </summary>
     public sealed class ApiV1QueriesController : ApiV1Controller
     {
+        /// <summary>Most rows one results request returns (use start/length to page through more).</summary>
+        public const int MaxResultRows = 5000;
+        private const int DefaultResultRows = 100;
+
         private static readonly ConvertManager ConvertManager = new();
+        private readonly DbManager _dbManager;
 
         public ApiV1QueriesController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
             DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
+            _dbManager = dbManager;
         }
 
         // --------------------------------------------------------------------- list
@@ -34,34 +38,16 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections/{id:int}/queries")]
         public IActionResult List(int id)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var connection = LoadConnection(id, DatabaseAccess.View, q => q
+                .Include(d => d.Queries).ThenInclude(q => q.ScheduledReport)
+                .Include(d => d.Queries).ThenInclude(q => q.CreatedBy)
+                .Include(d => d.Queries).ThenInclude(q => q.LastEditedBy));
+            if (connection == null) return ResourceNotFound();
 
-            var connection = Db.DatabaseConnections
-                .Include(d => d.Queries)
-                .ThenInclude(q => q.ScheduledReport)
-                .FirstOrDefault(d => d.DatabaseConnectionID == id);
-
-            if (connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
-
-            var queries = (connection.Queries ?? new List<Query>())
+            return Ok((connection.Queries ?? new List<Query>())
                 .OrderByDescending(q => q.LastEditedOn)
-                .Select(q => new QueryDto(
-                    q.QueryID,
-                    q.Name,
-                    q.Description,
-                    q.IsSimpleQuery,
-                    q.DatabaseConnectionID,
-                    q.QueryDefinition,
-                    null,
-                    q.CreatedOn,
-                    null,
-                    q.LastEditedOn,
-                    q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != Enums.FrequencyScheduled.None))
-                .ToList();
-
-            return Ok(queries);
+                .Select(QueryDto.From)
+                .ToList());
         }
 
         // ------------------------------------------------------------------- create
@@ -69,15 +55,11 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/queries")]
         public IActionResult Create([FromBody] QueryCreateRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
-
             if (string.IsNullOrWhiteSpace(request.Name))
                 return Validation("name is required.", "name");
 
-            var connection = Db.DatabaseConnections.FirstOrDefault(d => d.DatabaseConnectionID == request.ConnectionId);
-            if (connection == null || UserCanModifyQuery(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(request.ConnectionId, DatabaseAccess.BuildReports);
+            if (connection == null) return ResourceNotFound();
 
             var query = new Query
             {
@@ -85,8 +67,8 @@ namespace QueryTree.Api
                 Name = request.Name,
                 Description = request.Description,
                 QueryDefinition = request.QueryDefinition,
-                CreatedBy = user,
-                LastEditedBy = user,
+                CreatedBy = Me,
+                LastEditedBy = Me,
                 CreatedOn = DateTime.Now,
                 LastEditedOn = DateTime.Now,
                 IsSimpleQuery = false
@@ -95,7 +77,7 @@ namespace QueryTree.Api
             Db.Queries.Add(query);
             Db.SaveChanges();
 
-            return CreatedAtAction(nameof(Detail), new { id = query.QueryID }, ToDto(query, connection));
+            return CreatedAtAction(nameof(Detail), new { id = query.QueryID }, QueryDto.From(query));
         }
 
         // ------------------------------------------------------------------- detail
@@ -103,13 +85,10 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/queries/{id:int}")]
         public IActionResult Detail(int id)
         {
-            if (CurrentUser == null) return Unauthorized();
+            var query = LoadQuery(id, DatabaseAccess.View);
+            if (query == null) return ResourceNotFound();
 
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
-
-            return Ok(ToDto(query, connection));
+            return Ok(QueryDto.From(query));
         }
 
         // ------------------------------------------------------------------- update
@@ -117,12 +96,8 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/queries/{id:int}")]
         public IActionResult Update(int id, [FromBody] QueryUpdateRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
-
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanModifyQuery(connection) == false)
-                return ResourceNotFound();
+            var query = LoadQuery(id, DatabaseAccess.BuildReports);
+            if (query == null) return ResourceNotFound();
 
             if (string.IsNullOrWhiteSpace(request.Name))
                 return Validation("name is required.", "name");
@@ -133,13 +108,11 @@ namespace QueryTree.Api
             {
                 query.QueryDefinition = request.QueryDefinition;
             }
-            query.LastEditedBy = user;
+            query.LastEditedBy = Me;
             query.LastEditedOn = DateTime.Now;
-
-            Db.Entry(query).State = EntityState.Modified;
             Db.SaveChanges();
 
-            return Ok(ToDto(query, connection));
+            return Ok(QueryDto.From(query));
         }
 
         // -------------------------------------------------------------------- delete
@@ -147,11 +120,8 @@ namespace QueryTree.Api
         [HttpDelete("/api/v1/queries/{id:int}")]
         public IActionResult Delete(int id)
         {
-            if (CurrentUser == null) return Unauthorized();
-
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanModifyQuery(connection) == false)
-                return ResourceNotFound();
+            var query = LoadQuery(id, DatabaseAccess.BuildReports);
+            if (query == null) return ResourceNotFound();
 
             Db.Queries.Remove(query);
             Db.SaveChanges();
@@ -164,47 +134,13 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/queries/{id:int}/results")]
         public IActionResult Results(int id, [FromQuery] int? start, [FromQuery] int? length)
         {
-            if (CurrentUser == null) return Unauthorized();
+            var query = LoadQuery(id, DatabaseAccess.View);
+            if (query == null) return ResourceNotFound();
 
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
+            if (!TryRunQuery(query, Math.Max(0, start ?? 0), Math.Clamp(length ?? DefaultResultRows, 0, MaxResultRows), out var data, out var failure))
+                return failure;
 
-            var data = RunQuery(query, connection, start, length);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
-
-            return Ok(new QueryResultsDto(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount));
-        }
-
-        [HttpGet("/api/v1/queries/{id:int}/columns")]
-        public IActionResult Columns(int id)
-        {
-            if (CurrentUser == null) return Unauthorized();
-
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
-
-            var data = RunQuery(query, connection, 0, 0);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
-
-            return Ok(data.Columns.ToList());
+            return Ok(QueryResultsDto.From(data));
         }
 
         // --------------------------------------------------------------------- export
@@ -212,22 +148,11 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/queries/{id:int}/export")]
         public IActionResult Export(int id)
         {
-            if (CurrentUser == null) return Unauthorized();
+            var query = LoadQuery(id, DatabaseAccess.View);
+            if (query == null) return ResourceNotFound();
 
-            var (query, connection) = FetchQuery(id);
-            if (query == null || connection == null || UserCanViewDatabase(connection) == false)
-                return ResourceNotFound();
-
-            var data = RunQuery(query, connection, null, null);
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (!TryRunQuery(query, null, null, out var data, out var failure))
+                return failure;
 
             var xlsx = ConvertManager.ToExcel(data);
             return File(xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "export.xlsx");
@@ -235,50 +160,49 @@ namespace QueryTree.Api
 
         // --------------------------------------------------------------------- helpers
 
-        private (Query?, DatabaseConnection?) FetchQuery(int id)
+        /// <summary>
+        /// Runs a saved query. On failure <paramref name="failure"/> is the error response:
+        /// 422 <c>invalid_definition</c> when the saved definition can't be run at all (a
+        /// stored-data problem), 502 <c>upstream_error</c> when the database rejected the query.
+        /// </summary>
+        private bool TryRunQuery(Query query, int? start, int? length, out QueryResponse data, out IActionResult failure)
         {
-            var query = Db.Queries
-                .Include(q => q.CreatedBy)
-                .Include(q => q.LastEditedBy)
-                .Include(q => q.ScheduledReport)
-                .Include(q => q.DatabaseConnection)
-                    .ThenInclude(c => c.Organisation)
-                .FirstOrDefault(q => q.QueryID == id);
+            data = null!;
+            failure = null!;
 
-            if (query == null) return (null, null);
-            return (query, query.DatabaseConnection);
-        }
-
-        private QueryDto ToDto(Query q, DatabaseConnection c) => new(
-            q.QueryID,
-            q.Name,
-            q.Description,
-            q.IsSimpleQuery,
-            q.DatabaseConnectionID,
-            q.QueryDefinition,
-            q.CreatedBy?.Email,
-            q.CreatedOn,
-            q.LastEditedBy?.Email,
-            q.LastEditedOn,
-            q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != Enums.FrequencyScheduled.None);
-
-        private QueryResponse RunQuery(Query query, DatabaseConnection connection, int? start, int? length)
-        {
-            if (string.IsNullOrWhiteSpace(query.QueryDefinition))
+            string? nodes = null, selectedNodeId = null;
+            if (!string.IsNullOrWhiteSpace(query.QueryDefinition))
             {
-                return new QueryResponse { Status = "error", ErrorText = "This query has no definition." };
+                try
+                {
+                    var definition = JsonNode.Parse(query.QueryDefinition);
+                    nodes = definition?["Nodes"]?.ToJsonString();
+                    selectedNodeId = definition?["SelectedNodeId"]?.ToString();
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // Not JSON: reported below like any other unusable definition.
+                }
+                catch (InvalidOperationException)
+                {
+                    // JSON, but not an object with those keys.
+                }
             }
 
-            var definition = JsonNode.Parse(query.QueryDefinition);
-            var nodes = definition?["Nodes"]?.ToJsonString();
-            var selectedNodeId = definition?["SelectedNodeId"]?.ToString();
-
-            if (nodes == null || selectedNodeId == null)
+            if (nodes == null || string.IsNullOrEmpty(selectedNodeId))
             {
-                return new QueryResponse { Status = "error", ErrorText = "The query definition is missing Nodes or SelectedNodeId." };
+                failure = InvalidDefinition("This report's saved definition is missing or unreadable. Open it in the builder and save it again.");
+                return false;
             }
 
-            return DbMgr.GetData(connection, nodes, selectedNodeId, start, length);
+            data = _dbManager.GetData(query.DatabaseConnection, nodes, selectedNodeId, start, length);
+            if (data.Status != "ok")
+            {
+                failure = Upstream(data.ErrorText);
+                return false;
+            }
+
+            return true;
         }
     }
 }

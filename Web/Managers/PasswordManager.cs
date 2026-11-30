@@ -180,6 +180,8 @@ namespace QueryTree.Managers
         public void DeleteSecret(string entityId)
         {
             _db.Secrets.RemoveWhere(s => s.SecretID == entityId);
+            // Saved straight away, like SetSecret (callers don't always save afterwards).
+            _db.SaveChanges();
         }
 
         public string GetSecret(string entityId)

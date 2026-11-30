@@ -550,7 +550,7 @@ namespace QueryTree.Managers
 
         public bool TryUseDbConnection(DatabaseConnection connection, Action<DbConnection> action, out string error)
         {
-            string password = _passwordManager.GetSecret(SecretType.DatabasePassword.ToString() + "_" + connection.DatabaseConnectionID);
+            string password = _passwordManager.GetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
             SshProxyCredentials credentials = null;
             if (connection.UseSsh)
                 credentials = new SshProxyCredentials(_passwordManager, connection);

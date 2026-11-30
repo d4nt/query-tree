@@ -116,14 +116,17 @@ namespace QueryTree.Managers
                 return null;
             }
 
-            recipients = recipients.Replace(" ", string.Empty);
-            var emails = recipients.Split(',');
-
-            var emailRegex = new Regex(@"^([a-zA-Z0-9_\-\.]+)@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.)|(([a-zA-Z0-9\-]+\.)+))([a-zA-Z]{2,}|[0-9]{1,3})(\]?)$");
+            // Trim around each address (don't strip spaces inside one: "a b@x.com" is invalid).
+            var emails = recipients.Split(',').Select(e => e.Trim()).Where(e => e.Length > 0).ToArray();
+            if (emails.Length == 0)
+            {
+                error = "recipients is required.";
+                return null;
+            }
 
             foreach (var email in emails)
             {
-                if (!emailRegex.IsMatch(email))
+                if (!Emails.IsValid(email))
                 {
                     error = "recipients must be comma-separated email addresses.";
                     return null;

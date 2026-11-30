@@ -122,7 +122,16 @@ Code review (after Phase 3), **Batch A — correctness & security, done** (each 
 - Team page decides which databases are the organisation's from a new `ownedByMyOrganisation` flag instead of comparing organisation names
 - `DbManager` foreign-key heuristic: missing parentheses made the `<table>id` match ignore the schema
 
-Still to do from the review (agreed order): **B** API plumbing (current-user filter, `TryLoadConnection`/`TryLoadQuery`, error helpers, per-request permission flags, one connection request/validator, `SecretKeys`, one email validator); **C** move the rest of access management + invitation emails into managers, `FindByEmailAsync` instead of loading whole tables; **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
+**Batch B — API plumbing, done:**
+- `ApiV1Controller` resolves the signed-in user once before each action (`Me`, never null; a cookie for a deleted account gets the standard 401 everywhere — `Detail`/`Status`/`Tables` used to skip the check) and loads records with the access check: `LoadConnection(id, DatabaseAccess.View|BuildReports|Admin)`, `LoadQuery(...)`. Removed ~40 repeated user checks and the duplicated fetch/include blocks
+- Permissions: the caller's database roles are read once per request (was ~4 queries per connection, so `GET /connections` was 4N+2); the rule lives in `PermissionMgr.Allows(role, need)`
+- Error helpers on the base (`Upstream`, `ServerError`, `ValidationDetails`, `InvalidDefinition`, `NotAuthenticated` — no longer hides `ControllerBase.Unauthorized()`); `QueryDto.From` / `QueryResultsDto.From` / `PreviewResultsDto.From`
+- Base constructor takes only `Db` + `Users`; controllers inject `DbManager` / `IPasswordManager` / loggers where they use them (no service locator)
+- One `ConnectionRequest` + one validator for create / update / test (test now also ignores SSH for SQL Server, like create); `GET /connections/{id}/tables` is a 502 when the database can't be reached (was 404)
+- `SecretKeys` for password-manager names (15 hand-built strings, legacy controllers included); `Emails.IsValid` is the one email rule (org invites used a stricter legacy regex than connection users / the SPA, schedule recipients a third)
+- Bugs found: `PasswordManager.DeleteSecret` never saved, so switching a connection off SSH (or to a key) left the SSH password stored; schedule recipients had every space deleted before validation (`two words@x.com` was accepted as `twowords@x.com`)
+
+Still to do from the review (agreed order): **C** move the rest of access management + invitation emails into managers, `FindByEmailAsync` instead of loading whole tables; **D** SPA editor hooks (shared loader / `useSaveReport`), query-key factory, graph operations into `lib/graph.ts`, wizard uses `computeColumns`; **E** dead-code sweep, `errorMessage()` everywhere, one roles table, ApiTests sign in via `/api/v1/auth/login`
 
 ## Phase 4 — Engine Review (while we have the tests)
 

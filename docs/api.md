@@ -126,7 +126,7 @@ All are `POST`, take JSON, need the anti-forgery token, and return `204` on succ
 | DELETE | `/connections/{id}`     | Delete                                       |
 | POST   | `/connections/test`     | Validate a (not yet saved) connection body   |
 | GET    | `/connections/{id}/status` | Ping the database                         |
-| GET    | `/connections/{id}/tables` | Tables, their columns and foreign keys    |
+| GET    | `/connections/{id}/tables` | Tables, their columns and foreign keys (`502 upstream_error` if the database can't be reached) |
 | GET    | `/connections/{id}/users` | People with access (Users tab)          |
 | PUT    | `/connections/{id}/users` | Grant or change a person's role         |
 | DELETE | `/connections/{id}/users/{email}` | Remove their access               |

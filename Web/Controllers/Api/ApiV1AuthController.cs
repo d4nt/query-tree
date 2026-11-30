@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -32,11 +31,9 @@ namespace QueryTree.Api
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
             SignInManager<ApplicationUser> signInManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager,
             IEmailSender emailSender,
             ILogger<ApiV1AuthController> logger)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
             _signInManager = signInManager;
             _emailSender = emailSender;
@@ -87,7 +84,7 @@ namespace QueryTree.Api
             Require(request.OrganisationName, "organisationName", "Organisation name");
             Require(request.Email, "email", "Email");
             Require(request.Password, "password", "Password");
-            if (!details.ContainsKey("email") && !IsEmail(request.Email))
+            if (!details.ContainsKey("email") && !Emails.IsValid(request.Email))
                 details["email"] = new[] { "Enter a valid email address." };
             if (details.Count > 0)
                 return ValidationDetails("Please fix the highlighted fields.", details);
@@ -135,7 +132,7 @@ namespace QueryTree.Api
         [AllowAnonymous]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
         {
-            if (string.IsNullOrWhiteSpace(request.Email) || !IsEmail(request.Email))
+            if (string.IsNullOrWhiteSpace(request.Email) || !Emails.IsValid(request.Email))
                 return Validation("Enter a valid email address.", "email");
 
             var user = await Users.FindByEmailAsync(request.Email.Trim());
@@ -210,12 +207,6 @@ namespace QueryTree.Api
             }
         }
 
-        private ObjectResult ValidationDetails(string message, Dictionary<string, string[]> details)
-            => new(ApiConventions.Envelope(ApiConventions.Validation, message, details))
-            {
-                StatusCode = StatusCodes.Status400BadRequest
-            };
-
         /// <summary>Maps Identity errors onto the request fields they concern.</summary>
         internal static Dictionary<string, string[]> IdentityErrors(IdentityResult result, string passwordField = "password")
         {
@@ -226,8 +217,5 @@ namespace QueryTree.Api
                     "general")
                 .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray());
         }
-
-        internal static bool IsEmail(string? value) =>
-            value != null && Regex.IsMatch(value.Trim(), @"^[^\s@]+@[^\s@]+\.[^\s@]+$");
     }
 }

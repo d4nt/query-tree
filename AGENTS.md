@@ -28,6 +28,8 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
                        #   validation filter, DTOs, shared controller base
+                       #   (ApiV1Controller: `Me`, LoadConnection/LoadQuery with a
+                       #   DatabaseAccess level, error-result helpers)
   Controllers/         # MVC controllers (Account, Queries, Manage, Team, ...)
     ApiController.cs   # Legacy JSON endpoints (/api/...) used by the jQuery UI
                        #   (Web/Scripts/backend.js) — removed once the SPA ships
@@ -140,6 +142,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
+- New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
 - License: LGPLv3 (see `LICENSE`).

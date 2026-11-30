@@ -22,10 +22,8 @@ namespace QueryTree.Api
         public ApiV1ConnectionUsersController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager,
             IOrganisationInviteManager inviteManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
             _inviteManager = inviteManager;
         }
@@ -33,11 +31,8 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/connections/{id:int}/users")]
         public IActionResult List(int id)
         {
-            if (CurrentUser == null) return Unauthorized();
-
-            var connection = Db.DatabaseConnections.FirstOrDefault(d => d.DatabaseConnectionID == id);
-            if (connection == null || UserCanManageAccess(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
 
             var result = new List<ConnectionUserDto>();
 
@@ -74,14 +69,12 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/connections/{id:int}/users")]
         public IActionResult Upsert(int id, [FromBody] ConnectionUserRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
-            var connection = Db.DatabaseConnections.FirstOrDefault(d => d.DatabaseConnectionID == id);
-            if (connection == null || UserCanManageAccess(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
 
-            if (!ApiV1AuthController.IsEmail(request.Email?.Trim() ?? string.Empty))
+            if (!Emails.IsValid(request.Email))
                 return Validation("Enter a valid email address.", "email");
             if (!ApiAccess.TryParse(request.AccessType, out var accessType))
                 return Validation("accessType must be one of: admin, reportBuilder, reportViewer.", "accessType");
@@ -137,11 +130,8 @@ namespace QueryTree.Api
         [HttpDelete("/api/v1/connections/{id:int}/users/{email}")]
         public IActionResult Remove(int id, string email)
         {
-            if (CurrentUser == null) return Unauthorized();
-
-            var connection = Db.DatabaseConnections.FirstOrDefault(d => d.DatabaseConnectionID == id);
-            if (connection == null || UserCanManageAccess(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
 
             var lowerEmail = (email ?? string.Empty).ToLower();
             var rows = Db.UserDatabaseConnections

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
@@ -21,16 +20,17 @@ namespace QueryTree.Api
     {
         private readonly IOrganisationInviteManager _inviteManager;
         private readonly DatabaseAccessManager _accessManager;
+        private readonly ILogger<ApiV1OrganisationController> _logger;
 
         public ApiV1OrganisationController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager,
             IOrganisationInviteManager inviteManager,
-            DatabaseAccessManager accessManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            DatabaseAccessManager accessManager,
+            ILogger<ApiV1OrganisationController> logger)
+            : base(dbContext, userManager)
         {
+            _logger = logger;
             _inviteManager = inviteManager;
             _accessManager = accessManager;
         }
@@ -38,8 +38,7 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/organisation")]
         public IActionResult Detail()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var org = Db.Organisations.FirstOrDefault(o => o.OrganisationId == user.OrganisationId);
 
@@ -54,8 +53,7 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/organisation")]
         public IActionResult Update([FromBody] OrganisationUpdateRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             if (string.IsNullOrWhiteSpace(request.Name))
                 return Validation("Organisation name is required.", "name");
@@ -72,8 +70,7 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/organisation/members")]
         public IActionResult Members()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             int orgId = user.OrganisationId;
 
@@ -151,10 +148,9 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/organisation/invites")]
         public IActionResult Invite([FromBody] InviteRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
-            if (string.IsNullOrWhiteSpace(request.Email) || IsEmail(request.Email.Trim()) == false)
+            if (string.IsNullOrWhiteSpace(request.Email) || Emails.IsValid(request.Email) == false)
                 return Validation("a valid email address is required.", "email");
             string inviteEmail = Emails.Normalize(request.Email);
 
@@ -233,8 +229,7 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/organisation/members/{email}")]
         public IActionResult UpdateMember(string email, [FromBody] InviteRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             if (string.Compare(user.Email, email, true) == 0)
                 return Validation("You can't change your own membership.", "email");
@@ -270,8 +265,7 @@ namespace QueryTree.Api
         [HttpDelete("/api/v1/organisation/members/{email}")]
         public IActionResult RemoveMember(string email)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             if (string.IsNullOrWhiteSpace(email))
                 return Validation("email is required.");
@@ -327,17 +321,9 @@ namespace QueryTree.Api
             }
             catch (Exception ex)
             {
-                HttpContext.RequestServices.GetService<Microsoft.Extensions.Logging.ILogger<ApiV1OrganisationController>>()
-                    ?.LogWarning(ex, "Invitation email to {Email} could not be sent", to);
+                _logger.LogWarning(ex, "Invitation email to {Email} could not be sent", to);
                 return false;
             }
-        }
-
-        private static bool IsEmail(string value)
-        {
-            return System.Text.RegularExpressions.Regex.IsMatch(
-                value,
-                @"^([a-zA-Z0-9_\-\.]+)@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.)|(([a-zA-Z0-9\-]+\.)+))([a-zA-Z]{2,}|[0-9]{1,3})(\]?)$");
         }
     }
 }

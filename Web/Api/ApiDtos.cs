@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using QueryTree.Models;
 
 namespace QueryTree.Api
 {
@@ -53,57 +55,28 @@ namespace QueryTree.Api
         DateTime CreatedOn,
         ConnectionPermissionsDto Permissions);
 
-    public sealed record ConnectionCreateRequest(
-        string Name,
-        string Type,
-        string Server,
-        int Port,
-        string Username,
-        string DatabaseName,
-        string? Description,
-        string? Password,
-        bool UseSsh,
-        string? SshServer,
-        int? SshPort,
-        string? SshUsername,
-        string? SshPassword,
-        int? SshKeyId);
-
     /// <summary>
-    /// Update request. <see cref="Password"/> / <see cref="SshPassword"/> are optional:
-    /// when omitted the previously stored secret is kept.
+    /// Body of POST /connections (create), PUT /connections/{id} (update) and
+    /// POST /connections/test. Passwords are optional on update and test: omitted means
+    /// "keep / use the stored secret". <see cref="ConnectionId"/> is for testing edits to a
+    /// saved connection (its stored secrets and SSH key may then be used); <see cref="Name"/>
+    /// isn't needed to test.
     /// </summary>
-    public sealed record ConnectionUpdateRequest(
-        string Name,
-        string Type,
-        string Server,
+    public sealed record ConnectionRequest(
+        string? Name,
+        string? Type,
+        string? Server,
         int Port,
-        string Username,
-        string DatabaseName,
+        string? Username,
+        string? DatabaseName,
         string? Description,
         string? Password,
-        bool UseSsh,
-        string? SshServer,
-        int? SshPort,
-        string? SshUsername,
-        string? SshPassword,
-        int? SshKeyId);
-
-    public sealed record ConnectionTestRequest(
-        string Type,
-        string Server,
-        int Port,
-        string Username,
-        string? Password,
-        string DatabaseName,
         bool UseSsh,
         string? SshServer,
         int? SshPort,
         string? SshUsername,
         string? SshPassword,
         int? SshKeyId,
-        // When testing edits to a saved connection: omitted passwords fall back to the
-        // stored ones, and that connection's SSH key may be used.
         int? ConnectionId = null);
 
     public sealed record ConnectionTestResultDto(bool Ok, string? Error);
@@ -134,7 +107,22 @@ namespace QueryTree.Api
         DateTime? CreatedOn,
         string? LastEditedByEmail,
         DateTime? LastEditedOn,
-        bool HasSchedule);
+        bool HasSchedule)
+    {
+        /// <summary>Maps a saved query (with its authors and schedule loaded).</summary>
+        public static QueryDto From(Query q) => new(
+            q.QueryID,
+            q.Name,
+            q.Description,
+            q.IsSimpleQuery,
+            q.DatabaseConnectionID,
+            q.QueryDefinition,
+            q.CreatedBy?.Email,
+            q.CreatedOn,
+            q.LastEditedBy?.Email,
+            q.LastEditedOn,
+            q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != Enums.FrequencyScheduled.None);
+    }
 
     public sealed record QueryCreateRequest(
         int ConnectionId,
@@ -154,7 +142,11 @@ namespace QueryTree.Api
         List<string> Columns,
         List<string> ColumnTypes,
         List<IList<object>> Rows,
-        long RowCount);
+        long RowCount)
+    {
+        public static QueryResultsDto From(ViewModels.QueryResponse data) =>
+            new(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount);
+    }
 
     // ------------------------------------------------------------------ schedule
 
@@ -269,5 +261,9 @@ namespace QueryTree.Api
         List<IList<object>> Rows,
         long RowCount,
         string? Sql,
-        long ElapsedMs);
+        long ElapsedMs)
+    {
+        public static PreviewResultsDto From(ViewModels.QueryResponse data, string sql, long elapsedMs) =>
+            new(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount, sql, elapsedMs);
+    }
 }

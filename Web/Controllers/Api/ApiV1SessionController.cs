@@ -12,10 +12,8 @@ namespace QueryTree.Api
     {
         public ApiV1SessionController(
             ApplicationDbContext dbContext,
-            UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            UserManager<ApplicationUser> userManager)
+            : base(dbContext, userManager)
         {
         }
 
@@ -23,8 +21,7 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/session")]
         public IActionResult Session()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             return Ok(new SessionDto(
                 new SessionUserDto(user.Id, user.FirstName ?? string.Empty, user.LastName ?? string.Empty, user.Email ?? string.Empty),

@@ -17,18 +17,15 @@ namespace QueryTree.Api
     {
         public ApiV1InvitationsController(
             ApplicationDbContext dbContext,
-            UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            UserManager<ApplicationUser> userManager)
+            : base(dbContext, userManager)
         {
         }
 
         [HttpGet("/api/v1/invitations")]
         public IActionResult Mine()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var organisations = Db.OrganisationInvites
                 .Include(oi => oi.CreatedBy)
@@ -70,8 +67,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/invitations/organisations/{id:int}/accept")]
         public IActionResult AcceptOrganisation(int id)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var invite = FindOrganisationInvite(user, id);
             if (invite == null) return ResourceNotFound();
@@ -110,8 +106,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/invitations/organisations/{id:int}/decline")]
         public IActionResult DeclineOrganisation(int id)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var invite = FindOrganisationInvite(user, id);
             if (invite == null) return ResourceNotFound();
@@ -125,8 +120,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/invitations/databases/{databaseId:int}/accept")]
         public IActionResult AcceptDatabase(int databaseId)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var invites = FindDatabaseInvites(user, databaseId);
             if (invites.Count == 0) return ResourceNotFound();
@@ -144,8 +138,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/invitations/databases/{databaseId:int}/decline")]
         public IActionResult DeclineDatabase(int databaseId)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var invites = FindDatabaseInvites(user, databaseId);
             if (invites.Count == 0) return ResourceNotFound();

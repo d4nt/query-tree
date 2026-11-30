@@ -20,16 +20,17 @@ namespace QueryTree.Api
     public sealed class ApiV1PreviewController : ApiV1Controller
     {
         private const int MaxPreviewRows = 1000;
+        private readonly DbManager _dbManager;
         private readonly ILogger<ApiV1PreviewController> _logger;
 
         public ApiV1PreviewController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
             DbManager dbManager,
             ILogger<ApiV1PreviewController> logger)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
+            _dbManager = dbManager;
             _logger = logger;
         }
 
@@ -41,14 +42,8 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/connections/{id:int}/preview")]
         public IActionResult Preview(int id, [FromBody] PreviewRequest request)
         {
-            if (CurrentUser == null) return Unauthorized();
-
-            var connection = Db.DatabaseConnections
-                .Include(d => d.Organisation)
-                .Include(d => d.SshKeyFile)
-                .FirstOrDefault(d => d.DatabaseConnectionID == id);
-            if (connection == null || UserCanModifyQuery(connection) == false)
-                return ResourceNotFound();
+            var connection = LoadConnection(id, DatabaseAccess.BuildReports);
+            if (connection == null) return ResourceNotFound();
 
             if (request.Nodes.ValueKind != JsonValueKind.Array || request.Nodes.GetArrayLength() == 0)
                 return Validation("nodes must be a non-empty array of node definitions.", "nodes");
@@ -71,15 +66,8 @@ namespace QueryTree.Api
 
             // Compiling the SQL needs the database model (table/column metadata). If that can't
             // be read the database is unreachable: an upstream failure, not the user's graph.
-            if (DbMgr.GetDbModel(connection) == null)
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    "Could not connect to the database to read its tables."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (_dbManager.GetDbModel(connection) == null)
+                return Upstream("Could not connect to the database to read its tables.");
 
             // Build the SQL first: a graph the engine can't compile is the user's to fix
             // (validation), not a database failure.
@@ -87,7 +75,7 @@ namespace QueryTree.Api
             try
             {
                 // Shown to the user, so without the preview's paging clause.
-                sql = DbMgr.GetSql(connection, nodes, request.NodeId, null, null);
+                sql = _dbManager.GetSql(connection, nodes, request.NodeId, null, null);
             }
             catch (Exception ex)
             {
@@ -101,27 +89,12 @@ namespace QueryTree.Api
             }
 
             var stopwatch = Stopwatch.StartNew();
-            var data = DbMgr.GetData(connection, nodes, request.NodeId, start, length);
+            var data = _dbManager.GetData(connection, nodes, request.NodeId, start, length);
             stopwatch.Stop();
 
-            if (data.Status != "ok")
-            {
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.UpstreamError,
-                    data.ErrorText ?? "The query could not be executed."))
-                {
-                    StatusCode = StatusCodes.Status502BadGateway
-                };
-            }
+            if (data.Status != "ok") return Upstream(data.ErrorText);
 
-            return Ok(new PreviewResultsDto(
-                data.Status,
-                data.Columns.ToList(),
-                data.ColumnTypes.ToList(),
-                data.Rows.ToList(),
-                data.RowCount,
-                sql,
-                stopwatch.ElapsedMilliseconds));
+            return Ok(PreviewResultsDto.From(data, sql, stopwatch.ElapsedMilliseconds));
         }
     }
 }

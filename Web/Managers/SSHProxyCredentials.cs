@@ -40,7 +40,7 @@ namespace QueryTree.Managers
             this.PrivateKeyFile = null;
             if (sshKeyFile != null)
             {
-                var data = _passwordManager.GetSecret(SecretType.SshKeyFile.ToString() + "_" + sshKeyFile.Id);
+                var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(sshKeyFile.Id));
                 if (data != null)
                 {
                     this.PrivateKeyFile = new PrivateKeyFile(new MemoryStream(Convert.FromBase64String(data)));
@@ -61,7 +61,7 @@ namespace QueryTree.Managers
                 {
                     if (connection.SshKeyFile != null)
                     {
-                        var data = _passwordManager.GetSecret(SecretType.SshKeyFile.ToString() + "_" + connection.SshKeyFile.Id);
+                        var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(connection.SshKeyFile.Id));
                         if (data != null)
                         {
                             this.PrivateKeyFile = new PrivateKeyFile(new MemoryStream(Convert.FromBase64String(data)));
@@ -72,7 +72,7 @@ namespace QueryTree.Managers
                 {
                     UseSshKey = false;
 
-                    Password = _passwordManager.GetSecret(SecretType.SSHPassword.ToString() + "_" + connection.DatabaseConnectionID);
+                    Password = _passwordManager.GetSecret(SecretKeys.SshPassword(connection.DatabaseConnectionID));
                 }
             }
         }

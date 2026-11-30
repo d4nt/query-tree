@@ -24,12 +24,10 @@ namespace QueryTree.Api
         public ApiV1ScheduleController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager,
             ScheduleManager scheduleManager,
             IScheduledEmailManager emailManager,
             ILogger<ApiV1ScheduleController> logger)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            : base(dbContext, userManager)
         {
             _scheduleManager = scheduleManager;
             _emailManager = emailManager;
@@ -39,16 +37,8 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/queries/{id:int}/schedule")]
         public IActionResult Get(int id)
         {
-            if (CurrentUser == null) return Unauthorized();
-
-            var query = Db.Queries
-                .Include(q => q.ScheduledReport)
-                .Include(q => q.DatabaseConnection)
-                    .ThenInclude(c => c.Organisation)
-                .FirstOrDefault(q => q.QueryID == id);
-
-            if (query?.ScheduledReport == null || UserCanViewDatabase(query.DatabaseConnection) == false)
-                return ResourceNotFound();
+            var query = LoadQuery(id, DatabaseAccess.View);
+            if (query?.ScheduledReport == null) return ResourceNotFound();
 
             return Ok(ToDto(query.ScheduledReport));
         }
@@ -60,30 +50,17 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/queries/{id:int}/schedule/test")]
         public IActionResult SendTest(int id)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
-
-            var query = Db.Queries
-                .Include(q => q.DatabaseConnection)
-                    .ThenInclude(c => c.Organisation)
-                .FirstOrDefault(q => q.QueryID == id);
-
-            if (query == null || UserCanViewDatabase(query.DatabaseConnection) == false)
-                return ResourceNotFound();
+            var query = LoadQuery(id, DatabaseAccess.View);
+            if (query == null) return ResourceNotFound();
 
             try
             {
-                _emailManager.BuildScheduledEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), user.Email!, query.QueryID);
+                _emailManager.BuildScheduledEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), Me.Email!, query.QueryID);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Test email for query {QueryId} failed", id);
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.Internal,
-                    "The test email could not be sent. Check the mail server settings (see docs/mail.md)."))
-                {
-                    StatusCode = StatusCodes.Status500InternalServerError
-                };
+                return ServerError("The test email could not be sent. Check the mail server settings (see docs/mail.md).");
             }
 
             return NoContent();
@@ -92,17 +69,8 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/queries/{id:int}/schedule")]
         public IActionResult Put(int id, [FromBody] ScheduleRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
-
-            var query = Db.Queries
-                .Include(q => q.ScheduledReport)
-                .Include(q => q.DatabaseConnection)
-                    .ThenInclude(c => c.Organisation)
-                .FirstOrDefault(q => q.QueryID == id);
-
-            if (query == null || UserCanModifyQuery(query.DatabaseConnection) == false)
-                return ResourceNotFound();
+            var query = LoadQuery(id, DatabaseAccess.BuildReports);
+            if (query == null) return ResourceNotFound();
 
             if (ApiConventions.TryParseApiEnum(request.Frequency, out FrequencyScheduled frequency) == false)
             {
@@ -112,10 +80,9 @@ namespace QueryTree.Api
             // Removing the schedule
             if (frequency == FrequencyScheduled.None)
             {
-                var existing = Db.ScheduledReports.FirstOrDefault(m => m.ScheduleID == id);
-                if (existing != null)
+                if (query.ScheduledReport != null)
                 {
-                    Db.ScheduledReports.Remove(existing);
+                    Db.ScheduledReports.Remove(query.ScheduledReport);
                     Db.SaveChanges();
                 }
                 _scheduleManager.RemoveJob(id.ToString());
@@ -144,7 +111,7 @@ namespace QueryTree.Api
                 return Validation(recipientError, "recipients");
             }
 
-            var schedule = Db.ScheduledReports.FirstOrDefault(m => m.ScheduleID == id);
+            var schedule = query.ScheduledReport;
 
             if (schedule == null)
             {
@@ -166,7 +133,6 @@ namespace QueryTree.Api
                 schedule.DayOfWeek = frequency == FrequencyScheduled.Weekly ? ParseDayOfWeek(request.DayOfWeek) : null;
                 schedule.DayOfMonth = frequency == FrequencyScheduled.Monthly ? request.DayOfMonth : null;
                 schedule.Recipients = recipients;
-                Db.Entry(schedule).State = EntityState.Modified;
             }
 
             Db.SaveChanges();

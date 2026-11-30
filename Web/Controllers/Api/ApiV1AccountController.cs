@@ -18,10 +18,8 @@ namespace QueryTree.Api
         public ApiV1AccountController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            SignInManager<ApplicationUser> signInManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            SignInManager<ApplicationUser> signInManager)
+            : base(dbContext, userManager)
         {
             _signInManager = signInManager;
         }
@@ -29,8 +27,7 @@ namespace QueryTree.Api
         [HttpGet("/api/v1/account")]
         public IActionResult Get()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
             return Ok(ToDto(user));
         }
 
@@ -39,8 +36,7 @@ namespace QueryTree.Api
         [HttpPut("/api/v1/account")]
         public async Task<IActionResult> Update([FromBody] AccountUpdateRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             if (string.IsNullOrWhiteSpace(request.FirstName))
                 return Validation("First name is required.", "firstName");
@@ -57,8 +53,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/account/password")]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             if (string.IsNullOrEmpty(request.CurrentPassword))
                 return Validation("Enter your current password.", "currentPassword");
@@ -71,13 +66,7 @@ namespace QueryTree.Api
                 if (result.Errors.Any(e => e.Code == "PasswordMismatch"))
                     return Validation("Your current password is incorrect.", "currentPassword");
 
-                return new ObjectResult(ApiConventions.Envelope(
-                    ApiConventions.Validation,
-                    "The new password was not accepted.",
-                    ApiV1AuthController.IdentityErrors(result, "newPassword")))
-                {
-                    StatusCode = StatusCodes.Status400BadRequest
-                };
+                return ValidationDetails("The new password was not accepted.", ApiV1AuthController.IdentityErrors(result, "newPassword"));
             }
 
             // Keep this browser signed in with a cookie reflecting the new security stamp.
@@ -89,8 +78,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/account/confirmation-email")]
         public async Task<IActionResult> SendConfirmation([FromServices] QueryTree.IEmailSender emailSender)
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
             if (user.EmailConfirmed) return Validation("Your email address is already confirmed.");
 
             try
@@ -102,11 +90,7 @@ namespace QueryTree.Api
             }
             catch (Exception)
             {
-                return new ObjectResult(ApiConventions.Envelope(ApiConventions.Internal,
-                    "The confirmation email could not be sent. Check the mail server settings (see docs/mail.md)."))
-                {
-                    StatusCode = StatusCodes.Status500InternalServerError
-                };
+                return ServerError("The confirmation email could not be sent. Check the mail server settings (see docs/mail.md).");
             }
 
             return NoContent();

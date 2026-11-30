@@ -87,12 +87,12 @@ namespace QueryTree.Controllers
             {
                 if (password == null)
                 {
-                    password = _passwordManager.GetSecret(SecretType.DatabasePassword + "_" + databaseConnectionId.Value);
+                    password = _passwordManager.GetSecret(SecretKeys.DatabasePassword(databaseConnectionId.Value));
                 }
 
                 if (sshPassword == null)
                 {
-                    sshPassword = _passwordManager.GetSecret(SecretType.SSHPassword + "_" + databaseConnectionId.Value);
+                    sshPassword = _passwordManager.GetSecret(SecretKeys.SshPassword(databaseConnectionId.Value));
                 }
             }
 

@@ -20,21 +20,22 @@ namespace QueryTree.Api
     /// </summary>
     public sealed class ApiV1SshKeyController : ApiV1Controller
     {
+        private readonly IPasswordManager _passwords;
+
         public ApiV1SshKeyController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
-            IPasswordManager passwordManager,
-            DbManager dbManager)
-            : base(dbContext, userManager, passwordManager, dbManager)
+            IPasswordManager passwordManager)
+            : base(dbContext, userManager)
         {
+            _passwords = passwordManager;
         }
 
         /// <summary>SSH key files the current user has uploaded.</summary>
         [HttpGet("/api/v1/ssh-keys")]
         public IActionResult List()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             var keys = Db.SshKeyFiles
                 .Where(k => k.CreatedBy.Id == user.Id)
@@ -53,8 +54,7 @@ namespace QueryTree.Api
         [HttpPost("/api/v1/ssh-keys")]
         public async Task<IActionResult> Upload()
         {
-            var user = CurrentUser;
-            if (user == null) return Unauthorized();
+            var user = Me;
 
             IFormFile? file = Request.Form.Files.FirstOrDefault();
             if (file == null)
@@ -86,7 +86,7 @@ namespace QueryTree.Api
             Db.SshKeyFiles.Add(keyFile);
             Db.SaveChanges();
 
-            Passwords.SetSecret(SecretType.SshKeyFile.ToString() + "_" + keyFile.Id, Convert.ToBase64String(data));
+            _passwords.SetSecret(SecretKeys.SshKeyFile(keyFile.Id), Convert.ToBase64String(data));
 
             return CreatedAtAction(nameof(List), new { }, new { keyFile.Id, keyFile.Filename });
         }

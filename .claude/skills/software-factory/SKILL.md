@@ -54,6 +54,32 @@ Common rules for every action:
   `<!-- factory:review result=passed sha=<sha> -->`. Write the comment body to a file in the
   scratchpad first; don't inline long bodies in the shell.
 
+### Delegating to subagents
+
+The run itself is the orchestrator: it assesses, picks the action, keeps the factory files and
+GitHub consistent, and reports. Hand the heavy thinking to a subagent (`Agent` tool) sized to the
+work, and pass `model` explicitly:
+
+| Work | Who | Model |
+| --- | --- | --- |
+| reconcile, merge, fix-factory, wait-ci, triage-issue, ask/action-decision, idle | do it yourself | — |
+| **review** (always) | fresh `general-purpose` subagent | `opus` |
+| **start-task**, **finish**, **fix** with real code changes (more than a few lines, or touching engine / API / builder logic) | `general-purpose` subagent | `opus` |
+| small, mechanical fixes (a typo, one failing assertion, a docs link, a merge with trivial conflicts) | do it yourself | — |
+| **test** (running suites, exercising the change) | `general-purpose` subagent | `sonnet` |
+| wide code search to understand an area before acting | `Explore` subagent | `haiku` |
+
+Brief each subagent as a peer starting from zero: the goal, the PR number or task file path,
+the branch to work on, the relevant `AGENTS.md` conventions, what "done" means (acceptance
+criteria, suites to run), and what it must **not** do (no merging, no factory bookkeeping, no
+posting review/test markers unless that is its job). For a **review**, give it the PR and the task
+file, not your opinion of the change, so its read isn't anchored on yours.
+
+You stay responsible for the result: read what the subagent reports, check it against the diff
+(re-run the suites it says pass, `python factory/scripts/lint.py`), and only then push, post the
+comment, or update the task. A subagent that fails or comes back incomplete is reported as such;
+don't paper over it. One action per run still applies: delegating doesn't license a second step.
+
 ### fix-factory
 Fix every lint error `next.py` listed (fix the file, never weaken the linter to pass). Bookkeeping commit.
 
@@ -85,8 +111,8 @@ Push. Note the fix in the task file (same branch, so it rides along with the PR)
 ### review
 Review the PR **as a skeptical reviewer**, not its author:
 1. `gh pr view N`, `gh pr diff N`, and the linked task file (`Task:` line in the body, or `task/<slug>` branch).
-2. Use the `code-review` skill at `high` effort on the PR if it's available; either way, check
-   yourself: correctness, security, the conventions in `AGENTS.md`, tests for the change, docs
+2. Delegate this to a fresh `opus` subagent (see **Delegating to subagents**). It uses the
+   `code-review` skill at `high` effort on the PR if that's available; either way it checks: correctness, security, the conventions in `AGENTS.md`, tests for the change, docs
    updated, and **every acceptance criterion** of the task (met / not met / not applicable).
 3. Post one comment: marker `result=passed` if nothing blocking remains, otherwise
    `result=changes-requested`. Body: summary, acceptance-criteria checklist, findings (blocking
@@ -145,7 +171,8 @@ are still accurate (update them if the code has moved on), then ask the user wit
 recommendation first marked "(Recommended)".
 - **Answered**: set `status: decided`, `decided: <today>`, write `## Decision` (what was chosen, that
   the maintainer chose it, the reasons given). Bookkeeping commit. Don't implement it in this run.
-- **Not answerable now** (user unavailable or defers): leave it open and do the `fallback`
+- **Not answerable now** (user unavailable or defers; always the case in an unattended scheduled
+  run, where nobody can answer `AskUserQuestion`): leave it open and do the `fallback`
   action `next.py` printed instead (usually `start-task`).
 
 ### start-task

@@ -98,16 +98,19 @@ Check MailHog for invitation, password-reset and scheduled-report emails
 
 ## Local settings overrides
 
-Copy `Web/appsettings.json` to `Web/usersettings.json` and change what you
-need — `usersettings.json` overrides `appsettings.json` and is git-ignored.
-Useful development tweaks:
+`Web/usersettings.json` (git-ignored) was meant for local overrides, but the
+current `Program.cs` doesn't load it (see
+`factory/tasks/restore-migration-regressions.md`). For now, set environment
+variables (`__` between levels) before `dotnet run`. Useful development tweaks:
 
-```json
-{
-  "Customization": { "AllowAdvancedQuery": true },
-  "Email": { "SmtpHost": "localhost", "SmtpPort": 1025, "SenderAddress": "querytree@localhost", "UseSSL": false, "UseAuthentication": false }
-}
+```sh
+export Customization__AllowAdvancedQuery=true
+export RunHangfire=true                 # send scheduled reports
+export Email__SmtpHost=localhost Email__SmtpPort=1025 Email__SenderAddress=querytree@localhost
+export Email__UseSSL=false Email__UseAuthentication=false
 ```
+
+(PowerShell: `$env:Customization__AllowAdvancedQuery = "true"`, and so on.)
 
 ## CI
 

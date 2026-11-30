@@ -1,27 +1,81 @@
-# Customization Options in QueryTree
+# Customizing QueryTree
 
-QueryTree comes with a number of configuration settings that allow you to customize the appearance and behaviour of your installation. Altering these settings does not constitute making changes to the QueryTree code so you do not need to release your configuration changes like you would changes to the source code (see the terms of the [LGPL3](https://en.wikipedia.org/wiki/GNU_Lesser_General_Public_License) license for more information).
+QueryTree has settings for changing how your installation looks and behaves. Changing them is not
+a change to QueryTree's code, so you don't need to publish your configuration as you would a
+change to the source (see the terms of the
+[LGPL v3](https://www.gnu.org/licenses/lgpl-3.0.html)).
 
-The [appsettings.json](/Web/appsettings.json) file contains a section titled “Customization”:
+## Where settings live
+
+Settings are read, in increasing order of priority, from:
+
+1. [`Web/appsettings.json`](/Web/appsettings.json): the defaults that ship with QueryTree.
+   `appsettings.<Environment>.json` comes next, if there is one for the environment.
+2. Environment variables, with `__` (two underscores) between the levels, for example
+   `Customization__SystemName="Acme Reporting"`. Use these with [Docker](docker.md).
+3. Command-line arguments, for example `dotnet QueryTree.dll --Customization:SystemName="Acme"`.
+
+> **Note:** older versions also read overrides from a git-ignored `Web/usersettings.json`. The
+> current version doesn't load that file yet; see
+> `factory/tasks/restore-migration-regressions.md`. Until it's fixed, use environment variables,
+> or edit `appsettings.json` in your deployment.
+
+## The Customization section
 
 ```json
 "Customization": {
-   "SystemName": "QueryTree",
-   "SystemLogo": "/images/querytree_logo.png",
-   "ExtraCSS": "",
-   "AllowAdvancedQuery": false,
-   "DataStore": "Sqlite",
-   "BaseUri": "",
-   "AuthenticationMode": "Forms"
- }
+  "SystemName": "QueryTree",
+  "SystemLogo": "/images/querytree_logo.png",
+  "ExtraCSS": "",
+  "AllowAdvancedQuery": false,
+  "DataStore": "Sqlite",
+  "BaseUri": ""
+}
 ```
 
-The following section details what each of the settings do:
+- **SystemName**: the application name shown at the top of the sidebar, on the sign-in pages and
+  in the browser tab.
+- **SystemLogo**: the URL of the image shown next to the name. It can be a path inside the app
+  (`/images/...`, served from `Web/wwwroot`) or a full URL on another site.
+- **ExtraCSS**: the URL of a `.css` file that every page loads after QueryTree's own styles. A
+  path starting with `/` is relative to the application, and `BaseUri` is added for you. The
+  colours are CSS custom properties (`--primary`, `--surface`, … in
+  `Web/Client/src/styles/base.css`), so overriding them in `:root` restyles most of the UI:
 
-* *SystemName*: used to set the application name that appears on the top left of all the QueryTree pages. Note: the application will still display a footer which includes the words “Powered by QueryTree”
-* *SystemLogo*: contains the URL of an image that will be displayed on the top left of each page. Change this setting to display your own system logo on the top left. This image does not necessarily need to be located inside QueryTree’s wwwroot folder. It could potentially be hosted at a different domain. Note: the application will still display a smaller version of the QueryTree logo in the footer.
-* *ExtraCSS*: the URL of a .css file that will be referenced by all the QueryTree pages, after its own CSS (the React UI adds it as a `<link rel="stylesheet">`). This file does not necessarily need to be located inside QueryTree’s wwwroot folder. It could potentially be hosted at a different domain. A path starting with `/` is relative to the application (BaseUri is added for you). The app's colours are CSS custom properties (`--primary`, `--surface`, … in `Web/Client/src/styles/base.css`), so overriding those in `:root` restyles most of the UI.
-* *AllowAdvancedQuery*: indicated whether users will be given the option to use the advanced query builder. See [here](/docs/advanced.md) for more information.
-* *DataStore*: Controls what kind of database QueryTree will store it's configuration data in. Valid options are 'MSSqlServer' or 'Sqlite'. The contents of the ConnectionString setting in the [appsettings.json](/Web/appsettings.json) should be set to an appropriate connection string for this database type.
-* *BaseUri*: If you want to run QueryTree from a subfolder on your webserver, e.g. http://my.app.com/reports/, the BaseUri setting should be used to tell QueryTree what location it is running from, e.g. "/reports". Your reverse proxy may forward requests with that prefix stripped or intact. Links in emails, sign-in redirects and the React UI (which reads a `<base href>` the server writes into its page) all use the prefix.
-* *AuthenticationMode*: Valid options are "Forms" or "Windows". The default value is "Forms". "Forms" means that users will see "sign up", "sign in" and "sign out" pages. If "Windows" is enabled, those pages will be hidden and users will be automatically signed in using their Windows accounts. This option will only work for Windows clients, and when QueryTree is hosted using IIS, with "Windows Authentication" enabled and "Anonymous Authentication" disabled. See [https://docs.microsoft.com/en-us/iis/configuration/system.webserver/security/authentication/windowsauthentication/]() for more information on configuring IIS.
+  ```css
+  :root { --primary: #0f766e; }
+  ```
+
+- **AllowAdvancedQuery**: `true` turns on the [visual node builder](advanced.md). With `false`
+  (the default), everyone builds reports with the guided wizard.
+- **DataStore**: where QueryTree keeps its own data (users, connections, reports, schedules):
+  `Sqlite` (the default) or `MSSqlServer`. Set `ConnectionStrings:DefaultConnection` to a
+  matching connection string. For SQLite, keep the trailing `;`, because the job scheduler needs
+  it:
+
+  ```json
+  "ConnectionStrings": { "DefaultConnection": "Filename=querytree.db;" }
+  ```
+
+- **BaseUri**: to run QueryTree from a sub-folder, such as `https://my.app.com/reports/`, set
+  this to the sub-folder (`/reports`). Your reverse proxy may forward requests with that prefix
+  removed or left in place. Links in emails, sign-in redirects and the app's own links all
+  include the prefix.
+
+### AuthenticationMode (old pages only)
+
+The older versions' `AuthenticationMode: "Windows"` setting (sign in automatically with a Windows
+account under IIS) only works with the old pages under `/legacy`, which are being removed. The
+current UI always uses QueryTree's own accounts (email and password).
+
+## Other settings
+
+- **Email**: the mail server for invitations, password resets and scheduled reports. See
+  [Configuring email](mail.md).
+- **RunHangfire**: `true` runs the background job server that sends scheduled reports. See
+  [Scheduling reports](scheduling.md).
+- **Passwords:Keyfile**: the path of the key file used to encrypt stored database and SSH
+  passwords (default `querytree.key` in the working folder). It's created on first use. Keep it
+  safe and back it up with the database, because without it the stored passwords can't be read.
+  Give every server in a load-balanced setup the same file. See also
+  [Building a password manager](password-manager.md).

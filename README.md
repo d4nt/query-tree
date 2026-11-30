@@ -1,211 +1,140 @@
-[![CircleCI](https://circleci.com/gh/d4software/QueryTree.svg?style=svg)](https://circleci.com/gh/d4software/QueryTree)
-[![AppVeyor](https://ci.appveyor.com/api/projects/status/github/d4software/QueryTree?svg=true)](https://ci.appveyor.com/api/projects/status/github/d4software/QueryTree?svg=true)
+[![CI](https://github.com/d4nt/query-tree/actions/workflows/ci.yml/badge.svg)](https://github.com/d4nt/query-tree/actions/workflows/ci.yml)
+[![License: LGPL v3](https://img.shields.io/badge/license-LGPL%20v3-blue.svg)](LICENSE)
 
 # QueryTree
 
-QueryTree is an ad-hoc reporting tool that works with any Microsoft 
-SQL Server, PostgreSQL or MySQL database. It allows users to query 
-databases, build reports and schedule those reports to email distribution
-lists, without needing to write any code.
+QueryTree is an open-source, ad-hoc reporting tool for Microsoft SQL Server, PostgreSQL and
+MySQL databases. People who don't write SQL can explore a database, build reports and charts,
+and have those reports emailed to a distribution list on a schedule.
 
-For more information see the [QueryTree website](http://querytreeapp.com)
+![A QueryTree report with a bar chart of monthly revenue](docs/images/report-chart.png)
 
 ## Features
 
-QueryTree can connect to MySQL and PostgreSQL databases using SSH tunnels, 
-secured with passwords or key files.
+- **Two ways to build a report.** A step-by-step **guided wizard** (table → columns → filter,
+  summarise and sort → review) with live row counts at every step, and a **visual node builder**
+  for joins, appends, multi-step filters and charts.
+- **Charts.** Bar, line and pie charts, shown on the report page and in the builder preview.
+- **Scheduled emails.** Daily, weekly or monthly, with the full results attached as an Excel file.
+- **Excel export** of any report's results.
+- **Teams and per-database access.** Each organisation has its members and databases. Every
+  database has its own access list, with three roles: Viewer, Builder and Admin.
+- **Related tables found for you.** Foreign keys (and `<table>_id` naming) are used to suggest
+  joins, in both directions.
+- **SSH tunnels.** Connect to databases over SSH with a password or a key file.
+- **Encrypted credentials.** Database and SSH passwords are stored AES-GCM encrypted in
+  QueryTree's own database, with a key file you can supply yourself (for load-balanced setups).
+- **Your own branding.** Change the system name and logo, and add your own CSS.
+- **SQLite or SQL Server** for QueryTree's own data (users, connections, reports).
 
-Supports customization of the logo image, system name and CSS used
-within the app.
+## Quick start
 
-Can use either Sqlite or Microsoft SQL Server database for it's own user
-and reports data storage.
+### Try it with Docker Compose
 
-Database and SSH passwords are stored in its database in encryped form, 
-using AES encryption. Users may provide their own key file, or let the
-system generate one on first run. Keys can be shared between mutliple
-web servers in a load balancing scenario.
-
-Users may choose to build their own plugins to store database/SSH 
-passwords in an external key vault. This is achieved by implementing 
-a .NET interface and registering the class in the appSettings.config 
-file. See [Building a password manager](/docs/password-manager.md)
-for more information.
-
-## Running QueryTree
-
-*Skip to section*:
-
-- [Running from Source](#running-from-source)
-- [Building Binaries](#building-binaries)
-- [Running from Binaries](#running-from-binaries)
-- [Running the Tests](#running-the-tests)
-- [Running with Docker](/docs/docker.md)
-
-### Prerequisites
-
-To build binaries or run from source you need the [.NET 10](https://www.microsoft.com/net/download) installed.
-
-### Running from Source
-
-Check you have the prerequisites installed, then follow these steps:
-
-1. Clone this repo into a folder
-
-2. At the command prompt, cd into the folder, then into the "Web" folder.
-
-3. Type:
+The compose file starts QueryTree with a sample PostgreSQL database (customers, products,
+orders), plus MySQL, SQL Server and MailHog to catch outgoing email:
 
 ```sh
-dotnet run
+git clone https://github.com/d4nt/query-tree.git
+cd query-tree
+docker compose up -d --build
 ```
 
-4. Dotnet should report that the applicaiton is running, e.g.
+Then open <http://localhost:54182>, create an account and connect a database:
+host `postgres`, port `5432`, database, user and password all `querytree`.
+Sent emails show up in MailHog at <http://localhost:8025>.
+
+### Run from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and
+[Node.js](https://nodejs.org/) 22.18 or later (24 recommended).
 
 ```sh
-Now listening on: http://localhost:54182
-Application started. Press Ctrl+C to shut down.
+cd Web/Client && npm install && npm run build:deploy && cd ../..
+dotnet run --project ./Web
 ```
 
-Visit the URL shown in your browser. You should see the QueryTree application.
+Open the URL it prints (<http://localhost:54182> by default). For day-to-day development (the
+Vite dev server with hot reload, tests, the compose environment), see the
+[development guide](docs/dev.md).
 
-If you would like to run QueryTree with your own local development settings, you can add a Web/usersettings.json file containing a modified copy of appsettings.json. Settings in this file will override appsettings.json. However, this file will be ignored by git.
-
-### Building Binaries
-
-To build a release binary from the project root execute:
+### Build a release
 
 ```sh
+cd Web/Client && npm ci && npm run build:deploy && cd ../..
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
+dotnet dist/QueryTree.dll     # needs the ASP.NET Core 10 runtime
 ```
 
-This will create a release folder in `dist` of all the unpacked QueryTree binaries and its dependencies.
+In production, run QueryTree behind a reverse proxy such as
+[nginx](https://learn.microsoft.com/aspnet/core/host-and-deploy/linux-nginx) or
+[IIS](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/). For scheduled emails, set
+`RunHangfire` to `true` and configure a mail server (see [Scheduling reports](docs/scheduling.md)).
+To run it in a container, see [Docker](docs/docker.md).
 
-### Running from Binaries
+## A quick tour
 
-To run QueryTree on your server you will need to install the ASP.NET Core Runtime 10.0.x. (It is not necessary to install the full .NET SDK, just the runtime.) You can download the installer [here](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+**1. Create an account.** Signing up creates an organisation (your team's workspace). People
+you invite later join it.
 
-To verify that you have the .NET runtime installed, open a terminal/cmd window and type
+![The sign-up page](docs/images/register.png)
 
-```sh
-dotnet --version
-```
+**2. Connect a database.** A new workspace has no databases yet. Connect one yourself, or invite
+a colleague who knows the connection details.
 
-If the command returns a version number, you're ready to run QueryTree.
+![My databases, before any database is connected](docs/images/home-empty.png)
 
-Once the dotnet runtime is installed, follow these steps:
+Choose SQL Server, PostgreSQL or MySQL, enter the server details (or
+route the connection through an SSH server) and click **Test connection** before saving. Use a
+read-only database login: QueryTree only ever reads.
 
-1. Download the release and unpack the files into a folder of your choice.
+![The new database connection form, after a successful connection test](docs/images/new-connection.png)
 
-2. Open a terminal/cmd window and cd into the folder containing the unpacked QueryTree release files.
+**3. Build a report with the guided wizard.** Pick a starting table, and QueryTree offers the
+related tables it can join. Then choose the columns.
 
-3. At the command prompt, type:
+![Wizard step 1: choose a starting table and related tables](docs/images/wizard-table.png)
 
-```sh
-dotnet QueryTree.dll
-```
+Add filters, group and total the rows, and sort them. The row count at the top updates as you go.
 
-4. Dotnet should report that the applicaiton is running, e.g.
+![Wizard step 3: a filter, a summary by country and a sort](docs/images/wizard-filter-summarise.png)
 
-```sh
-Now listening on: http://localhost:5000
-Application started. Press Ctrl+C to shut down.
-```
+**4. Or use the visual builder** for anything more involved: drag tables, joins, filters,
+summaries and charts onto the canvas and connect them. Every node shows its own settings and the
+SQL it generates, and you can preview the results of any node.
 
-Visit the URL shown in your browser. You should see the QueryTree application. 
+![The visual node builder with a join, filter, summary and bar chart](docs/images/builder.png)
 
-5. For use in production environments, QueryTree should be run behind a reverse proxy such as nginx. For more information on hosting QueryTree using nginx see: https://docs.microsoft.com/en-us/aspnet/core/publishing/linuxproduction
+**5. Schedule it.** Any report can be emailed daily, weekly or monthly to a list of people, with
+the results attached as an Excel file.
 
-You can also host QueryTree using IIS. For information on running .NET Core apps
-in IIS see: https://docs.microsoft.com/en-us/aspnet/core/publishing/iis
+![The schedule and email dialog](docs/images/schedule.png)
 
-### Running the Tests
+**6. Share it.** Each database has its own list of people and their roles. Invite colleagues by
+email from the database's **Users** tab or from **My team**.
 
-To run the automated tests in this project, from the project root folder, type the following:
+![The Users tab of a database connection](docs/images/connection-users.png)
 
-```sh
-cd Tests
-dotnet test
-```
+## Guides
 
-### Running with Docker
-
-See the full Docker guide: [docs/docker.md](/docs/docker.md)
-
-## Getting Started
-
-1. When first run, QueryTree will have no users and no database connections. Visiting app, you will be presented with a login page:
-
-![The QueryTree login page](http://querytreeapp.com/img/screenshots/querytree-login.png "The QueryTree login page")
-
-2. Click the "Sign up as a new user" button, and enter your details to create a new account.
-
-![The QueryTree signup page](http://querytreeapp.com/img/screenshots/querytree-signup.png "The QueryTree signup page")
-
-3. Having signed in, you won't have any database connections configured. The system will ask you whether you want to set up a connection yourself, or invite another user who might be able to do it for you.
-
-![The QueryTree onboard page](http://querytreeapp.com/img/screenshots/querytree-onboarding.png "The QueryTree onboarding page")
-
-4. Assuming you have a database that you can connect to, select the "+ Connect Database" option. You will see the Create Connection page:
-
-![The QueryTree create connection page](http://querytreeapp.com/img/screenshots/querytree-create-connection.png "The QueryTree create connection page")
-
-Once all the information is entered, you can check the connection by pressing the "Test Connection" button. If the system reports that the conneciton is working, press "Save".
-
-![The QueryTree test connection feature](http://querytreeapp.com/img/screenshots/querytree-test-connection.png "The QueryTree test connection feature")
-
-5. You will be taken to the reports list for this connection, but there won't be any reports yet.
-
-![The QueryTree reports page](http://querytreeapp.com/img/screenshots/querytree-reports-empty.png "The QueryTree reports page")
-
-6. Click on "+ Create Report". You will be taken to the defualt report builder
-
-7. All reports start by picking a datbase table to start from. From there the report builder will prompt you to select any related tables that it can join to. For example, in this screenshot, I have selected the "orders" table and QueryTree is prompting me to join the "users" table. QueryTree can see that "orders" has a link to "users" so it offers to join the tables.
-
-![The QueryTree create report page](http://querytreeapp.com/img/screenshots/querytree-create-report-orders.png "The QueryTree create report page")
-
-For more information on how to help QueryTree automatically join between tables in your database see [QueryTree's Auto Join feature](/docs/autojoin.md)
-
-8. Having selected a starting table, and any relevant related tables, click Next. The filter panel will open and you will be prompted to add one or more Filters.
-
-![The QueryTree report filter panel](http://querytreeapp.com/img/screenshots/querytree-report-filter.png "The QueryTree report filter panel")
-
-9. Once you are happy with the filters, you have the option to summarize the data that is being shown in the results panel. summerizing the data can mean totaling, averaging, counting or finding the minimum/maximum values, for one or more columns. You can do this for all the data, or for different groups of values. For example, you could find the average value of the orders, for each country.
-
-![The QueryTree report summerize panel](http://querytreeapp.com/img/screenshots/querytree-report-summerize.png "The QueryTree report summerize panel")
-
-10. Finally, you have the option of generating a chart from the data in the results panel.
-
-![The QueryTree report chart panel](http://querytreeapp.com/img/screenshots/querytree-report-chart.png "The QueryTree report chart panel")
-
-11. Once you are happy with your report, save it by clicking the Save button. You will be returned to the list of reports for this connection.
-
-## Other Guides
-
-- [Scheduling Reports](/docs/scheduling.md)
-- [Sharing Individual Reports](/docs/sharing.md)
-- [Team Management](/docs/teams.md)
-- [The Advanced Query Builder](/docs/advanced.md)
-- [Auto Join](/docs/autojoin.md)
-- [Customizing QueryTree](/docs/customizing.md)
-- [Building a password manager](/docs/password-manager.md)
-- [Using with Docker](/docs/docker.md)
-- [Configuring Email](/docs/mail.md)
+- [Building reports](docs/reports.md): the guided wizard, the report page and Excel export
+- [The visual node builder](docs/advanced.md)
+- [Auto-join and the database model](docs/autojoin.md)
+- [Scheduling reports](docs/scheduling.md)
+- [Sharing databases and reports](docs/sharing.md)
+- [Team management](docs/teams.md)
+- [Configuring email](docs/mail.md)
+- [Customizing QueryTree](docs/customizing.md)
+- [Running with Docker](docs/docker.md)
+- [Building a password manager](docs/password-manager.md)
+- [Development guide](docs/dev.md) and [JSON API](docs/api.md)
 
 ## License
 
-QueryTree is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+QueryTree is free software: you can redistribute it and/or modify it under the terms of the
+GNU Lesser General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-QueryTree is licensed under the LGPLv3 license. See the [LICENSE](/LICENSE)
-file for more information.
-
-QueryTree is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with QueryTree.  If not, see [http://www.gnu.org/licenses/]().
+QueryTree is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+Lesser General Public License for more details.

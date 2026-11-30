@@ -78,7 +78,9 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   EmailTemplates/      # HTML templates for scheduled report emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
-docs/                  # Guides: dev, docker, scheduling, mail, password-manager, api
+docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
+                       #   scheduling, sharing, teams, mail, customizing, docker, password-manager,
+                       #   dev, api; screenshots in docs/images/
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL (E2E + demos)
@@ -105,7 +107,7 @@ docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL 
 - **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL) but not about the web app. `Tests/` covers it with mock table info.
 - **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
 - **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`) wrap the same managers the MVC views use. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
-- **Configuration**: `Web/appsettings.json`; local overrides via a git-ignored `Web/usersettings.json`. Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`).
+- **Configuration**: `Web/appsettings.json`, then environment variables (`__` between levels). A git-ignored `Web/usersettings.json` is meant for local overrides but isn't loaded since the .NET 6 migration (`factory/tasks/restore-migration-regressions.md`). `RunHangfire=true` is needed for scheduled emails to send. Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`).
 - **Pluggable password manager**: implement the .NET interface and register in config (see `docs/password-manager.md`).
 
 ## Build / Run / Test
@@ -141,7 +143,8 @@ coverage, and builds the Docker image on pushes to the default branch.
 ## Notes for Contributors
 
 - The default data store is a SQLite file `querytree.db` in the working directory; the Hangfire connection string must retain its trailing `;` (see comment in `appsettings.json`).
-- `Web/usersettings.json` is the mechanism for local, non-committed settings overrides.
+- Local settings overrides: use environment variables until `usersettings.json` loading is restored (`factory/tasks/restore-migration-regressions.md`).
+- README and `docs/` screenshots live in `docs/images/` (taken from the running SPA against the seeded compose PostgreSQL); retake them when a pictured page changes.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
 - The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks/remove-legacy-ui.md`); don't add features to it.

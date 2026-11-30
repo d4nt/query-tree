@@ -1,138 +1,93 @@
-# Docker Hub
+# Running QueryTree with Docker
 
-We maintain an image of QueryTree on the docker hub at [d4software/querytree](https://hub.docker.com/r/d4software/querytree/). The `latest` tag points to the HEAD of the master branch.
+> **Docker Hub:** the old `d4software/querytree` image on Docker Hub is from before the current
+> version (the React UI, .NET 10) and hasn't been updated. Until releases publish a new image
+> (`factory/tasks/release-workflow.md`), build the image yourself from this repository, as below.
 
-## How to use the docker hub image
+## Build the image
 
-```sh
-docker run -p 8080:80 --name querytree -d d4software/querytree:latest
-```
-
-The image runs QueryTree Web on port 80 so you'll need to proxy through to port 80.
-
-`--name` Sets a name for the container, this can be anything you want. It makes it easier to re-run this container with your saved configurations later. If this is not set docker will assign a random name to the container. 
-
-### Confirm the container is running
-
-`docker container ls` returns:
-
-```sh
-CONTAINER ID        IMAGE                         COMMAND                  CREATED             STATUS              PORTS                  NAMES
-9a75b09da5cd        d4software/querytree:latest   "/bin/sh -c 'dotnet …"   11 seconds ago      Up 11 seconds       0.0.0.0:8080->80/tcp   querytree
-```
-
-### Stopping the container
-
-```sh
-docker stop querytree
-```
-
-### Starting a stopped container
-
-```sh
-docker start querytree
-```
-
-## Override configuration defaults
-
-Query tree uses an appsettings.json file to store advanced configuration settings. You may need to change some of these settings when deploying QueryTree or when you need an advanced feature that is disabled by default.
-
-To override these settings in docker you can provide an enviroment variable that matches the configuration name in [appsettings.json](/Web/appsettings.json).
-
-The format for these enviroment variables match the JSON structure of the file but instead of using dot notation you need to replace the DOT (.) with two underscores(__).
-
-Take the `Customization.SystemName` configuration as an example. 
-
-```json
-{
-    "Customization": {
-        "SystemName": "QueryTree"
-     }
-}
-```
-
-To override this setting in docker you need to supply an enviroment variable called `Customization__SystemName`
-
-You can then pass this into docker as
-
-```sh
-docker run -p 8080:80 --name querytree -d -e Customization__SystemName="Acme Reporting" d4software/querytree:latest
-```
-
-If you need a more permanent solution consider building a custom docker image with the appropriate appsettings.json file in [/Web/appsettings.json](/Web/appsettings.json)
-
-Read more about:
-
-- [Enviroment variables in docker](https://docs.docker.com/engine/reference/run/#env-environment-variables)
-- [appsettings.json in ASP.NET Core](https://docs.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-2.1&tabs=basicconfiguration)
-
-## Use QueryTree to query a DB inside a docker network
-
-You may want to run queries on a database that is not exposed to the host machine and exists soley withina a [docker network](https://docs.docker.com/network/).
-
-To link QueryTree and your DB to the same network you'll need to create a [user defined bridge](https://docs.docker.com/network/bridge/#manage-a-user-defined-bridge) and place both containers within it.
-
-### Create the network
-
-```sh
-docker network create querynet
-```
-
-### Connect a running container to the network
-
-```sh
-docker network connect querynet querytree
-```
-
-### Example with running MySQL in the same network
-
-```sh
-docker run --name some-mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=true --network querynet mysql:latest
-```
-
-To find the IP of the container run:
-
-```sh
-docker network inspect querynet
-```
-
-You should then see something like this:
-
-```json
-"Containers": {
-            "9a75b09da5cd3a20a5b53175c0d72354cc9b62a1492fa241ea97f47ab3778e27": {
-                "Name": "querytree",
-                "EndpointID": "8c650f3aabb75cdb4961bbdfbaf34e18a69ba50b0bb82bef48274414248159df",
-                "MacAddress": "02:42:ac:13:00:02",
-                "IPv4Address": "172.19.0.2/16",
-                "IPv6Address": ""
-            },
-            "dfc14f6b596c6c71738602c5ad2e2b8a7df72c7046446e5ec1dddded3c7a9120": {
-                "Name": "some-mysql",
-                "EndpointID": "962ba0cab359c03b1028fa2339bbaf2c9366caf9f9b74fb812c30828d3402626",
-                "MacAddress": "02:42:ac:13:00:03",
-                "IPv4Address": "172.19.0.3/16",
-                "IPv6Address": ""
-            }
-        }
-```
-
-**some-mysql** will be accesible by the **querytree** container at **172.19.0.3:3306**, without needing some-mysql to be exposed to the network
-
-## Building locally
-
-You can optionally build and run the image locally. This is useful if you do not have the .NET-core sdk or you need to run QueryTree inside a container with some custom changes you've made.
-
-The Dockerfile uses multistage builds. It builds and runs QueryTree in two steps. The second stage builds the final image that gets run.
-
-To build a local container image using this method you can run the following command in the project root:
+From the repository root:
 
 ```sh
 docker build -t querytree .
 ```
 
-### Skipping the build step
+The [Dockerfile](/Dockerfile) builds in three stages: the React UI (Node 24), then the .NET app
+(`dotnet/sdk:10.0`), then a runtime image on `dotnet/aspnet:10.0` with the email templates
+copied in. You don't need .NET or Node installed on the host.
 
-If you don't wish to make use of the first build step and do have .NET installed on the host system you can achieve this by commenting out the build step in the Dockerfile.
+## Run it
 
-Then change the COPY line in the runtime step to point to the piblish dir of the host.
+```sh
+docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree querytree
+```
+
+Then open <http://localhost:8080>.
+
+- The app listens on port **8080** in the container (the default for .NET 8 and later images).
+- QueryTree's own data is in **`/var/lib/querytree`**: the SQLite database (`querytree.db`) and
+  the key file (`querytree.key`) that encrypts stored database passwords. Mount a volume there,
+  as above, so they survive when the container is recreated. Back up both together.
+
+Stop and start it with `docker stop querytree` and `docker start querytree`.
+
+## Configuration
+
+Any setting can be passed as an environment variable: use the setting's path with `__` (two
+underscores) between the levels. For example, `Customization:SystemName` becomes
+`Customization__SystemName`:
+
+```sh
+docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree \
+  -e Customization__SystemName="Acme Reporting" \
+  -e Customization__AllowAdvancedQuery=true \
+  -e RunHangfire=true \
+  -e Email__SmtpHost=smtp.example.com -e Email__SmtpPort=587 \
+  -e Email__SmtpUser=reports@example.com -e Email__SmtpPassword=… \
+  -e Email__SenderAddress=reports@example.com \
+  querytree
+```
+
+`RunHangfire=true` and the `Email__…` settings are needed for scheduled reports to be sent (see
+[Scheduling reports](scheduling.md) and [Configuring email](mail.md)). All the settings are
+described in [Customizing QueryTree](customizing.md).
+
+Behind a reverse proxy in a sub-folder, set `Customization__BaseUri` (for example `/reports`).
+
+## Querying a database in another container
+
+To reach a database that's only on a Docker network (not published to the host), put QueryTree
+on the same network and use the database container's name as the server host:
+
+```sh
+docker network create querynet
+docker network connect querynet querytree
+docker run -d --name some-mysql --network querynet \
+  -e MYSQL_ROOT_PASSWORD=secret -e MYSQL_DATABASE=shop mysql:8
+```
+
+In QueryTree, connect to host `some-mysql`, port `3306`.
+
+## Docker Compose (development)
+
+[`docker-compose.yml`](/docker-compose.yml) runs a complete development environment: QueryTree
+(built from source, on <http://localhost:54182>, with the visual builder on), MailHog for email
+(<http://localhost:8025>), and SQL Server, PostgreSQL and MySQL to connect to. The PostgreSQL
+container is loaded with a sample sales schema (customers, products, orders, order items).
+
+```sh
+docker compose up -d --build          # everything
+docker compose up -d postgres mailhog # just the sample database and MailHog
+```
+
+| Service | From the host | From QueryTree in compose | Login |
+|---|---|---|---|
+| PostgreSQL (sample data) | `localhost:5432` | `postgres:5432` | `querytree` / `querytree`, database `querytree` |
+| MySQL | `localhost:3306` | `mysql:3306` | `querytree` / `querytree`, database `querytree` |
+| SQL Server | `localhost:1433` | `mssql:1433` | `sa` / `QueryTree!dev` |
+
+The sample data is loaded only when the PostgreSQL volume is first created. To reload it, run
+`docker compose down -v`. This deletes all the compose volumes, including QueryTree's data and the
+other databases.
+
+See the [development guide](dev.md) for working on QueryTree itself.

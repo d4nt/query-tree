@@ -1,6 +1,7 @@
 ---
 title: Update the docs/ guides for the new UI and stack
-status: in-progress
+status: in-review
+pr: 2
 branch: task/docs-refresh
 updated: 2026-11-30
 priority: p2
@@ -35,3 +36,4 @@ created: 2026-11-30
   PostgreSQL, in `docs/images/`. Bugs found on the way became tasks:
   `restore-migration-regressions` (p1: scheduled emails never send without `RunHangfire=true`;
   `usersettings.json` ignored), `schedule-time-zone`, `email-template-images`.
+- 2026-11-30: PR #2 opened.

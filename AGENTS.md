@@ -77,7 +77,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   by `npm run build:deploy` / the Dockerfile (git-ignored)
   EmailTemplates/      # HTML templates for scheduled report emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
-factory/tasks.md       # Phased revival plan & task tracking
+factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
 docs/                  # Guides: dev, docker, scheduling, mail, password-manager, api
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
@@ -89,7 +89,7 @@ docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL 
 
 - **Language / runtime**: C# on .NET 10.0 (LTS). ASP.NET Core MVC for the web app.
 - **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores), a versioned JSON API (`/api/v1`), and Razor views for the legacy UI (now under `/legacy`).
-- **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS on the design tokens from `factory/design/shared.css` (`src/styles/base.css` + `app.css`).
+- **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS with design tokens as custom properties (`src/styles/base.css` + `app.css`).
 - **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
 - **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL).
 - **SSH tunneling**: `SSH.NET` for connecting to databases over SSH (password or key file).
@@ -144,7 +144,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - `Web/usersettings.json` is the mechanism for local, non-committed settings overrides.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
-- The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks.md`); don't add features to it.
+- The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks/remove-legacy-ui.md`); don't add features to it.
 - Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
@@ -152,4 +152,5 @@ coverage, and builds the Docker image on pushes to the default branch.
 - SPA data: use the keys and hooks in `src/lib/queries.ts` (never a literal `queryKey`, except for editor-local preview caches) and refresh caches with its helpers after a change, so every page invalidates the same things. Graph edits belong in `src/lib/graph.ts` as pure functions with unit tests; use the `AGG` / `GROUP_BY` constants, not raw `'1'`–`'5'`.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
+- Planned work and decisions live in `factory/tasks/` and `factory/decisions/` (one Markdown file each, with front matter; see `factory/README.md`). Update a task's front matter as its status changes, and run `python factory/scripts/lint.py` before committing factory files. `/software-factory` advances the project one step at a time.
 - License: LGPLv3 (see `LICENSE`).

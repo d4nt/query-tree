@@ -24,6 +24,19 @@ jobs:
       - name: Build
         run: dotnet build ./Web/QueryTree.csproj --no-restore -v minimal
 
+  factory:
+    # Task and decision files in factory/ (front matter, cross-references): see factory/README.md
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Lint factory files
+        run: python factory/scripts/lint.py
+
   test:
     runs-on: ubuntu-latest
     steps:

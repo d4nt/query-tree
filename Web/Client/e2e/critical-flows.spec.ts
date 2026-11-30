@@ -1,4 +1,4 @@
-// Critical flows from factory/tasks.md (Phase 3):
+// Critical flows (from the Phase 3 plan):
 //   register → connect a database → build a report (wizard + visual builder) → schedule it.
 // Runs against the seeded sample schema in docker/seed/postgres (customers / orders / …).
 import { expect, test } from '@playwright/test';

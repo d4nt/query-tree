@@ -211,7 +211,7 @@ if (builder.Configuration["RunHangfire"] == "true")
     app.UseHangfireDashboard("/hangfire", dashboardOptions);
 }
 // The legacy jQuery/Razor UI stays reachable under /legacy/... while the React SPA
-// replaces it (side-by-side comparison; removal is tracked in factory/tasks.md).
+// replaces it (side-by-side comparison; removal is tracked in factory/tasks/remove-legacy-ui.md).
 // /Account/* keeps its old address because external clients and the API tests sign in
 // through the MVC form POST (POST /Account/Login).
 app.MapControllerRoute(

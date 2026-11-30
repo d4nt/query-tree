@@ -4,7 +4,7 @@ How to build, run, and test QueryTree locally.
 
 ## Prerequisites
 
-- **.NET SDK 10 (LTS)** — the solution targets `net10.0`. (Phase 1 decision; see `factory/tasks.md`.)
+- **.NET SDK 10 (LTS)** — the solution targets `net10.0`. (Phase 1 decision; see `factory/decisions/dotnet-10-lts.md`.)
 - **Node.js 22.18+ / 24** — for the React frontend in `Web/Client` (Vite + TypeScript).
 - Docker (optional) for the full dev environment with databases and a mail server.
 
@@ -121,5 +121,5 @@ GitHub Actions (`.github/workflows/ci.yml`):
 
 ## Roadmap
 
-See `factory/tasks.md` for the full revival plan and `AGENTS.md` for an
+See `factory/README.md` for the remaining work and decisions, and `AGENTS.md` for an
 overview of the codebase.

@@ -1,4 +1,4 @@
-// End-to-end tests for the critical flows (factory/tasks.md, Phase 3):
+// End-to-end tests for the critical flows (from the Phase 3 plan):
 //   register / log in → connect a database → build a report → schedule it.
 //
 // Prerequisites:

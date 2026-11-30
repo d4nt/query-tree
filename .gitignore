@@ -27,3 +27,7 @@ Web/querytree.key
 Web/wwwroot/index.html
 Web/wwwroot/assets/
 Web/wwwroot/robots.txt
+
+# Python bytecode (factory scripts)
+__pycache__/
+*.pyc

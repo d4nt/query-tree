@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My team — QueryTree</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .perm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 20px; }
+  .perm-admin { background: var(--primary-soft); color: var(--primary); border: 1px solid #d4d7fb; }
+  .perm-builder { background: var(--info-soft); color: var(--info); border: 1px solid #c4e2f2; }
+  .perm-viewer { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+  .perm-none { background: none; border: 1px dashed var(--border-strong); color: var(--text-3); font-weight: 500; }
+  .invite-inputs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .invite-inputs .input { flex: 1; min-width: 220px; }
+  .inv-row { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .inv-row:last-child { border-bottom: none; }
+  .inv-mail { flex: 1; min-width: 0; }
+  .inv-mail .to { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+  .inv-mail .via { font-size: 12px; color: var(--text-3); margin-top: 1px; }
+</style>
+</head>
+<body>
+<span class="concept-tag">Design concept — static</span>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.6 8l3 6.4M16.4 8l-3 6.4M8.5 6h7"/></svg></span>
+      QueryTree
+    </div>
+    <nav>
+      <a class="nav-item" href="home.html">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/></svg>
+        My databases
+      </a>
+      <a class="nav-item active" href="team.html">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 19.5c.7-3 3.2-4.7 6.2-4.7s5.5 1.7 6.2 4.7M16 5a3.2 3.2 0 010 6.2M17.8 15c2 .5 3.3 1.9 3.8 3.8"/></svg>
+        My team
+      </a>
+      <a class="nav-item" href="#">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>
+        Invitations
+        <span class="nav-badge">1</span>
+      </a>
+      <div class="nav-section">Account</div>
+      <a class="nav-item" href="#">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"/></svg>
+        Profile &amp; security
+      </a>
+    </nav>
+    <div class="org">
+      <div class="row">
+        <span class="avatar av-1">DT</span>
+        <div class="grow">
+          <div class="org-name">Northwind Trading</div>
+          <div class="org-sub">daniel@northwind… · Admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        Search reports, tables, people…
+        <kbd>⌘K</kbd>
+      </div>
+      <span class="spacer"></span>
+      <span class="avatar av-1">DT</span>
+    </header>
+
+    <main class="page">
+      <div class="page-head">
+        <div class="grow">
+          <h1>My team</h1>
+          <p class="subtitle">
+            <strong>Northwind Trading</strong> — 6 members · 2 organisation admins.
+            Access per database is managed on each connection's <a href="connection.html">Users tab</a>.
+          </p>
+        </div>
+        <button class="btn btn-secondary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>
+          View invitations
+        </button>
+      </div>
+
+      <div class="grid" style="grid-template-columns: 1fr 360px; align-items: start;">
+        <!-- Members -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Members</h3>
+            <span class="faint" style="font-size: 12px;">6</span>
+            <span class="spacer"></span>
+            <span class="badge badge-primary"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 4v5c0 4.4-3 8-7 9-4-1-7-4.6-7-9V7l7-4z"/></svg> Organisation admin</span>
+          </div>
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Sales &amp; Orders</th>
+                  <th>Inventory</th>
+                  <th>Legacy CRM</th>
+                  <th style="width: 110px;"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-1">DT</span>
+                      <span>
+                        <strong>you</strong> · daniel@northwind…
+                        <span class="badge badge-primary" style="margin-left: 6px;">Org admin</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-admin">Admin</span></td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td><span class="perm perm-admin">Admin</span></td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-2">PS</span>
+                      <span>priya@northwind…<br><span class="faint" style="font-size:11.5px;">since 2024</span></span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-admin">Admin</span></td>
+                  <td><span class="perm perm-builder">Builder</span></td>
+                  <td><span class="perm perm-none">no access</span></td>
+                  <td style="text-align:right;"><button class="btn btn-ghost btn-sm">Remove</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-4">JK</span>
+                      <span>jonas@northwind…</span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-builder">Builder</span></td>
+                  <td><span class="perm perm-builder">Builder</span></td>
+                  <td><span class="perm perm-none">no access</span></td>
+                  <td style="text-align:right;"><button class="btn btn-ghost btn-sm">Remove</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-3">LR</span>
+                      <span>lisa@northwind…</span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td style="text-align:right;"><button class="btn btn-ghost btn-sm">Remove</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-5">AM</span>
+                      <span>anna@northwind…</span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td><span class="perm perm-none">no access</span></td>
+                  <td><span class="perm perm-none">no access</span></td>
+                  <td style="text-align:right;"><button class="btn btn-ghost btn-sm">Remove</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <span class="row" style="gap: 9px;">
+                      <span class="avatar av-2">MW</span>
+                      <span>marcus@northwind…<br><span class="faint" style="font-size:11.5px;">IT</span></span>
+                    </span>
+                  </td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td><span class="perm perm-admin">Admin</span></td>
+                  <td><span class="perm perm-viewer">Viewer</span></td>
+                  <td style="text-align:right;"><button class="btn btn-ghost btn-sm">Remove</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="faint" style="font-size: 12px; padding: 12px 16px; border-top: 1px solid var(--border);">
+            Permissions: <span class="perm perm-admin" style="font-size:11px;">Admin</span> full control ·
+            <span class="perm perm-builder" style="font-size:11px;">Builder</span> can create &amp; edit reports ·
+            <span class="perm perm-viewer" style="font-size:11px;">Viewer</span> can run &amp; view reports ·
+            <span class="perm perm-none" style="font-size:11px;">no access</span> invisible to that database.
+          </div>
+        </div>
+
+        <!-- Invite + invitations -->
+        <div>
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-head"><h3>Invite a member</h3></div>
+            <div class="card-body">
+              <div class="field">
+                <label>Email address</label>
+                <div class="invite-inputs">
+                  <input class="input" value="new.colleague@northwind-trading.com">
+                  <button class="btn btn-primary" style="flex-shrink:0;">Send invite</button>
+                </div>
+                <span class="hint">They get a link to register and join <strong>Northwind Trading</strong>.</span>
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Also invite to set up a database</label>
+                <button class="toggle on" aria-label="Also invite to set up a database"></button>
+                <span class="hint">Adds them as an administrator of new connections they create — useful for non-technical invites.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Invitations</h3>
+              <span class="spacer"></span>
+              <span class="pill-tabs" style="margin:0;">
+                <button class="tab active" style="padding:3px 10px; font-size:12px;">Pending</button>
+                <button class="tab" style="padding:3px 10px; font-size:12px;">Received</button>
+              </span>
+            </div>
+            <div class="card-body" style="padding: 6px 16px 12px;">
+              <div class="inv-row">
+                <span class="avatar av-3" style="background: none; border: 2px dashed var(--border-strong); color: var(--text-3);">?</span>
+                <div class="inv-mail">
+                  <div class="to">s.lopez@northwind…</div>
+                  <div class="via">Invited by you · 3 days ago · to join org</div>
+                </div>
+                <span class="badge badge-warning"><span class="dot"></span> Pending</span>
+                <button class="btn btn-ghost btn-sm">Resend</button>
+                <button class="btn btn-ghost btn-sm" style="color: var(--danger);">Revoke</button>
+              </div>
+              <div class="inv-row">
+                <span class="avatar av-2">MW</span>
+                <div class="inv-mail">
+                  <div class="to">daniel@northwind… (you)</div>
+                  <div class="via">From marcus@… · “Help connect the warehouse DB”</div>
+                </div>
+                <span class="badge badge-success"><span class="dot"></span> Accepted</span>
+              </div>
+              <div class="inv-row">
+                <span class="avatar av-3" style="background: none; border: 2px dashed var(--border-strong); color: var(--text-3);">?</span>
+                <div class="inv-mail">
+                  <div class="to">daniel@northwind… (you)</div>
+                  <div class="via">From priya@… · “Access to Sales &amp; Orders”</div>
+                </div>
+                <button class="btn btn-primary btn-sm">Accept</button>
+                <button class="btn btn-ghost btn-sm">Decline</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Remove confirmation (distinct dialog pattern) -->
+          <div class="card" style="margin-top: 16px; border-color: #f3c9c9;">
+            <div class="card-body">
+              <div class="row" style="align-items: flex-start;">
+                <div class="empty-icon" style="width:38px;height:38px;margin:0;border-radius:9px;background:var(--danger-soft);color:var(--danger);">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+                </div>
+                <div class="grow">
+                  <h3>Remove lisa@northwind…?</h3>
+                  <p class="muted" style="font-size: 12.5px; margin-top: 4px;">
+                    They will immediately lose access to <strong>all</strong> databases and reports.
+                    Reports they created remain. This can't be undone — they'd need a new invitation.
+                  </p>
+                  <div class="row" style="gap: 8px; margin-top: 12px; justify-content: flex-end;">
+                    <button class="btn btn-ghost btn-sm">Cancel</button>
+                    <button class="btn btn-danger btn-sm">Remove member</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

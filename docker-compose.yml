@@ -39,7 +39,6 @@ services:
     ports:
       - "8025:8025"   # web UI
       - "1025:1025"   # SMTP
-    command: ["-API", ":1025"]
 
   mssql:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -61,6 +60,9 @@ services:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Sample sales schema (customers/products/orders) for trying out reports and for
+      # the SPA end-to-end tests. Only applied when the data volume is first created.
+      - ./docker/seed/postgres:/docker-entrypoint-initdb.d:ro
 
   mysql:
     image: mysql:8

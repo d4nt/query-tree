@@ -10,6 +10,9 @@
     <PackageProjectUrl>https://github.com/d4software/QueryTree</PackageProjectUrl>
     <PackageLicenseUrl>https://github.com/d4software/QueryTree/blob/master/LICENSE</PackageLicenseUrl>
     <RepositoryUrl>https://github.com/d4software/QueryTree/</RepositoryUrl>
+    <!-- The React SPA's sources (and node_modules) live in Client/; only its build output,
+         copied into wwwroot/ by `npm run build:deploy`, belongs in the published app. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Styles\aqb\app.css" />

@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Linq;
 using Microsoft.AspNetCore.Identity;
@@ -16,16 +18,22 @@ namespace QueryTree.Api
     public sealed class ApiV1ScheduleController : ApiV1Controller
     {
         private readonly ScheduleManager _scheduleManager;
+        private readonly IScheduledEmailManager _emailManager;
+        private readonly ILogger<ApiV1ScheduleController> _logger;
 
         public ApiV1ScheduleController(
             ApplicationDbContext dbContext,
             UserManager<ApplicationUser> userManager,
             IPasswordManager passwordManager,
             DbManager dbManager,
-            ScheduleManager scheduleManager)
+            ScheduleManager scheduleManager,
+            IScheduledEmailManager emailManager,
+            ILogger<ApiV1ScheduleController> logger)
             : base(dbContext, userManager, passwordManager, dbManager)
         {
             _scheduleManager = scheduleManager;
+            _emailManager = emailManager;
+            _logger = logger;
         }
 
         [HttpGet("/api/v1/queries/{id:int}/schedule")]
@@ -43,6 +51,42 @@ namespace QueryTree.Api
                 return ResourceNotFound();
 
             return Ok(ToDto(query.ScheduledReport));
+        }
+
+        /// <summary>
+        /// Sends the scheduled-report email for this query once, right now, to the signed-in
+        /// user only — a preview of what recipients will get (report link + Excel attachment).
+        /// </summary>
+        [HttpPost("/api/v1/queries/{id:int}/schedule/test")]
+        public IActionResult SendTest(int id)
+        {
+            var user = CurrentUser;
+            if (user == null) return Unauthorized();
+
+            var query = Db.Queries
+                .Include(q => q.DatabaseConnection)
+                    .ThenInclude(c => c.Organisation)
+                .FirstOrDefault(q => q.QueryID == id);
+
+            if (query == null || UserCanViewDatabase(query.DatabaseConnection) == false)
+                return ResourceNotFound();
+
+            try
+            {
+                _emailManager.BuildScheduledEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), user.Email!, query.QueryID);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Test email for query {QueryId} failed", id);
+                return new ObjectResult(ApiConventions.Envelope(
+                    ApiConventions.Internal,
+                    "The test email could not be sent. Check the mail server settings (see docs/mail.md)."))
+                {
+                    StatusCode = StatusCodes.Status500InternalServerError
+                };
+            }
+
+            return NoContent();
         }
 
         [HttpPut("/api/v1/queries/{id:int}/schedule")]
@@ -127,7 +171,7 @@ namespace QueryTree.Api
 
             Db.SaveChanges();
 
-            var editUrl = Url.Action("Details", "Queries", new { id = query.QueryID }, Request.Scheme);
+            var editUrl = SpaUrl(SpaLinks.Report(query.QueryID));
             _scheduleManager.AddOrUpdateJob(schedule, editUrl);
 
             return Ok(ToDto(schedule));
@@ -142,11 +186,18 @@ namespace QueryTree.Api
             return DayOfWeek.Monday;
         }
 
-        private static ScheduleDto ToDto(ScheduledReport schedule) => new(
-            ApiConventions.ToApiString(schedule.FrequencyScheduled),
-            schedule.Time.HasValue ? schedule.Time.Value.ToString(@"hh\:mm") : null,
-            schedule.DayOfWeek.HasValue ? schedule.DayOfWeek.Value.ToString().ToLowerInvariant() : null,
-            schedule.DayOfMonth,
-            schedule.Recipients);
+        private ScheduleDto ToDto(ScheduledReport schedule)
+        {
+            var job = _scheduleManager.GetJobStatus(schedule.ScheduleID.ToString());
+            return new ScheduleDto(
+                ApiConventions.ToApiString(schedule.FrequencyScheduled),
+                schedule.Time.HasValue ? schedule.Time.Value.ToString(@"hh\:mm") : null,
+                schedule.DayOfWeek.HasValue ? schedule.DayOfWeek.Value.ToString().ToLowerInvariant() : null,
+                schedule.DayOfMonth,
+                schedule.Recipients,
+                job?.NextRun,
+                job?.LastRun,
+                job?.LastRunStatus);
+        }
     }
 }

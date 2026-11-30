@@ -4,3 +4,10 @@ README.md
 .vscode
 .circleci
 docs
+**/node_modules
+**/bin
+**/obj
+Web/Client/dist
+Web/Client/test-results
+Web/Client/playwright-report
+factory

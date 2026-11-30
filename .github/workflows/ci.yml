@@ -48,6 +48,86 @@ jobs:
             ApiTests/TestResults/**/coverage.cobertura.xml
           if-no-files-found: ignore
 
+  client:
+    # React SPA (Web/Client): type-check, unit tests (Engine-contract model), production build.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Web/Client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Web/Client/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    # Critical flows in a real browser against the real backend:
+    # register -> connect a database -> build reports (wizard + visual builder) -> schedule.
+    runs-on: ubuntu-latest
+    needs: [client]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: querytree
+          POSTGRES_PASSWORD: querytree
+          POSTGRES_DB: querytree
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U querytree"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load the sample sales schema
+        env:
+          PGPASSWORD: querytree
+        run: psql -h localhost -U querytree -d querytree -v ON_ERROR_STOP=1 -f docker/seed/postgres/01-sample-sales.sql
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Web/Client/package-lock.json
+
+      - name: Install dependencies
+        working-directory: Web/Client
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Pre-build the backend
+        run: dotnet build ./Web/QueryTree.csproj -v minimal
+
+      - name: Run end-to-end tests
+        working-directory: Web/Client
+        run: npm run e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            Web/Client/playwright-report
+            Web/Client/test-results
+          if-no-files-found: ignore
+
   docker:
     # Only build the image for pushes to the default branch (mirrors old CircleCI behaviour)
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')

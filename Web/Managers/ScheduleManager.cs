@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Hangfire;
 using QueryTree.Enums;
@@ -15,11 +16,41 @@ namespace QueryTree.Managers
     {
         private readonly IScheduledEmailManager _emailManager;
         private readonly IRecurringJobManager _recurringJobs;
+        private readonly JobStorage? _storage;
 
-        public ScheduleManager(IScheduledEmailManager emailManager, IRecurringJobManager recurringJobs)
+        public ScheduleManager(IScheduledEmailManager emailManager, IRecurringJobManager recurringJobs, JobStorage? storage = null)
         {
             _emailManager = emailManager;
             _recurringJobs = recurringJobs;
+            _storage = storage;
+        }
+
+        /// <summary>Execution history of a schedule's recurring job, as Hangfire recorded it.</summary>
+        public sealed record JobStatus(DateTime? NextRun, DateTime? LastRun, string? LastRunStatus);
+
+        /// <summary>
+        /// Next / last execution of the schedule's recurring job. Returns null when job storage
+        /// isn't available or the job doesn't exist; this is informational, never fatal.
+        /// </summary>
+        public JobStatus? GetJobStatus(string scheduleId)
+        {
+            if (_storage == null) return null;
+            try
+            {
+                using var connection = _storage.GetConnection();
+                var job = Hangfire.Storage.StorageConnectionExtensions
+                    .GetRecurringJobs(connection, new[] { scheduleId })
+                    .FirstOrDefault(j => !j.Removed);
+                if (job == null) return null;
+                return new JobStatus(
+                    job.NextExecution.HasValue ? DateTime.SpecifyKind(job.NextExecution.Value, DateTimeKind.Utc) : null,
+                    job.LastExecution.HasValue ? DateTime.SpecifyKind(job.LastExecution.Value, DateTimeKind.Utc) : null,
+                    job.LastJobState);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>Adds or updates the recurring job for a saved schedule.</summary>

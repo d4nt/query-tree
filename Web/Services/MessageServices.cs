@@ -49,7 +49,8 @@ namespace QueryTree
             email.From.Add(new MailboxAddress("QueryTree", _config.GetValue<string>("Email:SenderAddress")));
 			email.To.Add(new MailboxAddress("", to));
 			email.Subject = subject;
-            email.Body = new TextPart("plain") { Text = body };
+            // Every caller passes HTML (links); sent as text/plain the markup showed up literally.
+            email.Body = new TextPart("html") { Text = body };
 
             SendMail(email);
 		}

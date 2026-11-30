@@ -2,7 +2,7 @@
 
 ## Overview
 
-QueryTree is an open-source (LGPLv3) ad-hoc reporting web application built by D4 Software. It lets users query Microsoft SQL Server, PostgreSQL, or MySQL databases, build reports via a visual node-based query builder, and schedule those reports for email distribution — all without writing code.
+QueryTree is an open-source (LGPLv3) ad-hoc reporting web application built by D4 Software. It lets users query Microsoft SQL Server, PostgreSQL, or MySQL databases, build reports via a visual node-based query builder or a guided wizard, and schedule those reports for email distribution — all without writing code. The UI is a React SPA (`Web/Client`) on top of a versioned JSON API (`/api/v1`).
 
 ## Repository Structure
 
@@ -36,8 +36,22 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
       ApiV1ConnectionsController.cs  # CRUD + test + status + tables
       ApiV1QueriesController.cs      # CRUD + results + columns + export
       ApiV1ScheduleController.cs     # GET/PUT /queries/{id}/schedule
-      ApiV1OrganisationController.cs # org, members, invites
-      ApiV1InvitationsController.cs  # GET /invitations
+      ApiV1OrganisationController.cs # org (+rename), members, invites
+      ApiV1InvitationsController.cs  # invitations received: list, accept, decline
+      ApiV1AuthController.cs         # JSON login/logout/register/forgot/reset/confirm-email
+      ApiV1AccountController.cs      # own profile, change password, confirmation email
+      ApiV1ConnectionUsersController.cs # per-connection access (Users tab)
+      ApiV1PreviewController.cs      # run an unsaved node graph (builder live preview, SQL)
+      ApiV1SettingsController.cs     # anonymous branding/feature flags
+      ApiV1SshKeyController.cs       # SSH key file upload/list
+  Client/              # React SPA (Vite + TypeScript) — the UI. See docs/dev.md
+    src/App.tsx        # client routes (keep in step with Web/Api/SpaLinks.cs)
+    src/lib/api.ts     # typed /api/v1 client (CSRF token handling)
+    src/lib/graph.ts   # client model of the Engine node JSON (column flow, validation,
+                       #   multi-condition filters <-> engine filter chains)
+    src/pages/         # auth, home, connections, reports, builder (React Flow), wizard, team, account
+    tests/unit/        # node:test unit tests for lib/graph.ts + lib/sql.ts
+    e2e/               # Playwright critical-flow tests
   Managers/            # Business logic: DbManager (SQL generation & execution),
                        #   SSHProxy (SSH tunneling), PasswordManager (AES-GCM),
                        #   ScheduledEmailManager, ScheduleManager (Hangfire jobs),
@@ -47,23 +61,26 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...
   Migrations/          # EF Core migrations (single Initial migration)
   Services/            # Email sending (MailKit) services
-  Views/               # Razor views (MVC, legacy UI)
-  Scripts/             # Client-side JS (node graph UI: nodes.js, main.js, views.js, ...)
+  Views/               # Razor views (legacy UI, served under /legacy until removed)
+  Scripts/             # Legacy jQuery JS (node graph UI: nodes.js, main.js, views.js, ...)
   Styles/              # LESS/CSS sources
-  wwwroot/             # Static assets (css, images, fonts, partials)
+  wwwroot/             # Static assets; the SPA build (index.html + assets/) is copied here
+                       #   by `npm run build:deploy` / the Dockerfile (git-ignored)
   EmailTemplates/      # HTML templates for scheduled report emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/tasks.md       # Phased revival plan & task tracking
 docs/                  # Guides: dev, docker, scheduling, mail, password-manager, api
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
+docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL (E2E + demos)
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), docker image
 ```
 
 ## Technologies
 
 - **Language / runtime**: C# on .NET 10.0 (LTS). ASP.NET Core MVC for the web app.
-- **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores), Razor views (legacy UI), plus a versioned JSON API (`/api/v1`) for a future SPA frontend.
+- **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores), a versioned JSON API (`/api/v1`), and Razor views for the legacy UI (now under `/legacy`).
+- **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS on the design tokens from `factory/design/shared.css` (`src/styles/base.css` + `app.css`).
 - **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
 - **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL).
 - **SSH tunneling**: `SSH.NET` for connecting to databases over SSH (password or key file).
@@ -71,8 +88,8 @@ docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 - **Exports**: DocumentFormat.OpenXml for Excel export (EPPlus was removed).
 - **Crypto**: AES-GCM-encrypted passwords stored in the app database (4-byte version tag; legacy AES-CBC blobs still readable); key file (`querytree.key`) can be user-supplied for load-balanced deployments.
 - **Serialization**: System.Text.Json throughout (Newtonsoft.Json was removed; `Engine/EngineJson.cs` keeps the engine's enum-as-numeric-string JSON shape).
-- **Testing**: xUnit — `Tests/` (engine unit tests) and `ApiTests/` (API integration tests via `Microsoft.AspNetCore.Mvc.Testing`).
-- **CI/CD**: GitHub Actions (build, both test suites with coverage, Docker image to `d4nt/query-tree`).
+- **Testing**: xUnit — `Tests/` (engine unit tests) and `ApiTests/` (API integration tests via `Microsoft.AspNetCore.Mvc.Testing`); SPA unit tests with `node:test`; Playwright E2E (`Web/Client/e2e`).
+- **CI/CD**: GitHub Actions (build, both .NET test suites with coverage, SPA type-check/unit/build, Playwright E2E against a seeded PostgreSQL, Docker image to `d4nt/query-tree`).
 
 ## Key Architectural Concepts
 
@@ -84,11 +101,15 @@ docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 
 ## Build / Run / Test
 
-Requires the .NET 10.0 SDK.
+Requires the .NET 10.0 SDK and Node.js 22.18+ (24 recommended).
 
 ```sh
-# Run the web app from source
+# Run the backend, then the SPA dev server (http://localhost:5173, proxies to :54182)
 dotnet run --project ./Web
+cd Web/Client && npm install && npm run dev
+
+# Or serve the built SPA from the backend
+cd Web/Client && npm run build:deploy && cd ../.. && dotnet run --project ./Web
 
 # Build a release binary
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
@@ -97,6 +118,8 @@ dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
 # Run the test suites
 dotnet test ./Tests/Tests.csproj      # engine unit tests
 dotnet test ./ApiTests/ApiTests.csproj  # API integration tests (self-contained, temp SQLite)
+cd Web/Client && npm run typecheck && npm test   # SPA type-check + unit tests
+cd Web/Client && npm run e2e            # Playwright (needs `docker compose up -d postgres`)
 
 # Docker (see docs/docker.md)
 docker build -t querytree .
@@ -112,5 +135,9 @@ coverage, and builds the Docker image on pushes to the default branch.
 - `Web/usersettings.json` is the mechanism for local, non-committed settings overrides.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
-- The legacy MVC UI and the JSON API coexist; the UI is due to be replaced by a React SPA that consumes `/api/v1` (see `factory/tasks.md`, Phase 3).
+- The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks.md`); don't add features to it.
+- Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
+- Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
+- Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
+- Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - License: LGPLv3 (see `LICENSE`).

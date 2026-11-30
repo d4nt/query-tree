@@ -38,8 +38,9 @@ namespace QueryTree.Api
             if (user == null) return Unauthorized();
 
             var connection = Db.DatabaseConnections
-                .Include(d => d.Queries)
-                .ThenInclude(q => q.ScheduledReport)
+                .Include(d => d.Queries).ThenInclude(q => q.ScheduledReport)
+                .Include(d => d.Queries).ThenInclude(q => q.CreatedBy)
+                .Include(d => d.Queries).ThenInclude(q => q.LastEditedBy)
                 .FirstOrDefault(d => d.DatabaseConnectionID == id);
 
             if (connection == null || UserCanViewDatabase(connection) == false)
@@ -54,9 +55,9 @@ namespace QueryTree.Api
                     q.IsSimpleQuery,
                     q.DatabaseConnectionID,
                     q.QueryDefinition,
-                    null,
+                    q.CreatedBy?.Email,
                     q.CreatedOn,
-                    null,
+                    q.LastEditedBy?.Email,
                     q.LastEditedOn,
                     q.ScheduledReport != null && q.ScheduledReport.FrequencyScheduled != Enums.FrequencyScheduled.None))
                 .ToList();

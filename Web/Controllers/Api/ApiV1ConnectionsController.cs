@@ -166,7 +166,9 @@ namespace QueryTree.Api
             int? sshKeyId = null;
             if (useSsh && request.SshKeyId != null)
             {
-                if (Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value && k.CreatedBy.Id == user.Id) == null)
+                // Your own key, or keep the key another admin already configured here.
+                int? currentKeyId = connection.SshKeyFileID;
+                if (Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value && (k.CreatedBy.Id == user.Id || k.Id == currentKeyId)) == null)
                 {
                     return Validation("sshKeyId does not reference an SSH key file you uploaded.", "sshKeyId");
                 }
@@ -215,24 +217,43 @@ namespace QueryTree.Api
             if (string.IsNullOrWhiteSpace(request.Server) || !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type))
                 return Validation("server and a valid type are required.");
 
+            // Editing a saved connection: blank secrets mean "keep the stored one".
+            DatabaseConnection? existing = null;
+            if (request.ConnectionId != null)
+            {
+                existing = Fetch(request.ConnectionId.Value);
+                if (existing == null || UserCanModifyDatabase(existing) == false)
+                    return ResourceNotFound();
+            }
+
+            string? password = request.Password;
+            if (password == null && existing != null)
+                password = Passwords.GetSecret(SecretType.DatabasePassword.ToString() + "_" + existing.DatabaseConnectionID);
+
             SshProxyCredentials? credentials = null;
             if (request.UseSsh)
             {
                 if (request.SshKeyId != null)
                 {
-                    var key = Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value);
+                    // Only the caller's own keys, or the key already configured on the connection being edited.
+                    var userId = CurrentUser.Id;
+                    var key = Db.SshKeyFiles.SingleOrDefault(k => k.Id == request.SshKeyId.Value &&
+                        (k.CreatedBy.Id == userId || (existing != null && existing.SshKeyFileID == k.Id)));
                     if (key == null)
-                        return Validation("sshKeyId does not reference an uploaded SSH key file.", "sshKeyId");
+                        return Validation("sshKeyId does not reference an SSH key file you uploaded.", "sshKeyId");
                     credentials = new SshProxyCredentials(Passwords, request.SshUsername, key);
                 }
                 else
                 {
-                    credentials = new SshProxyCredentials(Passwords, request.SshUsername, request.SshPassword);
+                    string? sshPassword = request.SshPassword;
+                    if (sshPassword == null && existing != null)
+                        sshPassword = Passwords.GetSecret(SecretType.SSHPassword.ToString() + "_" + existing.DatabaseConnectionID);
+                    credentials = new SshProxyCredentials(Passwords, request.SshUsername, sshPassword);
                 }
             }
 
             string? error;
-            bool ok = DbMgr.TryUseDbConnection(type, request.Server, request.Port, request.UseSsh, request.SshServer, request.SshPort, credentials, request.Username, request.Password, request.DatabaseName, out error);
+            bool ok = DbMgr.TryUseDbConnection(type, request.Server, request.Port, request.UseSsh, request.SshServer, request.SshPort, credentials, request.Username, password, request.DatabaseName, out error);
 
             return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
         }
@@ -267,9 +288,16 @@ namespace QueryTree.Api
                 .Select(t => new TableDto(
                     t.Name,
                     t.DisplayName,
+                    // Keep the database model's column order (no re-sorting here): the engine
+                    // addresses columns by index, so clients building node graphs must see
+                    // exactly the order it uses.
                     (t.Columns ?? new List<DbColumn>())
-                        .OrderBy(c => c.Name)
-                        .Select(c => new TableColumnDto(c.Name, c.DataType, c.IsPrimaryKey))
+                        .Select(c => new TableColumnDto(
+                            c.Name,
+                            c.DataType,
+                            c.IsPrimaryKey,
+                            c.Parent?.Table?.DisplayName,
+                            c.Parent?.Name))
                         .ToList()))
                 .ToList();
 

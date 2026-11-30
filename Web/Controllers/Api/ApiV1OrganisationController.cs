@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,7 +47,26 @@ namespace QueryTree.Api
                 Db.ApplicationUsers.Count(u => u.OrganisationId == user.OrganisationId)));
         }
 
-                [HttpGet("/api/v1/organisation/members")]
+        /// <summary>Rename the caller's organisation (every organisation member is an admin of it).</summary>
+        [HttpPut("/api/v1/organisation")]
+        public IActionResult Update([FromBody] OrganisationUpdateRequest request)
+        {
+            var user = CurrentUser;
+            if (user == null) return Unauthorized();
+
+            if (string.IsNullOrWhiteSpace(request.Name))
+                return Validation("Organisation name is required.", "name");
+
+            var org = Db.Organisations.FirstOrDefault(o => o.OrganisationId == user.OrganisationId);
+            if (org == null) return ResourceNotFound();
+
+            org.OrganisationName = request.Name.Trim();
+            Db.SaveChanges();
+
+            return Detail();
+        }
+
+        [HttpGet("/api/v1/organisation/members")]
         public IActionResult Members()
         {
             var user = CurrentUser;
@@ -79,25 +101,41 @@ namespace QueryTree.Api
                 })
                 .ToLookup(x => x.Email, StringComparer.OrdinalIgnoreCase);
 
+            // Registered accounts among everyone listed, for display names and pending status.
+            var listedEmails = orgEmails.Concat(permissionGrps.Select(g => g.Key)).Where(e => e != null).Select(e => e.ToLower()).Distinct().ToList();
+            var registered = Db.ApplicationUsers
+                .Where(u => u.Email != null && listedEmails.Contains(u.Email.ToLower()))
+                .ToList()
+                .ToDictionary(u => u.Email!, StringComparer.OrdinalIgnoreCase);
+
+            MemberDto Member(string email, bool isOrgAdmin, List<MemberPermissionDto> permissions)
+            {
+                registered.TryGetValue(email, out var account);
+                // An org invite is pending until accepted, even if the invitee already has an account elsewhere.
+                bool inOrg = account != null && (account.OrganisationId == orgId || isOrgAdmin == false);
+                string? name = account == null ? null : $"{account.FirstName} {account.LastName}".Trim();
+                return new MemberDto(email, isOrgAdmin, permissions, inOrg ? "active" : "pending", string.IsNullOrEmpty(name) ? null : name);
+            }
+
             var result = new List<MemberDto>();
 
             foreach (var grp in permissionGrps)
             {
-                result.Add(new MemberDto(
+                result.Add(Member(
                     grp.Key,
                     orgEmails.Contains(grp.Key),
                     grp
                         .OrderBy(p => p.DatabaseName)
-                        .Select(p => new MemberPermissionDto(p.DatabaseId, p.Type.ToString()))
+                        .Select(p => new MemberPermissionDto(p.DatabaseId, ApiAccess.ToApi(p.Type)))
                         .ToList()));
             }
 
-            // Organisation members without explicit database rows.
-            foreach (var orgUser in Db.ApplicationUsers.Where(u => u.OrganisationId == orgId).ToList())
+            // Organisation members (and pending org invites) without explicit database rows.
+            foreach (var email in orgEmails)
             {
-                if (orgUser.Email != null && permissionGrps.Contains(orgUser.Email) == false)
+                if (permissionGrps.Contains(email) == false)
                 {
-                    result.Add(new MemberDto(orgUser.Email, true, new List<MemberPermissionDto>()));
+                    result.Add(Member(email, true, new List<MemberPermissionDto>()));
                 }
             }
 
@@ -107,7 +145,7 @@ namespace QueryTree.Api
                 .ToList());
         }
 
-[HttpPost("/api/v1/organisation/invites")]
+        [HttpPost("/api/v1/organisation/invites")]
         public IActionResult Invite([FromBody] InviteRequest request)
         {
             var user = CurrentUser;
@@ -175,12 +213,13 @@ namespace QueryTree.Api
 
             Db.SaveChanges();
 
-            string inviteUrl = targetUser != null
-                ? Url.Action("Index", "Invitations", new { }, Request.Scheme)
-                : Url.Action("Register", "Account", new { email = request.Email }, Request.Scheme);
-            _inviteManager.SendInviteEmail(user.Email, request.Email, targetUser != null, inviteUrl);
+            string inviteUrl = SpaUrl(targetUser != null
+                ? SpaLinks.Invitations()
+                : SpaLinks.Register(request.Email));
+            // The invitation is saved either way; a mail failure is reported, not fatal.
+            bool emailSent = TrySendInvite(user.Email!, request.Email, targetUser != null, inviteUrl);
 
-            return Created();
+            return StatusCode(StatusCodes.Status201Created, new { emailSent });
         }
 
         [HttpPut("/api/v1/organisation/members/{email}")]
@@ -304,6 +343,21 @@ namespace QueryTree.Api
         }
 
         // --------------------------------------------------------------------- helpers
+
+        private bool TrySendInvite(string from, string to, bool registered, string url)
+        {
+            try
+            {
+                _inviteManager.SendInviteEmail(from, to, registered, url);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                HttpContext.RequestServices.GetService<Microsoft.Extensions.Logging.ILogger<ApiV1OrganisationController>>()
+                    ?.LogWarning(ex, "Invitation email to {Email} could not be sent", to);
+                return false;
+            }
+        }
 
         private static bool IsEmail(string value)
         {

@@ -1,0 +1,759 @@
+// Client model of the report node graph and its Engine JSON contract (Engine/*.cs).
+//
+// Two layers:
+//  - Engine nodes (NodeDef): exactly what the server stores and the Engine parses.
+//  - Canvas nodes (CanvasNode): what the builders edit. Identical to engine nodes except a
+//    Filter can hold several conditions ("rows must match all"). On save a multi-condition
+//    Filter becomes a chain of single-condition engine Filter nodes; the last link keeps
+//    the canvas node's Id so downstream inputs and SelectedNodeId stay valid, and the
+//    earlier links carry `Group` so the chain folds back into one node on load. The
+//    legacy builder simply shows the chain as consecutive Filter nodes.
+//
+// Column flow mirrors each Engine node's GetColumns()/GetColumnTypes(), so the builders
+// can offer column pickers without a server round-trip. Index-based settings (Filter,
+// Select, Summarize, Extract, chart series) refer to positions in the input's columns —
+// exactly as the Engine does.
+
+import type { NodeDef, NodeType, QueryDefinition, Table } from './types';
+
+// ------------------------------------------------------------------ ids
+
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+/**
+ * A short node id: 6 base58 characters (~38 billion values).
+ *
+ * The Engine puts node ids into *unquoted* SQL aliases (`node_<id>`, `table_<id>`), so ids
+ * must be identifier-safe (base58 is alphanumeric), and must stay distinct after the case
+ * folding PostgreSQL (and case-insensitive SQL Server collations) apply to unquoted
+ * identifiers — hence the case-insensitive check against `taken`. Ids are opaque to the
+ * Engine: reports saved with the old GUID ids keep working unchanged.
+ */
+export function newId(taken: Iterable<string> = []): string {
+  const used = new Set([...taken].map((t) => t.toLowerCase()));
+  const bytes = new Uint8Array(6);
+  for (;;) {
+    crypto.getRandomValues(bytes);
+    let id = '';
+    // 256 % 58 bias is negligible for ids.
+    for (const b of bytes) id += BASE58[b % 58];
+    if (!used.has(id.toLowerCase())) return id;
+  }
+}
+
+// ------------------------------------------------------------------ metadata
+
+export interface NodeMeta {
+  label: string;
+  /** CSS class for the type chip (nt-*). */
+  chip: string;
+  /** Palette dot colour. */
+  dot: string;
+  /** Number of input ports: 0 (source), 1, 2 (join) or 'many' (append). */
+  inputs: 0 | 1 | 2 | 'many';
+  hint: string;
+}
+
+export const NODE_META: Record<NodeType, NodeMeta> = {
+  'Data Table': { label: 'Data table', chip: 'nt-table', dot: '#0369a1', inputs: 0, hint: 'Start from a table in the database.' },
+  Append: { label: 'Append (stack)', chip: 'nt-append', dot: '#7c3aed', inputs: 'many', hint: 'Stack rows from several inputs (UNION ALL).' },
+  Join: { label: 'Join', chip: 'nt-join', dot: '#7c3aed', inputs: 2, hint: 'Combine two inputs on matching columns.' },
+  Filter: { label: 'Filter', chip: 'nt-filter', dot: '#b45309', inputs: 1, hint: 'Keep only rows that match conditions.' },
+  Select: { label: 'Select columns', chip: 'nt-select', dot: '#15803d', inputs: 1, hint: 'Choose, order and rename columns.' },
+  Sort: { label: 'Sort', chip: 'nt-sort', dot: '#dc2626', inputs: 1, hint: 'Order rows by one or more columns.' },
+  Summarize: { label: 'Summarise', chip: 'nt-sum', dot: '#4f46e5', inputs: 1, hint: 'Group rows and calculate totals, counts…' },
+  Extract: { label: 'Extract value', chip: 'nt-extract', dot: '#0ea5e9', inputs: 1, hint: 'Pull part of a text value into a new column.' },
+  'Bar Chart': { label: 'Bar chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as bars.' },
+  'Line Chart': { label: 'Line chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as a line over an axis.' },
+  'Pie Chart': { label: 'Pie chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show shares of a total.' },
+};
+
+export const PALETTE: { group: string; types: NodeType[] }[] = [
+  { group: 'Starting points', types: ['Data Table', 'Append'] },
+  { group: 'Transform', types: ['Join', 'Filter', 'Select', 'Sort', 'Summarize', 'Extract'] },
+  { group: 'Charts', types: ['Bar Chart', 'Line Chart', 'Pie Chart'] },
+];
+
+export function isChart(type: NodeType): boolean {
+  return type === 'Bar Chart' || type === 'Line Chart' || type === 'Pie Chart';
+}
+
+export function maxInputs(type: NodeType): number {
+  const n = NODE_META[type].inputs;
+  return n === 'many' ? Infinity : n;
+}
+
+// ------------------------------------------------------------------ filter operators
+
+export interface OperatorMeta {
+  value: string;
+  label: string;
+  symbol: string;
+  /** What the value box holds: a literal/column, a number of days, or nothing. */
+  needs: 'value' | 'days' | 'none';
+  /** Only offered for date/time columns. */
+  dateOnly?: boolean;
+  textOnly?: boolean;
+}
+
+export const OPERATORS: OperatorMeta[] = [
+  { value: 'EqualTo', label: 'is', symbol: '=', needs: 'value' },
+  { value: 'DoesNotEqual', label: 'is not', symbol: '≠', needs: 'value' },
+  { value: 'GreaterThan', label: 'is greater than / after', symbol: '>', needs: 'value' },
+  { value: 'GreaterThanOrEqualTo', label: 'is at least / on or after', symbol: '≥', needs: 'value' },
+  { value: 'LessThan', label: 'is less than / before', symbol: '<', needs: 'value' },
+  { value: 'LessThanOrEqualTo', label: 'is at most / on or before', symbol: '≤', needs: 'value' },
+  { value: 'Contains', label: 'contains', symbol: '∋', needs: 'value', textOnly: true },
+  { value: 'DoesNotContain', label: 'does not contain', symbol: '∌', needs: 'value', textOnly: true },
+  { value: 'StartsWith', label: 'starts with', symbol: 'starts', needs: 'value', textOnly: true },
+  { value: 'EndsWith', label: 'ends with', symbol: 'ends', needs: 'value', textOnly: true },
+  { value: 'IsEmpty', label: 'is empty', symbol: 'is empty', needs: 'none' },
+  { value: 'IsNotEmpty', label: 'is not empty', symbol: 'is not empty', needs: 'none' },
+  { value: 'Last24Hours', label: 'in the last 24 hours', symbol: 'last 24h', needs: 'none', dateOnly: true },
+  { value: 'Last7Days', label: 'in the last 7 days', symbol: 'last 7 days', needs: 'none', dateOnly: true },
+  { value: 'Last90Days', label: 'in the last 90 days', symbol: 'last 90 days', needs: 'none', dateOnly: true },
+  { value: 'LastNDays', label: 'in the last N days', symbol: 'last N days', needs: 'days', dateOnly: true },
+  { value: 'ThisMonth', label: 'this month', symbol: 'this month', needs: 'none', dateOnly: true },
+  { value: 'LastMonth', label: 'last month', symbol: 'last month', needs: 'none', dateOnly: true },
+  { value: 'NextMonth', label: 'next month', symbol: 'next month', needs: 'none', dateOnly: true },
+  { value: 'Next7Days', label: 'in the next 7 days', symbol: 'next 7 days', needs: 'none', dateOnly: true },
+  { value: 'Next90Days', label: 'in the next 90 days', symbol: 'next 90 days', needs: 'none', dateOnly: true },
+  { value: 'NextNDays', label: 'in the next N days', symbol: 'next N days', needs: 'days', dateOnly: true },
+];
+
+export function operatorMeta(op: string | undefined): OperatorMeta {
+  return OPERATORS.find((o) => o.value === op) ?? OPERATORS[0];
+}
+
+export const AGG_FUNCTIONS = [
+  { value: '1', label: 'Count of rows', short: 'Count', needsColumn: false },
+  { value: '2', label: 'Total (sum)', short: 'Total', needsColumn: true },
+  { value: '5', label: 'Average', short: 'Average', needsColumn: true },
+  { value: '3', label: 'Minimum', short: 'Minimum', needsColumn: true },
+  { value: '4', label: 'Maximum', short: 'Maximum', needsColumn: true },
+] as const;
+
+export const GROUP_FUNCTIONS = [
+  { value: '1', label: 'exact value' },
+  { value: '2', label: 'month' },
+  { value: '3', label: 'year' },
+] as const;
+
+export const JOIN_TYPES = [
+  { value: 'Inner', label: 'Inner join', help: 'Only rows that match on both sides.' },
+  { value: 'LeftOuter', label: 'Left join', help: 'All rows from the first input, matched rows from the second.' },
+  { value: 'RightOuter', label: 'Right join', help: 'All rows from the second input, matched rows from the first.' },
+  { value: 'FullOuter', label: 'Full join', help: 'All rows from both inputs.' },
+  ] as const;
+
+export const EXTRACT_START = [
+  { value: 'TheBeginning', label: 'the beginning', needs: 'none' },
+  { value: 'SpecificPosition', label: 'character position', needs: 'position' },
+  { value: 'OnFirstOccurrenceOf', label: 'the first occurrence of', needs: 'search' },
+  { value: 'AfterFirstOccurrenceOf', label: 'just after the first occurrence of', needs: 'search' },
+] as const;
+
+export const EXTRACT_END = [
+  { value: 'TheEnd', label: 'the end', needs: 'none' },
+  { value: 'SpecificPosition', label: 'character position', needs: 'position' },
+  { value: 'SpecificLength', label: 'a length of', needs: 'position' },
+  { value: 'OnNextOccurrenceOf', label: 'just before the next occurrence of', needs: 'search' },
+  { value: 'AfterNextOccurrenceOf', label: 'the end of the next occurrence of', needs: 'search' },
+] as const;
+
+// ------------------------------------------------------------------ canvas model
+
+export interface FilterCondition {
+  FilterColumnIndex: number | null;
+  Operator: string;
+  FilterCompareColumnIndex: number | null;
+  FilterValue1: string;
+  CaseSensitive: boolean;
+}
+
+export interface CanvasNode extends NodeDef {
+  /** Filter nodes only: all conditions must match. */
+  Conditions?: FilterCondition[];
+}
+
+export function emptyCondition(): FilterCondition {
+  return { FilterColumnIndex: null, Operator: 'EqualTo', FilterCompareColumnIndex: null, FilterValue1: '', CaseSensitive: false };
+}
+
+export function createNode(
+  type: NodeType,
+  position: { x: number; y: number },
+  inputs: string[] = [],
+  /** Ids already in the graph (new id is unique among them, case-insensitively). */
+  taken: Iterable<string> = []
+): CanvasNode {
+  const base: CanvasNode = { Id: newId(taken), Type: type, Name: NODE_META[type].label, Left: Math.round(position.x), Top: Math.round(position.y) };
+  if (NODE_META[type].inputs !== 0) base.Inputs = inputs;
+
+  switch (type) {
+    case 'Data Table':
+      return { ...base, Table: '' };
+    case 'Join':
+      return { ...base, JoinType: 'Inner', Table1Column: '', Table2Column: '' };
+    case 'Filter':
+      return { ...base, Conditions: [emptyCondition()] };
+    case 'Sort':
+      return { ...base, SortColumns: [], SortDirections: [] };
+    case 'Select':
+      return { ...base, IncludedColumnIndexes: [], ColumnAliases: [] };
+    case 'Summarize':
+      return { ...base, GroupByColumnIndexes: [], GroupByFunctions: [], AggFunctions: ['1'], AggColumnIndexes: [0] };
+    case 'Extract':
+      return {
+        ...base,
+        InputColumnIndex: 0,
+        StartType: 'TheBeginning',
+        StartPosition: 1,
+        StartSearch: '',
+        EndType: 'TheEnd',
+        EndPosition: 1,
+        EndSearch: '',
+        ResultColumnName: 'Extracted',
+      };
+    case 'Append':
+      return { ...base, IncludeUniqueColumns: false };
+    default:
+      return { ...base, HorizontalAxis: '', DataSeriesColumnIndexes: [] };
+  }
+}
+
+// ------------------------------------------------------------------ (de)serialisation
+
+/**
+ * Engine node ids of the earlier links of a filter chain. Must be SQL-identifier-safe:
+ * the Engine builds unquoted aliases from ids (only "-" is replaced).
+ */
+const chainId = (groupId: string, i: number) => `${groupId}_c${i}`;
+
+interface EngineNode extends NodeDef {
+  Group?: string;
+}
+
+/** Canvas nodes → engine node list (expands multi-condition filters). */
+export function toEngineNodes(nodes: CanvasNode[]): NodeDef[] {
+  const out: EngineNode[] = [];
+  for (const n of nodes) {
+    if (n.Type !== 'Filter') {
+      const { Conditions: _ignored, ...rest } = n;
+      out.push(rest);
+      continue;
+    }
+    const conditions = n.Conditions && n.Conditions.length > 0 ? n.Conditions : [emptyCondition()];
+    const { Conditions: _c, FilterColumnIndex: _a, Operator: _b, FilterCompareColumnIndex: _d, FilterValue1: _e, CaseSensitive: _f, ...shell } = n;
+    let previous = n.Inputs ?? [];
+    conditions.forEach((c, i) => {
+      const last = i === conditions.length - 1;
+      const id = last ? n.Id : chainId(n.Id, i);
+      const engineNode: EngineNode = {
+        ...shell,
+        Id: id,
+        Inputs: previous,
+        FilterColumnIndex: c.FilterColumnIndex ?? 0,
+        Operator: c.Operator,
+        FilterCompareColumnIndex: c.FilterCompareColumnIndex,
+        // The Engine treats a null value as "not configured", so value-less operators send "".
+        FilterValue1: c.FilterCompareColumnIndex != null ? null : c.FilterValue1 ?? '',
+        CaseSensitive: c.CaseSensitive,
+      };
+      if (!last) {
+        engineNode.Group = n.Id;
+        // Lay the hidden links out to the left so the legacy builder shows a tidy chain.
+        engineNode.Left = (n.Left ?? 0) - 130 * (conditions.length - 1 - i);
+        engineNode.Name = `${n.Name ?? 'Filter'} (${i + 1})`;
+      } else if (conditions.length > 1) {
+        engineNode.Group = n.Id;
+      }
+      out.push(engineNode);
+      previous = [id];
+    });
+  }
+  return out;
+}
+
+/** Engine node list → canvas nodes (folds filter chains, normalises legacy shapes). */
+export function fromEngineNodes(raw: NodeDef[]): CanvasNode[] {
+  const nodes = raw.map((n) => normaliseNode({ ...(n as EngineNode) }));
+  const byId = new Map(nodes.map((n) => [n.Id, n]));
+  const result: CanvasNode[] = [];
+  const consumed = new Set<string>();
+
+  for (const n of nodes) {
+    if (consumed.has(n.Id)) continue;
+    if (n.Type === 'Filter') {
+      const group = (n as EngineNode).Group;
+      if (group && n.Id !== group && byId.has(group)) {
+        // An earlier link: folded in when its head (Id === group) is reached.
+        continue;
+      }
+      // Walk back up the chain collecting the links that belong to this group.
+      const chain: EngineNode[] = [n];
+      if (group === n.Id) {
+        let cursor: EngineNode = n;
+        for (;;) {
+          const prevId: string | undefined = cursor.Inputs?.[0];
+          const prev = prevId ? (byId.get(prevId) as EngineNode | undefined) : undefined;
+          if (!prev || prev.Type !== 'Filter' || prev.Group !== n.Id) break;
+          chain.unshift(prev);
+          consumed.add(prev.Id);
+          cursor = prev;
+        }
+      }
+      const head = chain[0];
+      const { Group: _g, ...rest } = n as EngineNode;
+      result.push({
+        ...rest,
+        Name: n.Name && !/ \(\d+\)$/.test(n.Name) ? n.Name : 'Filter',
+        Inputs: head.Inputs ?? [],
+        Conditions: chain.map((c) => ({
+          FilterColumnIndex: c.FilterColumnIndex ?? 0,
+          Operator: c.Operator ?? 'EqualTo',
+          FilterCompareColumnIndex: c.FilterCompareColumnIndex ?? null,
+          FilterValue1: c.FilterValue1 ?? '',
+          CaseSensitive: !!c.CaseSensitive,
+        })),
+      });
+      continue;
+    }
+    result.push(n);
+  }
+  return autoLayout(result);
+}
+
+/** Fills defaults and repairs shapes older saved reports may have. */
+function normaliseNode(n: CanvasNode): CanvasNode {
+  // Legacy UI dropped columns/types snapshots into every node; the Engine ignores them.
+  const legacy = n as CanvasNode & { Columns?: unknown; ColumnTypes?: unknown; Tables?: unknown };
+  delete legacy.Columns;
+  delete legacy.ColumnTypes;
+  delete legacy.Tables;
+
+  if (n.Type === 'Summarize') {
+    const aggs = (n.AggFunctions ?? []).map(String);
+    let idx = (n.AggColumnIndexes ?? []).map(Number);
+    // The legacy builder compacted AggColumnIndexes (skipping Count); the Engine reads
+    // them positionally, so expand to one entry per aggregate.
+    if (idx.length < aggs.length) {
+      const queue = [...idx];
+      idx = aggs.map((f) => (f === '1' ? 0 : queue.shift() ?? 0));
+    }
+    const groups = (n.GroupByColumnIndexes ?? []).map(Number);
+    const fns = (n.GroupByFunctions ?? []).map((f) => (f == null ? '1' : String(f)));
+    while (fns.length < groups.length) fns.push('1');
+    n.AggFunctions = aggs;
+    n.AggColumnIndexes = idx;
+    n.GroupByColumnIndexes = groups;
+    n.GroupByFunctions = fns.slice(0, groups.length);
+  }
+  if (n.Type === 'Sort') {
+    n.SortColumns = n.SortColumns ?? [];
+    n.SortDirections = (n.SortDirections ?? []).slice(0, n.SortColumns.length);
+    while (n.SortDirections.length < n.SortColumns.length) n.SortDirections.push(true);
+  }
+  if (n.Type === 'Select') {
+    n.IncludedColumnIndexes = (n.IncludedColumnIndexes ?? []).map(Number);
+    n.ColumnAliases = n.ColumnAliases ?? [];
+  }
+  if (isChart(n.Type)) {
+    n.DataSeriesColumnIndexes = (n.DataSeriesColumnIndexes ?? []).map(Number);
+  }
+  if (n.Type === 'Extract') {
+    // Enum values may have been stored as numbers ("1") by older clients.
+    const start = ['TheBeginning', 'SpecificPosition', 'OnFirstOccurrenceOf', 'AfterFirstOccurrenceOf'];
+    const end = ['TheEnd', 'SpecificPosition', 'SpecificLength', 'OnNextOccurrenceOf', 'AfterNextOccurrenceOf'];
+    if (n.StartType && /^\d+$/.test(n.StartType)) n.StartType = start[Number(n.StartType) - 1] ?? 'TheBeginning';
+    if (n.EndType && /^\d+$/.test(n.EndType)) n.EndType = end[Number(n.EndType) - 1] ?? 'TheEnd';
+  }
+  return n;
+}
+
+/** Gives nodes without a stored position a left-to-right layered position. */
+export function autoLayout(nodes: CanvasNode[]): CanvasNode[] {
+  if (nodes.every((n) => typeof n.Left === 'number' && typeof n.Top === 'number')) return nodes;
+  const depth = new Map<string, number>();
+  const byId = new Map(nodes.map((n) => [n.Id, n]));
+  const depthOf = (id: string, seen = new Set<string>()): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const n = byId.get(id);
+    const d = n && n.Inputs && n.Inputs.length > 0 ? Math.max(...n.Inputs.map((i) => depthOf(i, seen))) + 1 : 0;
+    depth.set(id, d);
+    return d;
+  };
+  const rows = new Map<number, number>();
+  return nodes.map((n) => {
+    if (typeof n.Left === 'number' && typeof n.Top === 'number') return n;
+    const d = depthOf(n.Id);
+    const row = rows.get(d) ?? 0;
+    rows.set(d, row + 1);
+    return { ...n, Left: 60 + d * 280, Top: 60 + row * 170 };
+  });
+}
+
+export function parseDefinition(raw: string | null | undefined): (QueryDefinition & Record<string, unknown>) | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> & { Nodes?: NodeDef[]; SelectedNodeId?: string };
+    if (!Array.isArray(parsed.Nodes) || parsed.Nodes.length === 0) return null;
+    return {
+      ...parsed,
+      Nodes: parsed.Nodes,
+      SelectedNodeId: parsed.SelectedNodeId ?? parsed.Nodes[parsed.Nodes.length - 1].Id,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeDefinition(nodes: CanvasNode[], selectedNodeId: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ ...extra, Nodes: toEngineNodes(nodes), SelectedNodeId: selectedNodeId });
+}
+
+// ------------------------------------------------------------------ column flow
+
+export interface ColumnInfo {
+  name: string;
+  type: string;
+}
+
+/** Output columns of every node, computed the way the Engine computes them. */
+export function computeColumns(nodes: CanvasNode[], tables: Table[]): Map<string, ColumnInfo[]> {
+  const map = new Map<string, ColumnInfo[]>();
+  const byId = new Map(nodes.map((n) => [n.Id, n]));
+  const tableByName = new Map(tables.map((t) => [t.displayName, t]));
+  const visiting = new Set<string>();
+
+  const colsOf = (id: string | undefined): ColumnInfo[] => {
+    if (!id) return [];
+    if (map.has(id)) return map.get(id)!;
+    const node = byId.get(id);
+    if (!node || visiting.has(id)) return [];
+    visiting.add(id);
+    const result = outputOf(node);
+    visiting.delete(id);
+    map.set(id, result);
+    return result;
+  };
+
+  const outputOf = (n: CanvasNode): ColumnInfo[] => {
+    const input = colsOf(n.Inputs?.[0]);
+    switch (n.Type) {
+      case 'Data Table': {
+        const t = tableByName.get(n.Table ?? '');
+        return t ? t.columns.map((c) => ({ name: c.name, type: c.dataType })) : [];
+      }
+      case 'Join': {
+        if ((n.Inputs ?? []).length < 2) return [];
+        return [...input, ...colsOf(n.Inputs![1])];
+      }
+      case 'Append': {
+        const lists = (n.Inputs ?? []).map((i) => colsOf(i));
+        if (lists.length === 0) return [];
+        let names = lists[0].map((c) => c.name);
+        for (const l of lists.slice(1)) {
+          const other = l.map((c) => c.name);
+          names = n.IncludeUniqueColumns
+            ? [...new Set([...names, ...other])]
+            : [...new Set(names)].filter((x) => other.includes(x));
+        }
+        return names.map((name) => {
+          for (const l of lists) {
+            const c = l.find((x) => x.name === name);
+            if (c) return c;
+          }
+          return { name, type: '' };
+        });
+      }
+      case 'Filter':
+      case 'Sort':
+        return input;
+      case 'Select': {
+        const out: ColumnInfo[] = [];
+        for (const idx of n.IncludedColumnIndexes ?? []) {
+          if (idx < input.length) {
+            const alias = n.ColumnAliases?.[out.length];
+            out.push({ name: alias || input[idx].name, type: input[idx].type });
+          }
+        }
+        return out;
+      }
+      case 'Summarize': {
+        const out: ColumnInfo[] = [];
+        (n.GroupByColumnIndexes ?? []).forEach((idx, i) => {
+          if (idx >= input.length || i >= (n.GroupByFunctions ?? []).length) return;
+          const fn = String(n.GroupByFunctions![i] ?? '1');
+          const c = input[idx];
+          out.push({
+            name: fn === '2' ? `${c.name} Month` : fn === '3' ? `${c.name} Year` : c.name,
+            type: fn === '2' || fn === '3' ? 'int' : c.type,
+          });
+        });
+        (n.AggFunctions ?? []).forEach((fn, i) => {
+          if (fn === '1') {
+            out.push({ name: 'Count', type: 'double' });
+            return;
+          }
+          const c = input[n.AggColumnIndexes?.[i] ?? -1];
+          const label = AGG_FUNCTIONS.find((a) => a.value === fn)?.short ?? fn;
+          out.push({ name: `${label} ${c?.name ?? '?'}`, type: 'double' });
+        });
+        return out;
+      }
+      case 'Extract':
+        return [...input, { name: n.ResultColumnName || 'Extracted', type: 'varchar' }];
+      default: {
+        // charts: horizontal axis (by name) + series (by index)
+        const out: ColumnInfo[] = [];
+        const axis = input.find((c) => c.name === n.HorizontalAxis);
+        if (axis) out.push(axis);
+        for (const i of seriesIndexes(n, input)) {
+          if (i < input.length) out.push(input[i]);
+        }
+        return out;
+      }
+    }
+  };
+
+  for (const n of nodes) colsOf(n.Id);
+  return map;
+}
+
+export function seriesIndexes(n: NodeDef, input: ColumnInfo[]): number[] {
+  if ((n.DataSeriesColumnIndexes ?? []).length > 0) return n.DataSeriesColumnIndexes!;
+  if (n.Values1) {
+    const i = input.findIndex((c) => c.name === n.Values1);
+    return i >= 0 ? [i] : [];
+  }
+  return [];
+}
+
+/** Columns flowing *into* a node (its first input), for configuring it. */
+export function inputColumns(node: CanvasNode, columns: Map<string, ColumnInfo[]>, slot = 0): ColumnInfo[] {
+  const id = node.Inputs?.[slot];
+  return id ? columns.get(id) ?? [] : [];
+}
+
+// ------------------------------------------------------------------ validation
+
+export interface NodeIssue {
+  nodeId: string;
+  message: string;
+}
+
+export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = computeColumns(nodes, tables)): NodeIssue[] {
+  const issues: NodeIssue[] = [];
+  const add = (n: CanvasNode, message: string) => issues.push({ nodeId: n.Id, message });
+
+  for (const n of nodes) {
+    const input = inputColumns(n, columns);
+    const needsInputs = NODE_META[n.Type].inputs;
+    const inputCount = (n.Inputs ?? []).filter(Boolean).length;
+
+    if (needsInputs === 2 && inputCount < 2) {
+      add(n, 'Connect two inputs.');
+      continue;
+    }
+    if ((needsInputs === 1 || needsInputs === 'many') && inputCount === 0) {
+      add(n, 'Connect an input.');
+      continue;
+    }
+
+    switch (n.Type) {
+      case 'Data Table':
+        if (!n.Table) add(n, 'Pick a table.');
+        else if (!tables.some((t) => t.displayName === n.Table)) add(n, `Table “${n.Table}” no longer exists in the database.`);
+        break;
+      case 'Join': {
+        const a = input;
+        const b = inputColumns(n, columns, 1);
+        // The Engine checks both columns exist even for a cross join.
+        if (!n.Table1Column || !n.Table2Column) add(n, 'Choose the columns to match on.');
+        else if (!a.some((c) => c.name === n.Table1Column) || !b.some((c) => c.name === n.Table2Column))
+          add(n, 'A join column no longer exists in its input.');
+        break;
+      }
+      case 'Append':
+        if ((columns.get(n.Id) ?? []).length === 0) add(n, 'The inputs share no columns — turn on “include all columns”.');
+        break;
+      case 'Filter':
+        (n.Conditions ?? []).forEach((c, i) => {
+          const label = (n.Conditions ?? []).length > 1 ? `Condition ${i + 1}: ` : '';
+          const op = operatorMeta(c.Operator);
+          if (c.FilterColumnIndex == null || c.FilterColumnIndex >= input.length) add(n, `${label}choose a column.`);
+          else if (op.needs === 'value' && c.FilterCompareColumnIndex == null && c.FilterValue1 === '')
+            add(n, `${label}enter a value to compare with.`);
+          else if (op.needs === 'days' && !/^\d+$/.test(c.FilterValue1)) add(n, `${label}enter a whole number of days.`);
+        });
+        break;
+      case 'Select':
+        if ((n.IncludedColumnIndexes ?? []).length === 0) add(n, 'Keep at least one column.');
+        else if ((n.IncludedColumnIndexes ?? []).some((i) => i >= input.length)) add(n, 'Some selected columns no longer exist.');
+        break;
+      case 'Sort':
+        if ((n.SortColumns ?? []).length === 0) add(n, 'Add a column to sort by.');
+        else if ((n.SortColumns ?? []).some((c) => !input.some((x) => x.name === c))) add(n, 'A sort column no longer exists.');
+        break;
+      case 'Summarize':
+        if ((n.AggFunctions ?? []).length === 0) add(n, 'Add at least one calculation.');
+        if ((n.GroupByColumnIndexes ?? []).some((i) => i >= input.length)) add(n, 'A group-by column no longer exists.');
+        (n.AggFunctions ?? []).forEach((f, i) => {
+          if (f !== '1' && (n.AggColumnIndexes?.[i] ?? input.length) >= input.length) add(n, 'Choose a column for each calculation.');
+        });
+        break;
+      case 'Extract':
+        if (!n.ResultColumnName?.trim()) add(n, 'Name the new column.');
+        if ((n.InputColumnIndex ?? 0) >= input.length) add(n, 'Choose the column to extract from.');
+        break;
+      default:
+        if (!input.some((c) => c.name === n.HorizontalAxis)) add(n, 'Choose the horizontal axis column.');
+        if (seriesIndexes(n, input).length === 0) add(n, 'Choose at least one value to plot.');
+        break;
+    }
+  }
+  return issues;
+}
+
+/** All nodes upstream of (and including) `id`. Only these run when previewing it. */
+export function upstreamOf(nodes: CanvasNode[], id: string): Set<string> {
+  const byId = new Map(nodes.map((n) => [n.Id, n]));
+  const seen = new Set<string>();
+  const walk = (x: string) => {
+    if (seen.has(x)) return;
+    seen.add(x);
+    for (const i of byId.get(x)?.Inputs ?? []) walk(i);
+  };
+  walk(id);
+  return seen;
+}
+
+/** True when `target` is reachable downstream from `source` (would create a cycle). */
+export function wouldCycle(nodes: CanvasNode[], source: string, target: string): boolean {
+  return upstreamOf(nodes, source).has(target);
+}
+
+// ------------------------------------------------------------------ descriptions
+
+/** Title / subtitle / chips shown on a canvas node card. */
+export function describeNode(
+  n: CanvasNode,
+  columns: Map<string, ColumnInfo[]>,
+  nodes: CanvasNode[]
+): { title: string; sub?: string; chips: string[] } {
+  const input = inputColumns(n, columns);
+  const out = columns.get(n.Id) ?? [];
+  const byId = new Map(nodes.map((x) => [x.Id, x]));
+  const col = (i: number | null | undefined) => (i != null && input[i] ? input[i].name : '?');
+
+  switch (n.Type) {
+    case 'Data Table':
+      return { title: n.Table || 'Choose a table', chips: n.Table ? [`${out.length} columns`] : [] };
+    case 'Join': {
+      const jt = JOIN_TYPES.find((j) => j.value === n.JoinType)?.label ?? 'Join';
+      const left = byId.get(n.Inputs?.[0] ?? '');
+      const right = byId.get(n.Inputs?.[1] ?? '');
+      const sub =
+        n.Table1Column && n.Table2Column
+          ? `${shortName(left)}.${n.Table1Column} = ${shortName(right)}.${n.Table2Column}`
+          : 'Choose matching columns';
+      return { title: jt, sub, chips: out.length ? [`${out.length} columns merged`] : [] };
+    }
+    case 'Append':
+      return { title: `Stack ${pluralWord((n.Inputs ?? []).length, 'input')}`, chips: out.length ? [`${out.length} shared columns`] : [] };
+    case 'Filter': {
+      const conds = n.Conditions ?? [];
+      return {
+        title: conds.length === 1 ? '1 condition' : `${conds.length} conditions`,
+        chips: conds.slice(0, 3).map((c) => {
+          const op = operatorMeta(c.Operator);
+          if (op.needs === 'none') return `${col(c.FilterColumnIndex)} ${op.symbol}`;
+          const value = c.FilterCompareColumnIndex != null ? col(c.FilterCompareColumnIndex) : op.needs === 'days' ? `${c.FilterValue1} days` : `“${c.FilterValue1}”`;
+          return op.needs === 'days' ? `${col(c.FilterColumnIndex)} last ${value}`.replace('last ', op.value === 'NextNDays' ? 'next ' : 'last ') : `${col(c.FilterColumnIndex)} ${op.symbol} ${value}`;
+        }),
+      };
+    }
+    case 'Select':
+      return { title: `${pluralWord(out.length, 'column')} kept`, chips: out.slice(0, 3).map((c) => c.name).concat(out.length > 3 ? [`+${out.length - 3} more`] : []) };
+    case 'Sort':
+      return {
+        title: (n.SortColumns ?? []).length ? `By ${n.SortColumns![0]}` : 'Choose sort columns',
+        chips: (n.SortColumns ?? []).map((c, i) => `${c} ${n.SortDirections?.[i] === false ? '↓' : '↑'}`),
+      };
+    case 'Summarize': {
+      const groups = (n.GroupByColumnIndexes ?? []).map((i) => col(i));
+      return {
+        title: groups.length ? `Group by ${groups.join(', ')}` : 'Overall totals',
+        chips: out.slice(groups.length).map((c) => c.name),
+      };
+    }
+    case 'Extract':
+      return { title: `→ ${n.ResultColumnName || 'Extracted'}`, sub: `from ${col(n.InputColumnIndex)}`, chips: [] };
+    default: {
+      const series = seriesIndexes(n, input).map((i) => input[i]?.name).filter(Boolean) as string[];
+      return { title: NODE_META[n.Type].label, sub: n.HorizontalAxis ? `by ${n.HorizontalAxis}` : 'Choose axis & values', chips: series };
+    }
+  }
+}
+
+function shortName(n: CanvasNode | undefined): string {
+  if (!n) return '?';
+  if (n.Type === 'Data Table') return n.Table || 'table';
+  return NODE_META[n.Type].label;
+}
+
+function pluralWord(n: number, w: string) {
+  return `${n} ${n === 1 ? w : w + 's'}`;
+}
+
+// ------------------------------------------------------------------ relationships
+
+export interface Relationship {
+  /** The table holding the foreign key (the "many" side). */
+  childTable: string;
+  childColumn: string;
+  /** The referenced table (the "one" side). */
+  parentTable: string;
+  parentColumn: string;
+}
+
+export function relationships(tables: Table[]): Relationship[] {
+  const out: Relationship[] = [];
+  for (const t of tables) {
+    for (const c of t.columns) {
+      if (c.referencesTable && c.referencesColumn) {
+        out.push({ childTable: t.displayName, childColumn: c.name, parentTable: c.referencesTable, parentColumn: c.referencesColumn });
+      }
+    }
+  }
+  return out;
+}
+
+export function relationshipsOf(table: string, tables: Table[]): { parents: Relationship[]; children: Relationship[] } {
+  const all = relationships(tables);
+  return {
+    parents: all.filter((r) => r.childTable === table),
+    children: all.filter((r) => r.parentTable === table),
+  };
+}
+
+/** Best-guess join columns between two inputs: a FK relationship, else same-named key columns. */
+export function suggestJoin(
+  left: ColumnInfo[],
+  right: ColumnInfo[],
+  leftTable: string | undefined,
+  rightTable: string | undefined,
+  tables: Table[]
+): { left: string; right: string } | null {
+  for (const r of relationships(tables)) {
+    if (r.childTable === leftTable && r.parentTable === rightTable && left.some((c) => c.name === r.childColumn) && right.some((c) => c.name === r.parentColumn))
+      return { left: r.childColumn, right: r.parentColumn };
+    if (r.childTable === rightTable && r.parentTable === leftTable && right.some((c) => c.name === r.childColumn) && left.some((c) => c.name === r.parentColumn))
+      return { left: r.parentColumn, right: r.childColumn };
+  }
+  const common = left.find((c) => /id$/i.test(c.name) && right.some((d) => d.name === c.name));
+  return common ? { left: common.name, right: common.name } : null;
+}

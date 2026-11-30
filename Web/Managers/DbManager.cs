@@ -529,6 +529,14 @@ namespace QueryTree.Managers
                     case DatabaseType.SQLServer:
                         cmd = CreateCommand(connection.Type, conn, "SELECT @@VERSION");
                         break;
+                    case DatabaseType.PostgreSQL:
+                        // Previously missing: cmd stayed null, the NullReferenceException was
+                        // swallowed by TryUseDbConnection and every PostgreSQL connection
+                        // reported as unreachable.
+                        cmd = CreateCommand(connection.Type, conn, "SELECT version()");
+                        break;
+                    default:
+                        throw new NotSupportedException($"No status check for database type {connection.Type}.");
                 }
 
                 using (var reader = cmd.ExecuteReader())
@@ -725,6 +733,24 @@ namespace QueryTree.Managers
             }
 
             return data;
+        }
+
+        /// <summary>
+        /// Generates (without executing) the SQL the engine would run for <paramref name="nodeId"/>.
+        /// Used by the SPA builder to show the generated query. Throws if the graph can't be built.
+        /// </summary>
+        public string GetSql(DatabaseConnection connection, string nodes, string nodeId, int? startRow, int? rowCount)
+        {
+            var dbModel = GetDbModel(connection);
+            if (dbModel == null)
+            {
+                throw new InvalidOperationException("The database model could not be loaded.");
+            }
+
+            var tableNames = ExtractTableNamesFromNodes(nodes).ToList();
+            var dbTables = dbModel.Tables.Where(t => tableNames.Contains(t.DisplayName)).Select(t => t as Engine.ITableInfo).ToList();
+            var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+            return engine.GetSql(nodeId, startRow, rowCount);
         }
 
         private static List<string> ExtractTableNamesFromNodes(string nodeJson)

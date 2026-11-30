@@ -111,6 +111,11 @@ namespace QueryTree.Api
             UserCanManageAccess(c),
             UserCanDeleteDatabase(c));
 
+        /// <summary>
+        /// Absolute URL of a page in the React SPA (used in emails), e.g. SpaUrl("/reports/5").
+        /// </summary>
+        protected string SpaUrl(string pathAndQuery) => SpaLinks.Absolute(Request, pathAndQuery);
+
         // ------------------------------------------------------------- result helpers
 
         /// <summary>Standard 401 JSON (used when the auth cookie is missing or stale).</summary>

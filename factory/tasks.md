@@ -2,7 +2,7 @@
 
 Goal: revive this stale open-source ad-hoc reporting app. Update all dependencies to current LTS versions, modernize the stack, and replace the jQuery-based UI with a React frontend.
 
-Current state (updated as phases complete): **Phase 2 done** — .NET 10 (LTS), EF Core 10.0.15, current ASP.NET Identity, Hangfire 1.8.25, Microsoft.Data.SqlClient 8.0.0, Npgsql 11, MySql.Data 26.10.0, SSH.NET 2026.0.1, MailKit 5, System.Text.Json everywhere, Dapper 2.1.100 pinned, zero vulnerable packages, AES-GCM secret storage, GitHub Actions CI, Docker on dotnet:10.0 images. New versioned JSON API at `/api/v1` (sessions, connections, queries, schedules, orgs) with standardized error envelope, anti-forgery, 26 integration tests in `ApiTests/`, and `docs/api.md`. jQuery MVC views still in place (Phase 3).
+Current state (updated as phases complete): **Phase 2 done** — .NET 10 (LTS), EF Core 10.0.15, current ASP.NET Identity, Hangfire 1.8.25, Microsoft.Data.SqlClient 8.0.0, Npgsql 11, MySql.Data 26.10.0, SSH.NET 2026.0.1, MailKit 5, System.Text.Json everywhere, Dapper 2.1.100 pinned, zero vulnerable packages, AES-GCM secret storage, GitHub Actions CI, Docker on dotnet:10.0 images. New versioned JSON API at `/api/v1` (sessions, connections, queries, schedules, orgs) with standardized error envelope, anti-forgery, 26 integration tests in `ApiTests/`, and `docs/api.md`. **Phase 3 done** — React SPA in `Web/Client` (Vite 8, React 19, TypeScript 7, React Router 7, TanStack Query 5, React Flow 13, Apache ECharts 6) implementing `factory/design/`, served from `wwwroot` at `/`; legacy jQuery UI kept under `/legacy` for comparison. API grew auth/account/access/preview endpoints (48 API tests), SPA unit tests + 6 Playwright E2E flows run in CI, Docker image builds the SPA.
 
 ---
 
@@ -64,40 +64,59 @@ Current state (updated as phases complete): **Phase 2 done** — .NET 10 (LTS), 
 - [x] CI updated to build + run both test suites with coverage
 
 Deferred to Phase 3 (needed by the SPA, added as v1 grows):
-- Signup / password-change / email-confirmation endpoints (today the SPA can reuse the
-  existing `/Account/*` MVC endpoints or we add API wrappers)
-- SSH key file upload/list endpoints
-- Email template preview endpoint
-- OpenAPI/Swagger document (Swashbuckle) for API-first development
-- Rate limiting and CORS policy (only needed once the SPA is cross-origin in dev)
+- [x] Signup / password-change / email-confirmation endpoints → `/api/v1/auth/*`, `/api/v1/account/*` (JSON; the SPA no longer scrapes MVC forms)
+- [x] SSH key file upload/list endpoints → `/api/v1/ssh-keys`
+- [x] Email template preview endpoint → `POST /api/v1/queries/{id}/schedule/test` sends the real report email to the signed-in user
+- [ ] OpenAPI/Swagger document (Swashbuckle) for API-first development — still open (docs/api.md is current)
+- [x] CORS policy — not needed: same-origin in production, Vite proxy in dev (documented). Rate limiting on `/api/v1/auth/*` → Phase 5 security review
 
-## Phase 3 — New React Frontend
+## Phase 3 — New React Frontend  ✅ DONE
 
-- [ ] Choose and scaffold tooling (recommend: Vite + React + TypeScript, or Next.js if SSR is wanted — decide deliberately; keep it a separate `Web/Client/` or new repo folder)
-- [ ] Decide UI component library (e.g. shadcn/ui, Mantine, or MUI) and a charting library (Recharts/Chart.js/visx)
-- [ ] State/data layer: TanStack Query for server state; React Router for navigation
-- [ ] **Port feature by feature** (each with manual test against the old UI):
-  - [ ] Auth pages: login, signup, password reset, profile management
-  - [ ] Database connections: create/edit/test connection, SSH tunnel fields, key file upload
-  - [ ] **Report builder** (the core piece — highest effort):
-    - [ ] Table picker + auto-join suggestions UI
-    - [ ] Visual node-graph editor (Join/Filter/Sort/Select/Summarize/Extract/Append nodes) — decide: keep the node-graph paradigm and pick a graph-editor lib (React Flow), or simplify to a step wizard; both frontend and `Engine/` JSON contract must stay compatible
-    - [ ] Advanced/raw SQL mode (gated by `AllowAdvancedQuery`)
-    - [ ] Live results grid with pagination/virtualization for large result sets
-    - [ ] Summarize panel (aggregates, grouping)
-    - [ ] Chart builder + chart display
-  - [ ] Reports list + sharing (invitations) + scheduling UI (cron-like or friendly scheduler, distribution lists)
-  - [ ] Teams/organization management + invitations
-  - [ ] Customization (logo, system name, extra CSS) admin UI
-  - [ ] Report execution history / email preview
-- [ ] Accessibility pass (keyboard navigation, ARIA) and basic responsive layout
-- [ ] i18n decision: keep English-only for v1 (recommend) or add resource pipeline
-- [ ] E2E tests for the critical flows (Playwright): login → connect DB → build report → schedule
-- [ ] Serve the built SPA from ASP.NET Core (`wwwroot`) in production; dev via Vite proxy
+- [x] Tooling: **Vite 8 + React 19 + TypeScript 7** in `Web/Client/` (no SSR needed: authenticated app, same-origin API). Deps on current majors, `npm audit` clean
+- [x] UI library: **none** — the design system in `factory/design/shared.css` is ported as plain CSS (`src/styles/base.css` + `app.css`) with a small component set (`src/components/ui.tsx`); keeps the white-label CSS custom properties. Charts: **Apache ECharts 6** (palette validated for colour-vision deficiency)
+- [x] State/data: **TanStack Query 5** for server state; **React Router 7** data router (enables unsaved-changes guards)
+- [x] **Ported feature by feature** (each checked in a real browser against a seeded PostgreSQL; legacy UI available at `/legacy` for comparison):
+  - [x] Auth pages: login, register (invite-aware), forgot / reset password, email confirmation, profile & change password
+  - [x] Database connections: create/edit/test (stored secrets reused when testing edits), SSH tunnel (password or uploaded key; PostgreSQL/MySQL), hub with Reports / Details / Users / Database model tabs
+  - [x] **Report builder**:
+    - [x] Table picker + related-table suggestions from foreign keys (`/tables` now returns FK references); joins pre-filled from FKs
+    - [x] Visual node-graph editor — **decision: both** (Open Decision 5): React Flow node builder (all 8 engine nodes + 3 chart nodes, palette drag/click, wiring with cycle checks, inspector per node, live preview drawer, per-node generated SQL) **and** a 4-step guided wizard (the default, and the only option when `AllowAdvancedQuery` is off). Both write the unchanged Engine JSON; wizard reports reopen in the wizard; legacy graphs open in the visual builder
+    - [x] `AllowAdvancedQuery` gates the visual builder (there is no raw-SQL mode in the engine; "Preview SQL" shows the generated query read-only)
+    - [x] Results grid: up to 2,000 rows client-side (search/sort/paginate), larger results page from the server
+    - [x] Summarise (group by exact value / month / year; count, sum, average, min, max)
+    - [x] Chart builder (bar/line/pie nodes) + chart display on the report page and in previews
+  - [x] Reports list (search, Mine / Scheduled filters), delete, Excel export, schedule & email modal (daily/weekly/monthly, recipient chips, test email)
+  - [x] Teams/organisation: member × database permission matrix (editable), invite as member or per-database role, pending invitations (resend/revoke), received invitations (accept/decline), rename organisation
+  - [x] Customization (logo, system name, extra CSS): **decision — config-only for now** (Open Decision 7). Branding stays in the `Customization` section of appsettings / environment variables; the SPA applies it via `GET /api/v1/settings`. No admin UI: branding is site-wide and there is no site-admin role. Revisit if per-organisation branding or a site-admin role is wanted.
+  - [x] Report execution history / email preview: schedule shows the Hangfire job's next / last run and last status; "Send test email to me" previews the actual email
+- [x] Accessibility pass: labelled controls, visible focus, skip link, focus-trapped dialogs, ARIA on tabs/menus/switches/live regions, keyboard search (⌘/Ctrl-K); Lighthouse accessibility **100** on report, builder, wizard and team pages (design tokens nudged to WCAG AA contrast). Responsive down to phone width
+- [x] i18n: **English-only for v1** (no resource pipeline)
+- [x] E2E (Playwright, `Web/Client/e2e`, in CI): sign-in redirect → register → connect DB (bad + good password) → wizard report with filter/summary/sort → schedule (validation) → visual-builder chart report → list/filters → logout
+- [x] Served from ASP.NET Core: SPA build in `wwwroot`, fallback to `index.html` for client routes, Dockerfile builds it in a Node stage; dev via Vite proxy. `dotnet publish` excludes the client sources
+
+Backend changes made for the SPA (all covered by `ApiTests`): JSON auth/account endpoints; per-connection Users API; invitation accept/decline; builder preview (`/connections/{id}/preview`, incl. SQL-only mode); member `status`/`name`; organisation rename; schedule run history + test email; access types camelCase on output; emails link to SPA routes (`Web/Api/SpaLinks.cs`); 401 middleware honours `[AllowAnonymous]`; legacy MVC routes moved under `/legacy` (`/Account/*` kept).
+
+Bugs found and fixed along the way:
+- PostgreSQL connections always reported "unreachable": `DbManager.CheckConnection` had no PostgreSQL case
+- Password-reset (and other string-body) emails were sent as `text/plain`, so mail clients showed raw `<a href>` markup
+- `POST /connections/test` accepted any user's `sshKeyId`; updating a connection rejected the key another admin had configured
+- Invitation endpoints returned 500 (after saving the invite) when SMTP failed; now best-effort with `emailSent`
+- docker-compose MailHog had an invalid `command`, so the container exited immediately
+- Query list API omitted report authors
+
+Post-review tightening (after Phase 3 sign-off):
+- Node ids: new nodes get 6-character base58 ids (unique case-insensitively within the graph, since PostgreSQL folds the unquoted `node_<id>`/`table_<id>` aliases the Engine generates); reports saved with GUID ids keep working unchanged. Generated SQL is far easier to read
+- Fixed (found while doing the above): multi-condition Filter chains used `<id>~n` ids, which are not valid SQL aliases, so any Filter with 2+ conditions failed on the database; chain ids are now `<id>_cn` (E2E now covers a two-condition filter)
+- Fixed engine bug: Summarise group-by month/year emitted `MONTH()`/`YEAR()`, which PostgreSQL lacks; now `EXTRACT(...)` on PostgreSQL (engine tests per dialect)
+- Charts moved from Recharts to Apache ECharts 6 (Apache-2.0): animated, axis-pointer tooltips, scrollable windows for many categories, donut pie with total
+- Builder ports no longer jump on hover (handle growth no longer overrides React Flow's centring transform) and have a larger hit area
+- Team page badge spacing; connection cards no longer shift on hover
 
 ## Phase 4 — Engine Review (while we have the tests)
 
 - [ ] Ensure `Tests/` still pass after the .NET/JSON upgrades; expand coverage for the node types
+- [ ] **Engine bug found in Phase 3:** `FilterOperator.Next24Hours` generates the `Last90Days`-style SQL (`BETWEEN -90 AND -1`) for all three dialects (`Engine/FilterNode.cs`). The SPA leaves "in the next 24 hours" out of its operator list until this is fixed
+- [ ] Join-type support: the SPA offers Inner/Left/Right/Full; `Cross` is left out until its semantics are verified (the engine still requires join columns for it)
 - [ ] Test matrix against real databases: MSSQL, PostgreSQL, MySQL × (plain + SSH tunnel)
 - [ ] Review SQL generation for correctness + injection safety (parameterization, identifier quoting) across all three dialects
 - [ ] Performance: review large-table introspection and query preview paging in `Managers/DbManager.cs`
@@ -106,7 +125,8 @@ Deferred to Phase 3 (needed by the SPA, added as v1 grows):
 ## Phase 5 — Ops, Packaging & Release
 
 - [ ] Update `Dockerfile` to current base images; re-test volume/`/var/lib/querytree` layout, keyfile, and email template copying
-- [ ] Update `docs/docker.md` and all `docs/*` guides to match the new UI/stack
+- [ ] Update `docs/docker.md` and all `docs/*` guides to match the new UI/stack (`docs/dev.md` and `docs/api.md` already updated in Phase 3)
+- [ ] Remove the legacy jQuery/Razor UI (`Web/Views`, `Web/Scripts`, legacy `ApiController`, MVC page controllers, `/legacy` route) once nobody needs the side-by-side comparison
 - [ ] Add GitHub Actions release workflow: tag → publish → Docker image → GitHub release notes
 - [ ] Migration guide: how existing users upgrade (SQLite db migrations, saved queries, Hangfire jobs, keyfile)
 - [ ] LICENSE/COMPLIANCE: re-verify EPPlus license decision; refresh LICENSE text references (LGPLv3 header says GPLv3 in places — reconcile)
@@ -117,7 +137,8 @@ Deferred to Phase 3 (needed by the SPA, added as v1 grows):
 
 1. ~~Target .NET version~~ **Decided: .NET 10 LTS** (Phase 0).
 2. Keep ASP.NET Identity (upgraded) or replace?
-3. Cookie-based same-origin auth for the SPA, or token-based API?
+3. ~~Cookie-based same-origin auth for the SPA, or token-based API?~~ **Decided: cookie, same-origin** (Phase 2/3).
 4. Excel lib: EPPlus licensing vs ClosedXML?
-5. Node-graph editor (React Flow) vs simplified wizard for the report builder?
-6. One repo (mono) or split `factory/web-client` into its own repo?
+5. ~~Node-graph editor (React Flow) vs simplified wizard for the report builder?~~ **Decided: both** — wizard by default, React Flow builder when `AllowAdvancedQuery` is on (Phase 3).
+6. ~~One repo (mono) or split `factory/web-client` into its own repo?~~ **Decided: mono-repo**, SPA in `Web/Client` (Phase 3).
+7. ~~Customization admin UI: config-only vs site-admin role vs per-organisation branding?~~ **Decided: config-only for now** (Phase 3).

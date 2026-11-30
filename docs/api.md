@@ -42,10 +42,14 @@ not reveal whether a resource exists.
 
 The API uses the same ASP.NET Identity cookie as the web app.
 
-1. Sign in (as the web app does): `POST /Account/Login` with
-   `Email` + `Password` and the anti-forgery form token.
-2. The `.AspNetCore.Identity.Cookie` session cookie authenticates subsequent
-   `/api/v1` requests — no `Authorization` header needed for a same-origin client.
+1. Sign in: `POST /api/v1/auth/login` with `{ "email", "password", "rememberMe" }`
+   (JSON, anti-forgery token required — see below). The MVC form post
+   `POST /Account/Login` (`Email` + `Password`) still works too.
+2. The Identity session cookie authenticates subsequent `/api/v1` requests — no
+   `Authorization` header needed for a same-origin client.
+
+Unauthenticated requests to `/api` get a `401` JSON error. Endpoints marked anonymous
+(`/antiforgery`, `/settings`, `/auth/*`) are exempt.
 
 ### Anti-forgery on mutations
 
@@ -58,17 +62,44 @@ All mutating endpoints (POST/PUT/DELETE) are anti-forgery protected.
 Tokens are bound to the signed-in identity, so fetch a fresh one **after** signing
 in if you are about to mutate.
 
-> There is no CORS configuration — the API is intended for a same-origin SPA. If a
-> truly cross-origin client is needed, add a CORS policy in Phase 3.
+> There is no CORS configuration, by design: the React SPA is served by the same app in
+> production, and in development the Vite dev server proxies `/api` (see `docs/dev.md`),
+> so the browser always talks to one origin. Add a CORS policy only for a truly
+> cross-origin client.
 
 ## Endpoints
 
-### Session
+### Session & settings
 
 | Method | Path               | Description                        |
 | ------ | ------------------ | ---------------------------------- |
 | GET    | `/session`         | Current user, org, permissions     |
-| GET    | `/antiforgery`     | Returns a token + sets the cookie  |
+| GET    | `/antiforgery`     | Returns a token + sets the cookie (anonymous) |
+| GET    | `/settings`        | Branding + feature flags (anonymous): `systemName`, `systemLogo`, `extraCss`, `allowAdvancedQuery` |
+
+### Auth (anonymous)
+
+All are `POST`, take JSON, need the anti-forgery token, and return `204` on success or a
+`400` validation error. Fetch a **new** anti-forgery token after `login`/`register`
+(tokens are bound to the identity).
+
+| Path | Body | Notes |
+| ---- | ---- | ----- |
+| `/auth/login` | `email, password, rememberMe` | Sets the session cookie |
+| `/auth/logout` | — | Clears it |
+| `/auth/register` | `firstName, lastName, organisationName, email, password` | Creates the user and a new organisation, claims pending database invitations for that email, signs in, and sends an email-confirmation link (best effort). `details` names each invalid field |
+| `/auth/forgot-password` | `email` | Always `204` (never reveals whether the account exists); emails a link to the SPA's `/reset-password` |
+| `/auth/reset-password` | `email, code, password` | `code` from the emailed link |
+| `/auth/confirm-email` | `userId, code` | From the emailed link (`/confirm-email` in the SPA) |
+
+### Account (signed-in user)
+
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| GET    | `/account` | Profile: names, email, `emailConfirmed`, `createdOn`, organisation, `otherDatabases` (databases shared from other organisations, with `accessType`) |
+| PUT    | `/account` | `{ firstName, lastName }` |
+| POST   | `/account/password` | `{ currentPassword, newPassword }`; keeps this session signed in. A wrong current password is a `400` with `details.currentPassword` |
+| POST   | `/account/confirmation-email` | (Re)send the email-confirmation link |
 
 `GET /session` →
 
@@ -90,10 +121,61 @@ in if you are about to mutate.
 | DELETE | `/connections/{id}`     | Delete                                       |
 | POST   | `/connections/test`     | Validate a (not yet saved) connection body   |
 | GET    | `/connections/{id}/status` | Ping the database                         |
-| GET    | `/connections/{id}/tables` | List tables in the database               |
+| GET    | `/connections/{id}/tables` | Tables, their columns and foreign keys    |
+| GET    | `/connections/{id}/users` | People with access (Users tab)          |
+| PUT    | `/connections/{id}/users` | Grant or change a person's role         |
+| DELETE | `/connections/{id}/users/{email}` | Remove their access               |
+| POST   | `/connections/{id}/preview` | Run an unsaved node graph (builders)   |
 
 `POST /connections/test` takes a connection body (as above, without `name`) and
-returns `{ "ok": true | false, "error": null | "..." }`.
+returns `{ "ok": true | false, "error": null | "..." }`. When testing edits to a saved
+connection, also send `"connectionId"`: omitted passwords then fall back to the stored
+ones, and that connection's SSH key may be used. Otherwise `sshKeyId` must be one of the
+caller's own uploaded keys.
+
+`GET /connections/{id}/tables` returns columns **in the order the engine addresses them**
+(node settings such as `FilterColumnIndex` are positions in this list). Foreign keys
+carry `referencesTable` / `referencesColumn`:
+
+```json
+[{ "name": "orders", "displayName": "orders", "columns": [
+  { "name": "customer_id", "dataType": "integer", "isPrimaryKey": false,
+    "referencesTable": "customers", "referencesColumn": "customer_id" } ] }]
+```
+
+SSH tunnels are honoured for PostgreSQL and MySQL connections only.
+
+#### Users (per-connection access)
+
+`GET /connections/{id}/users` (requires the *manage access* permission) returns:
+
+```json
+[
+  { "email": "owner@example.com", "name": "Priya Sharma", "role": "organisationAdmin", "status": "active" },
+  { "email": "guest@example.com", "name": null, "role": "reportViewer", "status": "pending" }
+]
+```
+
+`organisationAdmin` means a member of the owning organisation (implicit full access, not
+editable here). Other roles: `admin`, `reportBuilder`, `reportViewer`.
+`PUT` with `{ "email", "accessType" }` grants or changes a role; an unknown address gets a
+pending invitation and a sign-up email. A *new* grant returns `200 { "emailSent": bool }`
+(the grant stands even if the email can't be sent); a role change returns `204`.
+
+#### Preview (unsaved graphs)
+
+`POST /connections/{id}/preview` (requires the *build reports* permission):
+
+```json
+{ "nodes": [ { "Id": "a", "Type": "Data Table", "Table": "orders" } ],
+  "nodeId": "a", "start": 0, "length": 100, "sqlOnly": false }
+```
+
+`nodes` is the Engine node list (PascalCase, as stored in `queryDefinition`). Returns the
+results shape below plus `sql` (the generated query, without paging) and `elapsedMs`;
+`length` is capped at 1000. With `"sqlOnly": true` only `sql` is computed and nothing runs.
+A graph the engine can't compile is a `400`; an unreachable database or a failing query
+is a `502 upstream_error`.
 
 Connection body (create/update):
 
@@ -159,24 +241,44 @@ Schedule body:
 
 ```json
 {
-  "frequency": "daily",
+  "frequency": "weekly",
   "time": "08:30",
-  "recipients": ["reports@example.com"]
+  "dayOfWeek": "monday",
+  "dayOfMonth": null,
+  "recipients": "reports@example.com, finance@example.com"
 }
 ```
 
-`frequency` ∈ `daily` | `weekly` | `monthly`. `time` is `HH:mm` (24h).
+`frequency` ∈ `daily` | `weekly` | `monthly` | `none` (`none` removes the schedule).
+`time` is `HH:mm` (24h). `dayOfWeek` (lowercase English day) is required for weekly,
+`dayOfMonth` (1–31) for monthly. `recipients` is a comma-separated list.
+
+`GET` also returns the Hangfire job's `nextRun`, `lastRun` and `lastRunStatus`
+(e.g. `"Succeeded"`, `"Failed"`) when known.
+
+`POST /queries/{id}/schedule/test` emails the report once, immediately, to the
+**signed-in user only** (a preview of what recipients get). Returns `500` if mail isn't configured.
 
 ### Organisation & team
 
 | Method | Path                                  | Description                     |
 | ------ | ------------------------------------- | ------------------------------- |
 | GET    | `/organisation`                       | Org detail                      |
+| PUT    | `/organisation`                       | Rename: `{ "name" }`            |
 | GET    | `/organisation/members`               | List members                    |
 | POST   | `/organisation/invites`               | Invite a user by email          |
 | PUT    | `/organisation/members/{email}`       | Change a member's permissions   |
 | DELETE | `/organisation/members/{email}`       | Remove a member (by email)      |
 | GET    | `/invitations`                        | Invites this user has received  |
+| POST   | `/invitations/organisations/{id}/accept` | Join that organisation (if you're its only member, your current organisation's databases move with you) |
+| POST   | `/invitations/organisations/{id}/decline` | Decline |
+| POST   | `/invitations/databases/{databaseId}/accept` | Take up a pending database invitation |
+| POST   | `/invitations/databases/{databaseId}/decline` | Decline it |
+
+Members (`GET /organisation/members`) carry `status` (`active` | `pending`) and `name`;
+access types are `admin` | `reportBuilder` | `reportViewer` on both input and output.
+`POST /organisation/invites` returns `201 { "emailSent": bool }`: the invitation is
+saved even if the email can't be sent.
 
 ## Example (curl)
 

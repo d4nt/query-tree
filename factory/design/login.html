@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Log in — QueryTree</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(99,102,241,.14), transparent 60%),
+      radial-gradient(700px 500px at 100% 110%, rgba(139,92,246,.10), transparent 60%),
+      var(--bg);
+  }
+  .auth-wrap { width: 100%; max-width: 420px; padding: 24px; }
+  .auth-brand { display: flex; align-items: center; gap: 10px; justify-content: center; margin-bottom: 22px; }
+  .auth-brand .name { font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+  .auth-card { padding: 28px; }
+  .auth-card h1 { margin-bottom: 4px; }
+  .auth-card .lead { color: var(--text-2); font-size: 13.5px; margin-bottom: 22px; }
+  .auth-foot { text-align: center; margin-top: 18px; font-size: 13px; color: var(--text-2); }
+  .forgot-link { font-size: 12.5px; font-weight: 600; }
+  .auth-links { display: flex; gap: 16px; justify-content: center; margin-top: 10px; font-size: 11.5px; color: var(--text-3); }
+  .feature { display: flex; gap: 9px; font-size: 12.5px; color: var(--text-2); margin-top: 16px; }
+  .feature svg { width: 15px; height: 15px; color: var(--primary); flex-shrink: 0; margin-top: 1px; }
+</style>
+</head>
+<body>
+<span class="concept-tag">Design concept — static</span>
+
+<div class="auth-wrap">
+  <div class="auth-brand">
+    <span class="brand-mark">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.6 8l3 6.4M16.4 8l-3 6.4M8.5 6h7"/></svg>
+    </span>
+    <span class="name">QueryTree</span>
+  </div>
+
+  <div class="card auth-card">
+    <h1>Log in</h1>
+    <p class="lead">Sign in to your organisation's reporting workspace.</p>
+
+    <div class="field">
+      <label for="email">Work email</label>
+      <input class="input" id="email" type="email" value="daniel@northwind-trading.com">
+    </div>
+    <div class="field">
+      <label for="pw">Password</label>
+      <input class="input" id="pw" type="password" value="••••••••••">
+    </div>
+
+    <div class="row" style="justify-content: space-between; margin-bottom: 18px;">
+      <label class="row" style="gap: 7px; font-size: 13px; color: var(--text-2); cursor: pointer;">
+        <input type="checkbox" checked style="accent-color: var(--primary);"> Remember me
+      </label>
+      <a class="forgot-link" href="#">Forgot password?</a>
+    </div>
+
+    <button class="btn btn-primary btn-lg" style="width: 100%; justify-content: center;">Log in</button>
+
+    <div class="feature">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 4v5c0 4.4-3 8-7 9-4-1-7-4.6-7-9V7l7-4z"/></svg>
+      Reports stay in your organisation — no SQL knowledge required.
+    </div>
+  </div>
+
+  <p class="auth-foot">
+    New to QueryTree? <a href="#">Create an account</a> — or ask a teammate to <a href="team.html">invite you</a>.
+  </p>
+  <p class="auth-links"><a href="#">Privacy policy</a> · <a href="#">Terms</a></p>
+</div>
+</body>
+</html>

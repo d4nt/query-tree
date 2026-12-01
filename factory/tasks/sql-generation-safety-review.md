@@ -1,6 +1,8 @@
 ---
 title: Review SQL generation for correctness and injection safety
-status: todo
+status: in-progress
+branch: task/sql-generation-safety-review
+updated: 2026-12-01
 priority: p1
 initiative: engine-review
 phase: 4
@@ -29,3 +31,4 @@ every place user-controlled text reaches SQL, and how it is escaped in each dial
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4). Feeds `security-review`.
+- 2026-12-01: started on branch task/sql-generation-safety-review.

@@ -16,8 +16,9 @@ The first rule that matches wins:
                          (a PR touching only factory/ needs only green CI)
      4. fix              open PR: CI failing, merge conflict, review CHANGES REQUESTED, test
                          evidence FAILED, or a human requested changes and nothing was pushed since
-     5. test             open PR: review passed for its head commit, no test evidence for it
-     6. review           open PR: no review for its head commit
+     5. test             open PR: no test evidence for its head commit
+     6. review           open PR: tested, but no review for its head commit (the final gate: a
+                         passed review is followed by the merge in the same run)
      7. finish           a draft PR, an in-progress task, or a branch with commits and no PR
      8. wait-ci          open PR whose only missing piece is CI still running
      9. action-decision  a decided decision with no open tasks carrying it out
@@ -74,6 +75,37 @@ def gh_json(args: list[str]):
     return json.loads(run(["gh", *args]) or "null")
 
 
+def gh_api(path: str):
+    """One REST GET. Only `gh api` (REST) is used: GraphQL (`gh pr ...`, `gh repo view`, ...) is
+    blocked in cloud / scheduled Claude Code sessions."""
+    return gh_json(["api", path])
+
+
+def gh_api_list(path: str, max_pages: int = 10):
+    """A paginated REST list (pages fetched explicitly: `--paginate` can stop silently)."""
+    sep = "&" if "?" in path else "?"
+    items: list = []
+    for page in range(1, max_pages + 1):
+        chunk = gh_api(f"{path}{sep}per_page=100&page={page}") or []
+        items += chunk
+        if len(chunk) < 100:
+            break
+    return items
+
+
+def repo_slug() -> str:
+    """owner/name from $GH_REPO or the origin remote URL (https, ssh or a local proxy path)."""
+    import os
+    env = os.environ.get("GH_REPO")
+    if env:
+        return env
+    url = run(["git", "remote", "get-url", "origin"]).strip()
+    m = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
+    if not m:
+        raise RuntimeError(f"can't work out owner/repo from origin URL {url!r}")
+    return f"{m.group(1)}/{m.group(2)}"
+
+
 # --- GitHub state --------------------------------------------------------------------------
 
 def ci_state(rollup) -> str:
@@ -123,12 +155,40 @@ def latest_marker(comments, kind):
     return found
 
 
-def pr_state(repo: str, pr: dict, cache: dict) -> dict:
-    n = pr["number"]
-    detail = gh_json(["pr", "view", str(n), "--json", "comments,reviews,files,commits"])
-    head = pr["headRefOid"]
-    files = [f["path"] for f in detail.get("files", [])]
-    commits = detail.get("commits", [])
+def check_rollup(repo: str, sha: str) -> list:
+    """Check runs and legacy commit statuses for a sha, shaped like GraphQL's statusCheckRollup."""
+    rollup = []
+    runs = gh_api(f"repos/{repo}/commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    for r in runs:
+        rollup.append({"status": r.get("status"), "conclusion": r.get("conclusion")})
+    for st in gh_api(f"repos/{repo}/commits/{sha}/status").get("statuses", []):
+        rollup.append({"__typename": "StatusContext", "state": st.get("state")})
+    return rollup
+
+
+def pr_state(repo: str, listed: dict, cache: dict) -> dict:
+    n = listed["number"]
+    full = gh_api(f"repos/{repo}/pulls/{n}")  # the list endpoint omits `mergeable`
+    head = full["head"]["sha"]
+    mergeable = {True: "MERGEABLE", False: "CONFLICTING"}.get(full.get("mergeable"), "UNKNOWN")
+    pr = {
+        "title": full["title"], "url": full["html_url"], "headRefName": full["head"]["ref"],
+        "baseRefName": full["base"]["ref"], "isDraft": full.get("draft", False),
+        "mergeable": mergeable, "body": full.get("body"),
+        "statusCheckRollup": check_rollup(repo, head),
+    }
+    detail = {
+        "files": [{"path": f["filename"]} for f in gh_api_list(f"repos/{repo}/pulls/{n}/files")],
+        "commits": [{"committedDate": (c.get("commit", {}).get("committer") or {}).get("date", "")}
+                    for c in gh_api_list(f"repos/{repo}/pulls/{n}/commits")],
+        "comments": [{"body": c.get("body", ""), "createdAt": c.get("created_at", ""), "url": c.get("html_url")}
+                     for c in gh_api_list(f"repos/{repo}/issues/{n}/comments")],
+        "reviews": [{"state": r.get("state"), "submittedAt": r.get("submitted_at", ""),
+                     "author": {"login": (r.get("user") or {}).get("login", "?")}}
+                    for r in gh_api_list(f"repos/{repo}/pulls/{n}/reviews")],
+    }
+    files = [f["path"] for f in detail["files"]]
+    commits = detail["commits"]
     last_commit_at = max((c.get("committedDate", "") for c in commits), default="")
 
     info = {
@@ -194,16 +254,18 @@ def classify(p: dict):
         return "wait-ci", "bookkeeping-only PR waiting for CI"
     review_ok = bool(rv and rv["result"] == "passed" and rv["current"])
     test_ok = bool(ts and ts["result"] == "passed" and ts["current"])
-    if not review_ok:
-        why = "review is for an older commit" if rv else "no review yet"
-        return "review", why
     if not test_ok:
         why = "test evidence is for an older commit" if ts else "no test evidence yet"
         return "test", why
+    if not review_ok and p["ci"] == "pending":
+        return "wait-ci", "tested; CI still running (the review needs it green)"
+    if not review_ok:
+        why = "review is for an older commit" if rv else "no review yet"
+        return "review", why
     if p["ci"] == "pending":
-        return "wait-ci", "reviewed and tested; CI still running"
+        return "wait-ci", "tested and reviewed; CI still running"
     if p["mergeable"] == "UNKNOWN":
-        return "wait-ci", "reviewed and tested; GitHub is still computing mergeability"
+        return "wait-ci", "tested and reviewed; GitHub is still computing mergeability"
     return "merge", "CI green, review passed, test evidence passed"
 
 
@@ -217,13 +279,11 @@ def github_state(offline: bool):
         out["error"] = "gh CLI not found"
         return out
     try:
-        repo = gh_json(["repo", "view", "--json", "nameWithOwner,defaultBranchRef"])
-        out["repo"] = repo["nameWithOwner"]
-        out["default_branch"] = repo["defaultBranchRef"]["name"]
-        prs = gh_json([
-            "pr", "list", "--state", "open", "--limit", "50", "--json",
-            "number,title,url,headRefName,baseRefName,headRefOid,isDraft,mergeable,statusCheckRollup,body",
-        ])
+        slug = repo_slug()
+        repo = gh_api(f"repos/{slug}")
+        out["repo"] = repo["full_name"]
+        out["default_branch"] = repo["default_branch"]
+        prs = gh_api_list(f"repos/{slug}/pulls?state=open")
         cache: dict = {}
         out["prs"] = [pr_state(out["repo"], pr, cache) for pr in prs]
         out["available"] = True
@@ -234,7 +294,9 @@ def github_state(offline: bool):
 
 def pr_final_state(number: int):
     try:
-        return gh_json(["pr", "view", str(number), "--json", "state,mergedAt,url"])
+        pr = gh_api(f"repos/{repo_slug()}/pulls/{number}")
+        state = "MERGED" if pr.get("merged_at") else pr["state"].upper()  # open | closed
+        return {"state": state, "mergedAt": pr.get("merged_at"), "url": pr["html_url"]}
     except Exception:
         return None
 

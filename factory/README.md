@@ -138,8 +138,8 @@ flight before starting new work):
 | 2 | `reconcile` | a task's PR was merged/closed but its file wasn't updated; a decision's tasks are all done |
 | 3 | `merge` | a PR is green, reviewed and tested |
 | 4 | `fix` | a PR has failing CI, conflicts, requested changes or failed tests |
-| 5 | `test` | a PR is reviewed but has no current test evidence |
-| 6 | `review` | a PR has no current review |
+| 5 | `test` | a PR has no current test evidence |
+| 6 | `review` | a PR is tested but has no current review (last gate; a passing review merges it in the same run) |
 | 7 | `finish` | a draft PR, an in-progress task, or a branch with commits but no PR |
 | 8 | `wait-ci` | a PR's only missing piece is CI still running |
 | 9 | `action-decision` | a decided decision has no task carrying it out |

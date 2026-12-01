@@ -35,3 +35,4 @@ every place user-controlled text reaches SQL, and how it is escaped in each dial
 - 2026-12-01: started on branch task/sql-generation-safety-review.
 - 2026-12-01: PR #4 opened; implementation + tests done. Needs review, test evidence (incl. E2E on seeded PostgreSQL).
 - 2026-12-01: review changes addressed (B1 one parameter per use, B2 id regex \z); awaiting re-review.
+- 2026-12-01: second review addressed: unknown tables now refused only when that node's SQL is built; GetData builds both commands inside the definition-error catch (422). Awaiting test + review for the new head.

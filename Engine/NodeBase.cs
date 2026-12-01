@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Linq;
@@ -17,6 +17,18 @@ namespace QueryTree.Engine
         public DatabaseType DatabaseType = DatabaseType.MySQL;
 
         public string ClientId { get; set; }
+
+        /// <summary>
+        /// Where user-typed values go while SQL is being built (bind parameters, or literals
+        /// when the SQL is only displayed). Set by <see cref="Query"/> before each build.
+        /// </summary>
+        internal SqlValues Values { get; set; }
+
+        /// <summary>The SQL text for a user-typed value: never concatenate such values into SQL.</summary>
+        protected string ValueSql(string value)
+        {
+            return (Values ?? new SqlValues(DatabaseType, inline: true)).Text(value);
+        }
 
         protected List<int> SortColumnIndexes = new List<int>() { 0 };
         protected List<bool> SortDirections = new List<bool>() { true }; // True == ascending
@@ -44,15 +56,7 @@ namespace QueryTree.Engine
 
         protected string QuoteName(string name)
         {
-            switch (DatabaseType)
-            {
-                case DatabaseType.SQLServer:
-                    return "[" + name + "]";
-                case DatabaseType.PostgreSQL:
-                    return "\"" + name + "\"";
-                default:
-                    return "`" + name + "`";
-            }
+            return SqlDialect.QuoteIdentifier(DatabaseType, name);
         }
 
         protected virtual string GetSelectColumns()

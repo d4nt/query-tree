@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using System.Linq;
 using System.Collections.Generic;
@@ -9,22 +9,25 @@ namespace QueryTree.Engine
     {
 		public void Configure(IList<ITableInfo> tables)
 		{
-			if (Table != null)
-			{
-				Columns = new List<string>();
-				ColumnTypes = new List<string>();
+			if (Table == null) return;
 
-				foreach (var table in tables)
-				{
-					if (table.DisplayName == Table)
-					{
-						foreach (var column in table.Columns)
-						{
-							Columns.Add(column.Name);
-							ColumnTypes.Add(column.DataType);
-						}
-					}
-				}
+			Columns = new List<string>();
+			ColumnTypes = new List<string>();
+
+			if (Table.Length == 0) return; // not configured yet
+
+			// The table name is quoted in the SQL, but it must also be one the schema
+			// introspection reported: an unknown name never reaches the database.
+			var table = tables.FirstOrDefault(t => t.DisplayName == Table);
+			if (table == null)
+			{
+				throw new QueryDefinitionException("The table '" + Table + "' does not exist in this database.");
+			}
+
+			foreach (var column in table.Columns)
+			{
+				Columns.Add(column.Name);
+				ColumnTypes.Add(column.DataType);
 			}
 		}
 
@@ -101,20 +104,9 @@ namespace QueryTree.Engine
 
         public string GetDatabaseTable()
         {
-            switch (DatabaseType)
-            {
-                case DatabaseType.SQLServer:
-                    // turn 'schema.table' into '[schema].[table]' in case of spaces. Also prevent SQL injection
-                    return String.Join(".", Table.Split('.').Select(s => "[" + s.Replace("'", "''") + "]"));
-                case DatabaseType.PostgreSQL:
-                    // turn 'schema.table' into '[schema].[table]' in case of spaces. Also prevent SQL injection
-                    return string.Join(".", Table.Split('.').Select(s => "\"" + s.Replace("'", "''") + "\""));
-                case DatabaseType.MySQL:
-                    // enclose table name in backquotes, in case of spaces. Also prevent SQL injection
-                    return string.Format("`{0}`", Table.Replace("'", "''"));
-            }
-
-            return null;
+            // '[schema].[table]' / '"schema"."table"' / '`table`', escaping the closing quote
+            // character inside each part.
+            return SqlDialect.QuoteTableName(DatabaseType, Table);
         }
 
         public string GetTableFrom()

@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace QueryTree.Engine
 {
@@ -51,8 +52,8 @@ namespace QueryTree.Engine
             if (settings.ContainsKey("FilterCompareColumnIndex") && settings["FilterCompareColumnIndex"] != null && !String.IsNullOrWhiteSpace(settings["FilterCompareColumnIndex"].ToString()))
                 FilterCompareColumnIndex = Convert.ToInt32(settings["FilterCompareColumnIndex"]);
 
-            if (settings.ContainsKey("FilterValue1"))
-                FilterValue1 = settings["FilterValue1"].ToString();
+            if (settings.ContainsKey("FilterValue1") && settings["FilterValue1"] != null)
+                FilterValue1 = Convert.ToString(settings["FilterValue1"], CultureInfo.InvariantCulture);
             else
                 FilterValue1 = null;
 
@@ -70,6 +71,62 @@ namespace QueryTree.Engine
                (FilterCompareColumnIndex.HasValue ||
                 FilterValue1 != null) &&
                columns.Count > 0;
+        }
+
+        private bool IsLikeOperator =>
+            Operator == FilterOperator.StartsWith || Operator == FilterOperator.EndsWith ||
+            Operator == FilterOperator.Contains || Operator == FilterOperator.DoesNotContain;
+
+        private static readonly HashSet<string> TrueWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "1", "YES", "TRUE" };
+        private static readonly HashSet<string> FalseWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "0", "NO", "FALSE" };
+
+        /// <summary>
+        /// The SQL for the user's filter value. The value itself never reaches the SQL text:
+        /// it is a bind parameter (or an escaped literal in displayed SQL), except numbers and
+        /// booleans, which are parsed and re-rendered so only digits/'.'/'-' or TRUE/FALSE/1/0
+        /// are written.
+        /// </summary>
+        private string FilterValueSql(string columnType)
+        {
+            var value = FilterValue1 ?? "";
+
+            if (IsLikeOperator)
+            {
+                switch (Operator)
+                {
+                    case FilterOperator.StartsWith:
+                        value += "%";
+                        break;
+                    case FilterOperator.EndsWith:
+                        value = "%" + value;
+                        break;
+                    default:
+                        value = "%" + value + "%";
+                        break;
+                }
+            }
+            else if (IsBoolType(columnType))
+            {
+                if (DatabaseType == DatabaseType.PostgreSQL)
+                {
+                    return TrueWords.Contains(value.Trim()) ? "TRUE" : "FALSE";
+                }
+                if (TrueWords.Contains(value.Trim())) return "1";
+                if (FalseWords.Contains(value.Trim())) return "0";
+            }
+            else if (IsNumberType(columnType) && SqlDialect.TryNumberLiteral(value, out var number))
+            {
+                return number;
+            }
+
+            var sql = ValueSql(value);
+
+            if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive)
+            {
+                sql = "LOWER(" + sql + ")";
+            }
+
+            return sql;
         }
 
         public override string GetQuerySql()
@@ -229,35 +286,39 @@ namespace QueryTree.Engine
 
                         break;
                     case FilterOperator.LastNDays:
-                        if (int.TryParse(FilterValue1, out days))
+                        if (int.TryParse(FilterValue1, NumberStyles.Integer, CultureInfo.InvariantCulture, out days))
                         {
+                            // Computed as a long and rendered invariantly: "-{days}" with a negative
+                            // days would have produced "--5", which starts a SQL comment.
+                            var from = SqlDialect.Integer(-(long)days);
                             switch (DatabaseType)
                             {
                                 case DatabaseType.SQLServer:
-                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN -{days} AND -1";
+                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN {from} AND -1";
                                     break;
                                 case DatabaseType.PostgreSQL:
-                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN -{days} AND -1";
+                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN {from} AND -1";
                                     break;
                                 case DatabaseType.MySQL:
-                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN -{days} AND -1";
+                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN {from} AND -1";
                                     break;
                             }
                         }
                         break;
                     case FilterOperator.NextNDays:
-                        if (int.TryParse(FilterValue1, out days))
+                        if (int.TryParse(FilterValue1, NumberStyles.Integer, CultureInfo.InvariantCulture, out days))
                         {
+                            var to = SqlDialect.Integer((long)days - 1);
                             switch (DatabaseType)
                             {
                                 case DatabaseType.SQLServer:
-                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN 0 AND {days-1}";
+                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN 0 AND {to}";
                                     break;
                                 case DatabaseType.PostgreSQL:
-                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN 0 AND {days-1}";
+                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN 0 AND {to}";
                                     break;
                                 case DatabaseType.MySQL:
-                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN 0 AND {days-1}";
+                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN 0 AND {to}";
                                     break;
                             }
                         }
@@ -290,20 +351,7 @@ namespace QueryTree.Engine
                         {
                             if (FilterCompareColumnIndex == null)
                             {
-                                compareValue = FilterValue1;
-                                switch (Operator)
-                                {
-                                    case FilterOperator.StartsWith:
-                                        compareValue += "%";
-                                        break;
-                                    case FilterOperator.Contains:
-                                    case FilterOperator.DoesNotContain:
-                                        compareValue = "%" + compareValue + "%";
-                                        break;
-                                    case FilterOperator.EndsWith:
-                                        compareValue = "%" + compareValue;
-                                        break;
-                                }
+                                compareValue = FilterValueSql(columnTypes[FilterColumnIndex.Value]);
                             }
                             else
                             {
@@ -323,27 +371,6 @@ namespace QueryTree.Engine
                                 }
                             }
 
-                            if (compareValue != null)
-                                compareValue = compareValue.Replace("\'", "\'\'");
-
-                            if (FilterCompareColumnIndex == null)
-                            {
-                                if (IsQuotedType(columnTypes[FilterColumnIndex.Value]))
-                                {
-                                    compareValue = "\'" + compareValue + "\'";
-                                }
-
-                                if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnTypes[FilterColumnIndex.Value]) && !CaseSensitive)
-                                {
-                                    compareValue = "LOWER(" + compareValue + ")";
-                                }
-                                
-                                if (DatabaseType == DatabaseType.PostgreSQL && IsBoolType(columnTypes[FilterColumnIndex.Value]))
-                                {
-                                    compareValue = (new List<string>() { "1", "YES", "TRUE" }).Contains(compareValue.ToUpper()) ? "TRUE" : "FALSE";
-                                }
-                            }
-                                
                             switch (Operator)
                             {
                                 case FilterOperator.EqualTo:

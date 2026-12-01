@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace QueryTree.Engine
@@ -127,26 +128,26 @@ namespace QueryTree.Engine
         {
             var input1 = InputDict[Inputs[0]];
             var input1ColTypes = input1.GetColumnTypes();
-            var columnSpecifier = string.Format("Column_{0:D}", InputColumnIndex);
+            var columnSpecifier = string.Format(CultureInfo.InvariantCulture, "Column_{0:D}", InputColumnIndex);
 
             if (DatabaseType == DatabaseType.SQLServer)
             {
                 // On SQLServer we must convert dates to text before we can extract from them
                 if (IsDateType(input1ColTypes[InputColumnIndex]))
                 {
-                    columnSpecifier = string.Format("CONVERT(VARCHAR(30), {0}, 20)", columnSpecifier);
+                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CONVERT(VARCHAR(30), {0}, 20)", columnSpecifier);
                 }
                 else if (!IsQuotedType(input1ColTypes[InputColumnIndex]))
                 {
-                    columnSpecifier = string.Format("CAST({0} AS VARCHAR(MAX))", columnSpecifier);
+                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CAST({0} AS VARCHAR(MAX))", columnSpecifier);
                 }
                 else if (DatabaseType == DatabaseType.PostgreSQL && !IsQuotedType(input1ColTypes[InputColumnIndex]))
                 {
-                    columnSpecifier = string.Format("cast({0} as text)", columnSpecifier);
+                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "cast({0} as text)", columnSpecifier);
                 }
                 else if (DatabaseType == DatabaseType.MySQL && IsQuotedType(input1ColTypes[InputColumnIndex]))
                 {
-                    columnSpecifier = string.Format("CAST({0} as CHAR)", columnSpecifier);
+                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CAST({0} as CHAR)", columnSpecifier);
                 }
             }
 
@@ -169,21 +170,21 @@ namespace QueryTree.Engine
                 switch (StartType)
                 {
                     case ExtractStartTypes.SpecificPosition:
-                        startClause = string.Format("{0:D}", StartPosition);
+                        startClause = string.Format(CultureInfo.InvariantCulture, "{0:D}", StartPosition);
                         break;
                     case ExtractStartTypes.OnFirstOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            startClause = string.Format("{0}('{1}' IN {2})",
+                            startClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN {2})",
                                 locateFunc,
-                                StartSearch.Replace("'", "''"),
+                                ValueSql(StartSearch),
                                 columnSpecifier);
                         }
                         else
                         {
-                            startClause = string.Format("{0}('{1}', {2})",
+                            startClause = string.Format(CultureInfo.InvariantCulture, "{0}({1}, {2})",
                                 locateFunc,
-                                StartSearch.Replace("'", "''"),
+                                ValueSql(StartSearch),
                                 columnSpecifier);
                         }
 
@@ -191,17 +192,17 @@ namespace QueryTree.Engine
                     case ExtractStartTypes.AfterFirstOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            startClause = string.Format("{0}('{1}' IN {2}) + {3:D}",
+                            startClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN {2}) + {3:D}",
                                 locateFunc,
-                                StartSearch.Replace("'", "''"),
+                                ValueSql(StartSearch),
                                 columnSpecifier,
                                 StartSearch.Length);
                         }
                         else
                         {
-                            startClause = string.Format("{0}('{1}', {2}) + {3:D}",
+                            startClause = string.Format(CultureInfo.InvariantCulture, "{0}({1}, {2}) + {3:D}",
                                 locateFunc,
-                                StartSearch.Replace("'", "''"),
+                                ValueSql(StartSearch),
                                 columnSpecifier,
                                 StartSearch.Length);
                         }
@@ -210,35 +211,35 @@ namespace QueryTree.Engine
                 }
 
                 // Assume ExtractEndTypes.TheEnd
-                var endClause = string.Format("{0}({1}) - ({2} - 1)",
+                var endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1}) - ({2} - 1)",
                         DatabaseLengthFunction(),
                         columnSpecifier,
                         startClause);
                 switch (EndType)
                 {
                     case ExtractEndTypes.SpecificPosition:
-                        endClause = string.Format("{0:D} - {1}",
+                        endClause = string.Format(CultureInfo.InvariantCulture, "{0:D} - {1}",
 							EndPosition,
 							startClause);
                         break;
                     case ExtractEndTypes.SpecificLength:
-                        endClause = string.Format("{0:D}",
+                        endClause = string.Format(CultureInfo.InvariantCulture, "{0:D}",
                             EndPosition);
                         break;
                     case ExtractEndTypes.OnNextOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            endClause = string.Format("{0}('{1}' IN SUBSTRING({2} FROM {3})) - ({3})",
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) - ({3})",
                                 locateFunc,
-                                EndSearch.Replace("'", "''"),
+                                ValueSql(EndSearch),
                                 columnSpecifier,
                                 startClause);
                         }
                         else
                         {
-                            endClause = string.Format("{0}('{1}', {2}, {3}) - ({3})",
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1}, {2}, {3}) - ({3})",
                                 locateFunc,
-                                EndSearch.Replace("'", "''"),
+                                ValueSql(EndSearch),
                                 columnSpecifier,
                                 startClause);
                         }
@@ -247,9 +248,9 @@ namespace QueryTree.Engine
                     case ExtractEndTypes.AfterNextOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            endClause = string.Format("{0}('{1}' IN SUBSTRING({2} FROM {3})) + {4:D} - ({5})",
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) + {4:D} - ({5})",
                                 locateFunc,
-                                EndSearch.Replace("'", "''"),
+                                ValueSql(EndSearch),
                                 columnSpecifier,
                                 startClause,
                                 EndSearch.Length,
@@ -257,9 +258,9 @@ namespace QueryTree.Engine
                         }
                         else
                         {
-                            endClause = string.Format("{0}('{1}', {2}, {3}) + {4:D} - ({5})",
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1}, {2}, {3}) + {4:D} - ({5})",
                                 locateFunc,
-                                EndSearch.Replace("'", "''"),
+                                ValueSql(EndSearch),
                                 columnSpecifier,
                                 startClause,
                                 EndSearch.Length,
@@ -269,13 +270,13 @@ namespace QueryTree.Engine
                         break;
                 }
 
-                newColumnDefinition = string.Format("SUBSTRING({0}, {1}, {2})",
+                newColumnDefinition = string.Format(CultureInfo.InvariantCulture, "SUBSTRING({0}, {1}, {2})",
                     columnSpecifier,
                     startClause,
                     endClause);
             }
 
-            var sql = string.Format("SELECT *, {0} AS Column_{1:D} FROM {2} ",
+            var sql = string.Format(CultureInfo.InvariantCulture, "SELECT *, {0} AS Column_{1:D} FROM {2} ",
                 newColumnDefinition,
                 GetColumns().Count - 1,
                 input1.GetDependencySql());

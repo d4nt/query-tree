@@ -16,8 +16,9 @@ The first rule that matches wins:
                          (a PR touching only factory/ needs only green CI)
      4. fix              open PR: CI failing, merge conflict, review CHANGES REQUESTED, test
                          evidence FAILED, or a human requested changes and nothing was pushed since
-     5. test             open PR: review passed for its head commit, no test evidence for it
-     6. review           open PR: no review for its head commit
+     5. test             open PR: no test evidence for its head commit
+     6. review           open PR: tested, but no review for its head commit (the final gate: a
+                         passed review is followed by the merge in the same run)
      7. finish           a draft PR, an in-progress task, or a branch with commits and no PR
      8. wait-ci          open PR whose only missing piece is CI still running
      9. action-decision  a decided decision with no open tasks carrying it out
@@ -194,16 +195,18 @@ def classify(p: dict):
         return "wait-ci", "bookkeeping-only PR waiting for CI"
     review_ok = bool(rv and rv["result"] == "passed" and rv["current"])
     test_ok = bool(ts and ts["result"] == "passed" and ts["current"])
-    if not review_ok:
-        why = "review is for an older commit" if rv else "no review yet"
-        return "review", why
     if not test_ok:
         why = "test evidence is for an older commit" if ts else "no test evidence yet"
         return "test", why
+    if not review_ok and p["ci"] == "pending":
+        return "wait-ci", "tested; CI still running (the review needs it green)"
+    if not review_ok:
+        why = "review is for an older commit" if rv else "no review yet"
+        return "review", why
     if p["ci"] == "pending":
-        return "wait-ci", "reviewed and tested; CI still running"
+        return "wait-ci", "tested and reviewed; CI still running"
     if p["mergeable"] == "UNKNOWN":
-        return "wait-ci", "reviewed and tested; GitHub is still computing mergeability"
+        return "wait-ci", "tested and reviewed; GitHub is still computing mergeability"
     return "merge", "CI green, review passed, test evidence passed"
 
 

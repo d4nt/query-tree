@@ -359,7 +359,36 @@ namespace QueryTree.ApiTests
             }
             AssertDataIntact();
         }
+        // ------------------------------------------------------------------ connection strings
+
+        [Fact]
+        public void ConnectionString_ValuesCannotAddKeywords()
+        {
+            var factory = new DbConnectionFactory();
+            const string password = "p;AllowLoadLocalInfile=true;Integrated Security=true;Include Error Detail=true";
+            const string user = "u;Database=other";
+
+            var mysql = new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(
+                factory.ConnectionString(QueryTree.Enums.DatabaseType.MySQL, "db", 3306, user, password, "sales"));
+            Assert.Equal(password, mysql.Password);
+            Assert.Equal(user, mysql.UserID);
+            Assert.Equal("sales", mysql.Database);
+            Assert.False(mysql.AllowLoadLocalInfile);
+
+            var postgres = new Npgsql.NpgsqlConnectionStringBuilder(
+                factory.ConnectionString(QueryTree.Enums.DatabaseType.PostgreSQL, "db", 5432, user, password, "sales"));
+            Assert.Equal(password, postgres.Password);
+            Assert.Equal("sales", postgres.Database);
+            Assert.False(postgres.IncludeErrorDetail);
+
+            var sqlServer = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+                factory.ConnectionString(QueryTree.Enums.DatabaseType.SQLServer, "db", 1433, user, password, "sales"));
+            Assert.Equal(password, sqlServer.Password);
+            Assert.Equal("sales", sqlServer.InitialCatalog);
+            Assert.False(sqlServer.IntegratedSecurity);
+        }
     }
+
 
     /// <summary>The SQLite file standing in for a user's database, plus a count of connections opened.</summary>
     public sealed class SqliteTarget

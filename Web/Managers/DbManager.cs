@@ -592,24 +592,8 @@ namespace QueryTree.Managers
 
         private static DbConnection GetDbConnection(DatabaseType type, string server, int port, string username, string password, string databaseName)
         {
-            DbConnection conn = null;
-
-            switch (type)
-            {
-                case DatabaseType.MySQL:
-                    conn = new MySqlConnection(string.Format("server={0};port={1};uid={2};pwd={3};database={4};Convert Zero Datetime=True;SslMode=Preferred", server, port, username, password, databaseName));
-                    conn.Open();
-                    break;
-                case DatabaseType.PostgreSQL:
-                    conn = new NpgsqlConnection(string.Format("Host={0};Port={1};Username={2};Password={3};Database={4}", server, port, username, password, databaseName));
-                    conn.Open();
-                    break;
-                case DatabaseType.SQLServer:
-                    conn = new SqlConnection(string.Format("Server=tcp:{0},{1};Initial Catalog={2};User ID={3};Password={4};Encrypt=True;TrustServerCertificate=True;", server, port, databaseName, username, password));
-                    conn.Open();
-                    break;
-            }
-
+            var conn = new DbConnectionFactory().Create(type, server, port, username, password, databaseName);
+            conn?.Open();
             return conn;
         }
 
@@ -773,6 +757,66 @@ namespace QueryTree.Managers
             }
 
             return results;
+        }
+    }
+
+    /// <summary>
+    /// Builds provider connection strings with the providers' builders, which quote each
+    /// value. (Formatting them by hand let a ';' in a password, user or database name add
+    /// keywords, e.g. "AllowLoadLocalInfile=true" for MySQL or "Integrated Security=true"
+    /// for SQL Server.)
+    /// </summary>
+    public sealed class DbConnectionFactory
+    {
+        public string ConnectionString(DatabaseType type, string server, int port, string username, string password, string databaseName)
+        {
+            switch (type)
+            {
+                case DatabaseType.MySQL:
+                    return new MySqlConnectionStringBuilder
+                    {
+                        Server = server ?? "",
+                        Port = (uint)Math.Max(0, port),
+                        UserID = username ?? "",
+                        Password = password ?? "",
+                        Database = databaseName ?? "",
+                        ConvertZeroDateTime = true,
+                        SslMode = MySqlSslMode.Preferred
+                    }.ConnectionString;
+                case DatabaseType.PostgreSQL:
+                    return new NpgsqlConnectionStringBuilder
+                    {
+                        Host = server ?? "",
+                        Port = port,
+                        Username = username ?? "",
+                        Password = password ?? "",
+                        Database = databaseName ?? ""
+                    }.ConnectionString;
+                case DatabaseType.SQLServer:
+                    return new SqlConnectionStringBuilder
+                    {
+                        DataSource = string.Format(System.Globalization.CultureInfo.InvariantCulture, "tcp:{0},{1}", server, port),
+                        InitialCatalog = databaseName ?? "",
+                        UserID = username ?? "",
+                        Password = password ?? "",
+                        Encrypt = SqlConnectionEncryptOption.Mandatory,
+                        TrustServerCertificate = true
+                    }.ConnectionString;
+                default:
+                    return null;
+            }
+        }
+
+        public DbConnection Create(DatabaseType type, string server, int port, string username, string password, string databaseName)
+        {
+            var connectionString = ConnectionString(type, server, port, username, password, databaseName);
+            switch (type)
+            {
+                case DatabaseType.MySQL: return new MySqlConnection(connectionString);
+                case DatabaseType.PostgreSQL: return new NpgsqlConnection(connectionString);
+                case DatabaseType.SQLServer: return new SqlConnection(connectionString);
+                default: return null;
+            }
         }
     }
 }

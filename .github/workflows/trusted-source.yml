@@ -1,0 +1,15 @@
+# .github/workflows/trusted-source.yml
+name: trusted-source
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  trusted-source:
+    runs-on: ubuntu-latest
+    steps:
+      - if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "PR is from a fork; a maintainer must re-push it to an in-repo branch."
+          exit 1
+      - run: echo "In-repo branch"

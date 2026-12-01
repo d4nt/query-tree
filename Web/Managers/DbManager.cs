@@ -127,7 +127,8 @@ namespace QueryTree.Managers
             return result;
         }
 
-        public DbModel GetDbModel(DatabaseConnection connection)
+        /// <summary>Schema (tables, columns, keys) of a connection's database; null when it can't be reached. Virtual for tests.</summary>
+        public virtual DbModel GetDbModel(DatabaseConnection connection)
         {
             DbModel result = null;
             string error = null;
@@ -519,7 +520,8 @@ namespace QueryTree.Managers
             return success && result;
         }
 
-        public bool TryUseDbConnection(DatabaseConnection connection, Action<DbConnection> action, out string error)
+        /// <summary>Opens the connection's database (over SSH if configured) and runs <paramref name="action"/>. Virtual for tests.</summary>
+        public virtual bool TryUseDbConnection(DatabaseConnection connection, Action<DbConnection> action, out string error)
         {
             string password = _passwordManager.GetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
             SshProxyCredentials credentials = null;
@@ -613,21 +615,32 @@ namespace QueryTree.Managers
 
         public static DbCommand CreateCommand(DatabaseType type, DbConnection conn, string commandText)
         {
-            DbCommand cmd = null;
+            // The provider's own command type (SqlCommand / NpgsqlCommand / MySqlCommand).
+            var cmd = conn.CreateCommand();
+            cmd.CommandText = commandText;
+            return cmd;
+        }
 
-            switch (type)
+        /// <summary>
+        /// A command for SQL the Engine generated: its text plus the user-typed values bound as
+        /// string parameters. PostgreSQL parameters are sent untyped so the server infers the
+        /// type from the comparison, as it would for a quoted literal.
+        /// </summary>
+        public static DbCommand CreateCommand(DatabaseType type, DbConnection conn, Engine.EngineCommand engineCommand)
+        {
+            var cmd = CreateCommand(type, conn, engineCommand.Sql);
+            foreach (var parameter in engineCommand.Parameters)
             {
-                case DatabaseType.MySQL:
-                    cmd = new MySqlCommand(commandText, conn as MySqlConnection);
-                    break;
-                case DatabaseType.PostgreSQL:
-                    cmd = new NpgsqlCommand(commandText, conn as NpgsqlConnection);
-                    break;
-                case DatabaseType.SQLServer:
-                    cmd = new SqlCommand(commandText, conn as SqlConnection);
-                    break;
+                var p = cmd.CreateParameter();
+                p.ParameterName = parameter.Key;
+                p.DbType = System.Data.DbType.String;
+                p.Value = parameter.Value;
+                if (p is NpgsqlParameter npgsqlParameter)
+                {
+                    npgsqlParameter.NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Unknown;
+                }
+                cmd.Parameters.Add(p);
             }
-
             return cmd;
         }
 
@@ -644,6 +657,7 @@ namespace QueryTree.Managers
             var data = new QueryResponse() { Status = "ok" };
 
             string error;
+            string definitionError = null;
             bool success = TryUseDbConnection(connection, (dbCon) =>
             {
                 var dbModel = GetDbModel(connection);
@@ -653,9 +667,20 @@ namespace QueryTree.Managers
 
                 bool logQueries = _config.GetValue<bool>("LogQueries", false);
 
-                var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+                Engine.Query engine;
+                try
+                {
+                    engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+                }
+                catch (Engine.QueryDefinitionException e)
+                {
+                    // Refused before any SQL ran: unsafe node ids, a table not in the schema, ...
+                    definitionError = e.Message;
+                    return;
+                }
 
-                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetSql(nodeId, startRow, rowCount)))
+                // User-typed values are bind parameters (GetCommand), never part of the SQL text.
+                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetCommand(nodeId, startRow, rowCount)))
                 {
                     using (var reader = cmd.ExecuteReader())
                     {
@@ -690,7 +715,7 @@ namespace QueryTree.Managers
                     }
                 }
 
-                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetRowCountSql(nodeId)))
+                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetRowCountCommand(nodeId)))
                 {
                     // we don't know if the scalar will be an int/long/other so we have to convert to avoid an unboxing error
                     data.RowCount = (long)Convert.ChangeType(cmd.ExecuteScalar(), typeof(long));
@@ -698,7 +723,11 @@ namespace QueryTree.Managers
 
             }, out error);
 
-            if (!success)
+            if (definitionError != null)
+            {
+                data = new QueryResponse() { Status = "error", ErrorText = definitionError, DefinitionRejected = true };
+            }
+            else if (!success)
             {
                 data = new QueryResponse() { Status = "error", ErrorText = error };
             }
@@ -707,7 +736,8 @@ namespace QueryTree.Managers
         }
 
         /// <summary>
-        /// Generates (without executing) the SQL the engine would run for <paramref name="nodeId"/>.
+        /// Generates (without executing) the SQL the engine would run for <paramref name="nodeId"/>,
+        /// with user-typed values shown as escaped literals where the executed query binds parameters.
         /// Used by the SPA builder to show the generated query. Throws if the graph can't be built.
         /// </summary>
         public string GetSql(DatabaseConnection connection, string nodes, string nodeId, int? startRow, int? rowCount)

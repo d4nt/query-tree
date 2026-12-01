@@ -61,6 +61,9 @@ namespace QueryTree.Api
             var connection = LoadConnection(request.ConnectionId, DatabaseAccess.BuildReports);
             if (connection == null) return ResourceNotFound();
 
+            if (DefinitionError(request.QueryDefinition) is string definitionError)
+                return Validation(definitionError, "queryDefinition");
+
             var query = new Query
             {
                 DatabaseConnectionID = connection.DatabaseConnectionID,
@@ -101,6 +104,9 @@ namespace QueryTree.Api
 
             if (string.IsNullOrWhiteSpace(request.Name))
                 return Validation("name is required.", "name");
+
+            if (DefinitionError(request.QueryDefinition) is string definitionError)
+                return Validation(definitionError, "queryDefinition");
 
             query.Name = request.Name;
             query.Description = request.Description;
@@ -161,6 +167,14 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- helpers
 
         /// <summary>
+        /// Why a definition sent for saving is unacceptable (null when it's fine, or absent):
+        /// it must be a JSON object whose node ids are identifier-safe and unique ignoring case,
+        /// because the Engine writes them into unquoted SQL aliases.
+        /// </summary>
+        private static string? DefinitionError(string? definition)
+            => string.IsNullOrWhiteSpace(definition) ? null : Engine.QueryDefinitionValidator.ValidateDefinition(definition);
+
+        /// <summary>
         /// Runs a saved query. On failure <paramref name="failure"/> is the error response:
         /// 422 <c>invalid_definition</c> when the saved definition can't be run at all (a
         /// stored-data problem), 502 <c>upstream_error</c> when the database rejected the query.
@@ -195,7 +209,20 @@ namespace QueryTree.Api
                 return false;
             }
 
+            // Definitions saved before node ids were checked (or written straight to the
+            // database) are refused here too; the Engine would refuse them anyway.
+            if (Engine.QueryDefinitionValidator.ValidateNodes(nodes) is string nodesError)
+            {
+                failure = InvalidDefinition("This report's saved definition can't be run: " + nodesError);
+                return false;
+            }
+
             data = _dbManager.GetData(query.DatabaseConnection, nodes, selectedNodeId, start, length);
+            if (data.DefinitionRejected)
+            {
+                failure = InvalidDefinition("This report's saved definition can't be run: " + data.ErrorText);
+                return false;
+            }
             if (data.Status != "ok")
             {
                 failure = Upstream(data.ErrorText);

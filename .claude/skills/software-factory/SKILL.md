@@ -68,9 +68,9 @@ Common rules for every action:
   - merge: `gh api -X PUT repos/O/R/pulls/N/merge -f merge_method=squash` (or `merge`); then delete
     the branch: `gh api -X DELETE repos/O/R/git/refs/heads/<branch>`
   - issues: `gh api repos/O/R/issues/N`; close: `gh api -X PATCH repos/O/R/issues/N -f state=closed -f state_reason=completed`
-  If `next.py` says GitHub is unavailable because it used a blocked call, don't trust its picture
-  of "no PRs": read the open PRs, their comments and check runs with the REST calls above and
-  choose the action from that. Never start a new task while a PR is in flight.
+  `next.py` itself uses only these REST calls. If it still reports GitHub as unavailable, don't
+  trust its picture of "no PRs": read the open PRs, their comments and check runs with the calls
+  above and choose the action from that. Never start a new task while a PR is in flight.
 - Post review / test results as **PR comments** (REST, above), always
   starting with the marker for the head commit you checked (`gh api repos/O/R/pulls/N --jq .head.sha`):
   `<!-- factory:review result=passed sha=<sha> -->`. Write the comment body to a file in the

@@ -84,6 +84,7 @@ factory/               # Software factory: tasks/, decisions/, scripts/ (see fac
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
                        #   scheduling, sharing, teams, mail, customizing, docker, password-manager,
                        #   dev, api; screenshots in docs/images/
+SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL (E2E + demos)
@@ -159,5 +160,5 @@ coverage, and builds the Docker image on pushes to the default branch.
 - SPA data: use the keys and hooks in `src/lib/queries.ts` (never a literal `queryKey`, except for editor-local preview caches) and refresh caches with its helpers after a change, so every page invalidates the same things. Graph edits belong in `src/lib/graph.ts` as pure functions with unit tests; use the `AGG` / `GROUP_BY` constants, not raw `'1'`–`'5'`.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
 - Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
-- Planned work and decisions live in `factory/tasks/` and `factory/decisions/` (one Markdown file each, with front matter; see `factory/README.md`). Update a task's front matter as its status changes, and run `python factory/scripts/lint.py` before committing factory files. `/software-factory` advances the project one step at a time.
+- Planned work and decisions live in `factory/tasks/` and `factory/decisions/` (one Markdown file each, with front matter; see `factory/README.md`). Update a task's front matter as its status changes, and run `python factory/scripts/lint.py` before committing factory files. `/software-factory` advances the project one step at a time, working only from those files; `/issue-bot` triages GitHub issues into them (reproduces reports locally, comments and labels, never changes code).
 - License: LGPLv3 (see `LICENSE`).

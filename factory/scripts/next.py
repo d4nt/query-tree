@@ -16,15 +16,18 @@ The first rule that matches wins:
                          (a PR touching only factory/ needs only green CI)
      4. fix              open PR: CI failing, merge conflict, review CHANGES REQUESTED, test
                          evidence FAILED, or a human requested changes and nothing was pushed since
-     5. test             open PR: review passed for its head commit, no test evidence for it
-     6. review           open PR: no review for its head commit
+     5. test             open PR: no test evidence for its head commit
+     6. review           open PR: tested, but no review for its head commit (the final gate: a
+                         passed review is followed by the merge in the same run)
      7. finish           a draft PR, an in-progress task, or a branch with commits and no PR
      8. wait-ci          open PR whose only missing piece is CI still running
-     9. triage-issue     an open GitHub issue that no task or decision links to
-    10. action-decision  a decided decision with no open tasks carrying it out
-    11. ask-decision     an open decision blocks a task at least as important as the best ready task
-    12. start-task       the first task in the ready queue (see summarize.py)
-    13. idle             nothing to do
+     9. action-decision  a decided decision with no open tasks carrying it out
+    10. ask-decision     an open decision blocks a task at least as important as the best ready task
+    11. start-task       the first task in the ready queue (see summarize.py)
+    12. idle             nothing to do
+
+Work comes only from factory/ files. GitHub issues are not read here: /issue-bot triages them
+into task and decision files.
 
 Review / test evidence are PR comments containing a marker (the factory skill writes them):
 
@@ -70,6 +73,37 @@ def run(cmd: list[str], check=True) -> str:
 
 def gh_json(args: list[str]):
     return json.loads(run(["gh", *args]) or "null")
+
+
+def gh_api(path: str):
+    """One REST GET. Only `gh api` (REST) is used: GraphQL (`gh pr ...`, `gh repo view`, ...) is
+    blocked in cloud / scheduled Claude Code sessions."""
+    return gh_json(["api", path])
+
+
+def gh_api_list(path: str, max_pages: int = 10):
+    """A paginated REST list (pages fetched explicitly: `--paginate` can stop silently)."""
+    sep = "&" if "?" in path else "?"
+    items: list = []
+    for page in range(1, max_pages + 1):
+        chunk = gh_api(f"{path}{sep}per_page=100&page={page}") or []
+        items += chunk
+        if len(chunk) < 100:
+            break
+    return items
+
+
+def repo_slug() -> str:
+    """owner/name from $GH_REPO or the origin remote URL (https, ssh or a local proxy path)."""
+    import os
+    env = os.environ.get("GH_REPO")
+    if env:
+        return env
+    url = run(["git", "remote", "get-url", "origin"]).strip()
+    m = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
+    if not m:
+        raise RuntimeError(f"can't work out owner/repo from origin URL {url!r}")
+    return f"{m.group(1)}/{m.group(2)}"
 
 
 # --- GitHub state --------------------------------------------------------------------------
@@ -121,12 +155,40 @@ def latest_marker(comments, kind):
     return found
 
 
-def pr_state(repo: str, pr: dict, cache: dict) -> dict:
-    n = pr["number"]
-    detail = gh_json(["pr", "view", str(n), "--json", "comments,reviews,files,commits"])
-    head = pr["headRefOid"]
-    files = [f["path"] for f in detail.get("files", [])]
-    commits = detail.get("commits", [])
+def check_rollup(repo: str, sha: str) -> list:
+    """Check runs and legacy commit statuses for a sha, shaped like GraphQL's statusCheckRollup."""
+    rollup = []
+    runs = gh_api(f"repos/{repo}/commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    for r in runs:
+        rollup.append({"status": r.get("status"), "conclusion": r.get("conclusion")})
+    for st in gh_api(f"repos/{repo}/commits/{sha}/status").get("statuses", []):
+        rollup.append({"__typename": "StatusContext", "state": st.get("state")})
+    return rollup
+
+
+def pr_state(repo: str, listed: dict, cache: dict) -> dict:
+    n = listed["number"]
+    full = gh_api(f"repos/{repo}/pulls/{n}")  # the list endpoint omits `mergeable`
+    head = full["head"]["sha"]
+    mergeable = {True: "MERGEABLE", False: "CONFLICTING"}.get(full.get("mergeable"), "UNKNOWN")
+    pr = {
+        "title": full["title"], "url": full["html_url"], "headRefName": full["head"]["ref"],
+        "baseRefName": full["base"]["ref"], "isDraft": full.get("draft", False),
+        "mergeable": mergeable, "body": full.get("body"),
+        "statusCheckRollup": check_rollup(repo, head),
+    }
+    detail = {
+        "files": [{"path": f["filename"]} for f in gh_api_list(f"repos/{repo}/pulls/{n}/files")],
+        "commits": [{"committedDate": (c.get("commit", {}).get("committer") or {}).get("date", "")}
+                    for c in gh_api_list(f"repos/{repo}/pulls/{n}/commits")],
+        "comments": [{"body": c.get("body", ""), "createdAt": c.get("created_at", ""), "url": c.get("html_url")}
+                     for c in gh_api_list(f"repos/{repo}/issues/{n}/comments")],
+        "reviews": [{"state": r.get("state"), "submittedAt": r.get("submitted_at", ""),
+                     "author": {"login": (r.get("user") or {}).get("login", "?")}}
+                    for r in gh_api_list(f"repos/{repo}/pulls/{n}/reviews")],
+    }
+    files = [f["path"] for f in detail["files"]]
+    commits = detail["commits"]
     last_commit_at = max((c.get("committedDate", "") for c in commits), default="")
 
     info = {
@@ -192,21 +254,23 @@ def classify(p: dict):
         return "wait-ci", "bookkeeping-only PR waiting for CI"
     review_ok = bool(rv and rv["result"] == "passed" and rv["current"])
     test_ok = bool(ts and ts["result"] == "passed" and ts["current"])
-    if not review_ok:
-        why = "review is for an older commit" if rv else "no review yet"
-        return "review", why
     if not test_ok:
         why = "test evidence is for an older commit" if ts else "no test evidence yet"
         return "test", why
+    if not review_ok and p["ci"] == "pending":
+        return "wait-ci", "tested; CI still running (the review needs it green)"
+    if not review_ok:
+        why = "review is for an older commit" if rv else "no review yet"
+        return "review", why
     if p["ci"] == "pending":
-        return "wait-ci", "reviewed and tested; CI still running"
+        return "wait-ci", "tested and reviewed; CI still running"
     if p["mergeable"] == "UNKNOWN":
-        return "wait-ci", "reviewed and tested; GitHub is still computing mergeability"
+        return "wait-ci", "tested and reviewed; GitHub is still computing mergeability"
     return "merge", "CI green, review passed, test evidence passed"
 
 
 def github_state(offline: bool):
-    out = {"available": False, "repo": None, "default_branch": None, "prs": [], "issues": [], "error": None,
+    out = {"available": False, "repo": None, "default_branch": None, "prs": [], "error": None,
            "task_pr_states": {}}
     if offline:
         out["error"] = "offline"
@@ -215,18 +279,13 @@ def github_state(offline: bool):
         out["error"] = "gh CLI not found"
         return out
     try:
-        repo = gh_json(["repo", "view", "--json", "nameWithOwner,defaultBranchRef"])
-        out["repo"] = repo["nameWithOwner"]
-        out["default_branch"] = repo["defaultBranchRef"]["name"]
-        prs = gh_json([
-            "pr", "list", "--state", "open", "--limit", "50", "--json",
-            "number,title,url,headRefName,baseRefName,headRefOid,isDraft,mergeable,statusCheckRollup,body",
-        ])
+        slug = repo_slug()
+        repo = gh_api(f"repos/{slug}")
+        out["repo"] = repo["full_name"]
+        out["default_branch"] = repo["default_branch"]
+        prs = gh_api_list(f"repos/{slug}/pulls?state=open")
         cache: dict = {}
         out["prs"] = [pr_state(out["repo"], pr, cache) for pr in prs]
-        out["issues"] = gh_json([
-            "issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,url,labels,createdAt",
-        ])
         out["available"] = True
     except Exception as e:  # report, don't crash: the skill decides what to do
         out["error"] = str(e)
@@ -235,7 +294,9 @@ def github_state(offline: bool):
 
 def pr_final_state(number: int):
     try:
-        return gh_json(["pr", "view", str(number), "--json", "state,mergedAt,url"])
+        pr = gh_api(f"repos/{repo_slug()}/pulls/{number}")
+        state = "MERGED" if pr.get("merged_at") else pr["state"].upper()  # open | closed
+        return {"state": state, "mergedAt": pr.get("merged_at"), "url": pr["html_url"]}
     except Exception:
         return None
 
@@ -315,20 +376,12 @@ def decide(lint_rep, summary, gh, git, task_prs):
     for p in by_stage("wait-ci"):
         return act("wait-ci", f"PR #{p['number']}", p["why"], pr=p["number"], url=p["url"])
 
-    # 9. triage issues
-    known = set(summary["known_github_issues"])
-    for issue in gh["issues"]:
-        labels = {l.get("name") for l in issue.get("labels", [])}
-        if issue["number"] not in known and not labels & {"wontfix", "duplicate", "invalid", "question"}:
-            return act("triage-issue", f"issue #{issue['number']}", issue["title"],
-                       issue=issue["number"], url=issue["url"])
-
-    # 10. decided decisions with nothing carrying them out
+    # 9. decided decisions with nothing carrying them out
     for d in summary["decided_decisions"]:
         if not d["blocks_tasks"]:
             return act("action-decision", d["path"], "decided, and no open task carries it out")
 
-    # 11/12. open decisions vs ready work
+    # 10/11. open decisions vs ready work
     ready = summary["ready"]
     best_ready = prio(ready[0]["priority"]) if ready else len(PRIORITIES) + 1
     task_by = {t["slug"]: t for t in summary["waiting"]}
@@ -347,7 +400,7 @@ def decide(lint_rep, summary, gh, git, task_prs):
     if ready:
         t = ready[0]
         return act("start-task", t["path"], f"top of the ready queue ({t['priority']})", task=t["slug"])
-    return act("idle", None, "nothing in flight, no issues to triage, ready queue empty"
+    return act("idle", None, "nothing in flight, ready queue empty"
                + ("; open decisions are waiting on a human" if summary["open_decisions"] else ""))
 
 
@@ -385,7 +438,7 @@ def build(offline: bool):
         "git": git,
         "factory": {k: summary[k] for k in (
             "counts", "in_review", "in_progress", "blocked", "decided_decisions", "open_decisions",
-            "ready", "waiting", "known_github_issues")},
+            "ready", "waiting")},
         "lint": {"errors": lint_rep.errors, "warnings": lint_rep.warnings},
     }
 
@@ -395,7 +448,7 @@ def print_text(s):
     print("FACTORY STATE")
     if gh["available"]:
         print(f"GitHub: {gh['repo']} (default branch {gh['default_branch']}) — "
-              f"{len(gh['prs'])} open PR(s), {len(gh['issues'])} open issue(s)")
+              f"{len(gh['prs'])} open PR(s)")
     else:
         print(f"GitHub: unavailable ({gh['error']})")
     print(f"Git: on {git.get('current_branch')}" + (f", {len(git['dirty'])} uncommitted change(s)" if git["dirty"] else ", clean"))
@@ -408,9 +461,6 @@ def print_text(s):
               f" task={p['task'] or '-'}  => {p['stage']}: {p['why']}")
     for b in git["orphan_branches"]:
         print(f"  branch {b['branch']}: {b['ahead']} commit(s) ahead, no PR")
-    tracked = set(f["known_github_issues"])
-    for i in gh["issues"]:
-        print(f"  issue #{i['number']} {i['title']}" + ("  (tracked)" if i["number"] in tracked else "  (untracked)"))
     c = f["counts"]
     print("Tasks: " + ", ".join(f"{v} {k}" for k, v in c["tasks"].items())
           + " | Decisions: " + ", ".join(f"{v} {k}" for k, v in c["decisions"].items()))

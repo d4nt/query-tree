@@ -1,6 +1,6 @@
 ---
 name: software-factory
-description: Move the QueryTree project forward by exactly one step. Reads the factory state (factory/tasks, factory/decisions) plus open GitHub PRs and issues, picks the most important next action (merge, fix, test, review, finish, triage, decide, start a task), does it, updates the factory files, and reports. Run it repeatedly; each run builds on the last.
+description: Move the QueryTree project forward by exactly one step. Reads the factory state (factory/tasks, factory/decisions) plus open GitHub PRs, picks the most important next action (merge, fix, test, review, finish, decide, start a task), does it, updates the factory files, and reports. Run it repeatedly; each run builds on the last.
 disable-model-invocation: true
 ---
 
@@ -8,6 +8,9 @@ disable-model-invocation: true
 
 The project is a state machine and this skill is `.next()`. Each run does **one** action, leaves
 the factory files and GitHub consistent, and reports. The next run picks up from there.
+
+Work comes only from the files in `factory/tasks` and `factory/decisions`. GitHub is used only
+for what those tasks produce: branches, PRs, CI, and the review and test markers.
 
 Read `factory/README.md` once per run if you haven't got it in context: it defines the task and
 decision file formats, the PR markers, and the merge rules this skill relies on. Follow
@@ -23,7 +26,7 @@ python factory/scripts/summarize.py       # if you need the wider picture
 ```
 
 `next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, review
-and test markers, human reviews), open issues and branches with no PR, and applies the priority
+and test markers, human reviews) and branches with no PR, and applies the priority
 rules ("pull from the right": finish what's in flight before starting anything new). Its `NEXT:`
 line is the action for this run.
 
@@ -62,7 +65,7 @@ work, and pass `model` explicitly:
 
 | Work | Who | Model |
 | --- | --- | --- |
-| reconcile, merge, fix-factory, wait-ci, triage-issue, ask/action-decision, idle | do it yourself | — |
+| reconcile, merge, fix-factory, wait-ci, ask/action-decision, idle | do it yourself | — |
 | **review** (always) | fresh `general-purpose` subagent | `opus` |
 | **start-task**, **finish**, **fix** with real code changes (more than a few lines, or touching engine / API / builder logic) | `general-purpose` subagent | `opus` |
 | small, mechanical fixes (a typo, one failing assertion, a docs link, a merge with trivial conflicts) | do it yourself | — |
@@ -90,14 +93,14 @@ Fix every lint error `next.py` listed (fix the file, never weaken the linter to 
 - Task whose PR was **closed without merging**: read the PR's closing comments; set the task back
   to `todo` (or `wontfix` if the PR says it won't be done), clear `pr`, note why.
 - Decided decision whose tasks are all done: `status: implemented`.
-Bookkeeping commit. Close linked GitHub issues if the merge didn't (comment with the PR link).
+Bookkeeping commit.
 
 ### merge
 1. Re-check right before merging: `gh pr view N --json mergeable,statusCheckRollup,headRefOid`
    still green and the head still matches the review/test markers.
 2. Merge: `gh pr merge N --squash --delete-branch` for `task/*` and bookkeeping branches. For a
    long-lived branch with curated history (e.g. `phase-*`), use `--merge` instead.
-3. Then do the **reconcile** bookkeeping for its task (done, decisions, issues) in the same run;
+3. Then do the **reconcile** bookkeeping for its task (done, decisions) in the same run;
    that is part of finishing the merge.
 
 ### fix
@@ -154,17 +157,6 @@ Watch the checks (`gh pr checks N --watch`, at most ~15 minutes). If they finish
 again and carry out the action it now gives (usually `merge` or `fix`); that still counts as this run's one step.
 If they don't finish, report that and stop.
 
-### triage-issue
-Read the issue (`gh issue view N --comments`). Then:
-- Create one or more task files (`python factory/scripts/new.py task "<title>" --initiative <slug> --issue N`),
-  fill in Context (with a link to the issue) and Acceptance criteria, choose a priority (bugs that
-  lose data, break security or block a core flow: p1).
-- If it needs a product choice first, also create a decision file (`new.py decision ... --issue N --task <slug>`)
-  and list it in the task's `decisions`.
-- If it's a question, duplicate or out of scope, don't create a task: answer or comment on the issue,
-  and label it (`question`, `duplicate`, `wontfix`) so it isn't triaged again.
-Bookkeeping commit, then comment on the issue with the file path(s) that track it.
-
 ### action-decision
 A decided decision with no open task carrying it out:
 - If code, config or docs must change: create the task(s) that do it (linked both ways), or, if
@@ -195,8 +187,8 @@ recommendation first marked "(Recommended)".
    or conventions change. Run the relevant test suites locally until green.
 5. Set the task to `in-review` with `pr:` (open the PR first, then commit the number), push, and
    open the PR: `gh pr create --base <default> --title "<task title>" --body-file <file>`. Body:
-   `Task: factory/tasks/<slug>.md`, summary of the change, how it was tested locally,
-   `Closes #N` for each linked issue, and the attribution line.
+   `Task: factory/tasks/<slug>.md`, summary of the change, how it was tested locally, and the
+   attribution line.
 Don't review or post test evidence on your own PR in the same run; later runs do that.
 
 ### idle
@@ -207,7 +199,7 @@ if you noticed gaps (don't create them unasked).
 
 Finish every run with a short report to the user:
 
-- **Did:** the action and its target, in one or two sentences, with links (PR, issue, file paths).
+- **Did:** the action and its target, in one or two sentences, with links (PR, file paths).
 - **Why:** the state that made this the next step (from `next.py`).
 - **Changed:** files and status transitions (e.g. `fix-next-24-hours-filter: todo → in-review, PR #12`), commits pushed.
 - **Verified:** what you ran and the result; anything you couldn't verify.

@@ -3,8 +3,9 @@
 `factory/` holds the project's plan, kept as plain files so people and agents work from the same
 state: **tasks** (work to do), **decisions** (choices made or still open), the **scripts** that
 check and summarise them. The `/software-factory` skill
-(`.claude/skills/software-factory/`) reads this state and GitHub, and moves the project one step
-forward each time it runs.
+(`.claude/skills/software-factory/`) reads this state and its PRs on GitHub, and moves the project
+one step forward each time it runs. The `/issue-bot` skill (`.claude/skills/issue-bot/`) looks after
+GitHub issues and turns the ones that need work into tasks here (see *GitHub issues* below).
 
 ```
 factory/
@@ -16,6 +17,7 @@ factory/
     summarize.py   # what's in flight, open decisions, the ready queue
     next.py        # the state machine: factory + GitHub + git -> the ONE next action
     new.py         # create a task or decision from the template
+    issues.py      # open GitHub issues and what /issue-bot should do about each
     factory_lib.py # shared loader / front-matter parser (standard library only)
 ```
 
@@ -27,6 +29,7 @@ python factory/scripts/next.py               # what /software-factory would do n
 python factory/scripts/lint.py               # validate (--strict fails on warnings too)
 python factory/scripts/new.py task "Title" --initiative engine-review --priority p2
 python factory/scripts/new.py decision "Title" --task some-task
+python factory/scripts/issues.py             # issue triage state (--json, --ensure-labels)
 ```
 
 ## Tasks — `factory/tasks/<slug>.md`
@@ -68,7 +71,8 @@ Why it matters, what we know, links.
 A task is **ready** when it's `todo`, everything in `depends_on` is done, and none of its
 `decisions` is still open. The ready queue is ordered by priority, then phase, then slug.
 
-**Initiatives** in use: `api`, `engine-review` (Phase 4), `release` (Phase 5: ops, docs, 1.0).
+**Initiatives** in use: `api`, `engine-review` (Phase 4), `release` (Phase 5: ops, docs, 1.0),
+`issues` (work from GitHub issues that fits no other initiative).
 Add a new one by using a new slug; mention it here.
 
 A task should fit one focused PR. If it doesn't, split it into several tasks linked with `depends_on`.
@@ -105,7 +109,7 @@ records the answer once a human gives it, but never marks a decision `decided` o
 ## How work flows through GitHub
 
 - **One task, one branch, one PR**: branch `task/<slug>`, PR body contains `Task: factory/tasks/<slug>.md`
-  (and `Closes #N` for linked issues). The PR branch sets the task to `in-review` with its `pr` number.
+  The PR branch sets the task to `in-review` with its `pr` number.
 - **Review and test evidence** are PR comments with a machine-readable marker naming the commit they cover:
 
   ```
@@ -118,7 +122,7 @@ records the answer once a human gives it, but never marks a decision `decided` o
   A human "Request changes" review also blocks merging until it's addressed and re-reviewed.
 - **Merge** needs: green CI, no conflicts, current review `passed`, current test evidence `passed`.
   PRs that only touch `factory/` (bookkeeping) need only green CI.
-- **Bookkeeping** (status updates after a merge, new task files from issues, recorded decisions)
+- **Bookkeeping** (status updates after a merge, task files from issue triage, recorded decisions)
   touches only `factory/`. It is committed straight to the default branch, or, if that branch is
   protected, through a small factory-only PR.
 
@@ -138,10 +142,31 @@ flight before starting new work):
 | 6 | `review` | a PR has no current review |
 | 7 | `finish` | a draft PR, an in-progress task, or a branch with commits but no PR |
 | 8 | `wait-ci` | a PR's only missing piece is CI still running |
-| 9 | `triage-issue` | an open GitHub issue isn't linked from any task or decision |
-| 10 | `action-decision` | a decided decision has no task carrying it out |
-| 11 | `ask-decision` | an open decision blocks work at least as important as the best ready task |
-| 12 | `start-task` | the top of the ready queue |
-| 13 | `idle` | nothing to do |
+| 9 | `action-decision` | a decided decision has no task carrying it out |
+| 10 | `ask-decision` | an open decision blocks work at least as important as the best ready task |
+| 11 | `start-task` | the top of the ready queue |
+| 12 | `idle` | nothing to do |
 
 The rules live in `scripts/next.py` (its docstring is the reference). If you change them, update this table.
+
+## GitHub issues — `/issue-bot`
+
+`/software-factory` takes its work only from the files above. GitHub issues are handled by
+`/issue-bot`, which never changes code: it writes only `factory/tasks/` and `factory/decisions/`
+files, comments on issues, and labels and closes them. Each run it runs `scripts/issues.py` to find
+new issues, new comments since its last comment, and waits that have run out. It tries to
+reproduce reports against a local QueryTree and moves each issue to one end state:
+
+| End state | Label | Issue |
+|---|---|---|
+| Moved to backlog: reproduced or agreed, task written with expected behaviour, acceptance criteria and priority | `backlog` | stays open until the task is done, then closed with a link to the PR |
+| Won't do: valid but out of scope (the maintainer's call, via a decision file or an issue comment) | `wontfix` | closed, not planned |
+| Cannot reproduce: not reproducible or not understandable from the information given | `cannot-reproduce` | closed, not planned |
+| No response: we asked, no reply within 30 days (one reminder after 14) | `no-response` | closed, not planned |
+| Spam: advertising, link farming, phishing, gibberish (never a genuine but poor report) | `spam` | closed, not planned, locked; no comment |
+
+On the way there an issue is `triage`, `waiting-on-reporter` or `waiting-on-decision`, and gets kind
+labels (`bug`, `enhancement`, `question`, …) and area labels (`ui`, `api`, `engine`, `database`,
+`scheduling`, `deployment`, `security`, `accessibility`). The bot's comments start with an
+`<!-- issue-bot:<kind> -->` marker; that marker is all the state it keeps. A task or decision
+records the issues it came from in `github_issue`.

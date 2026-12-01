@@ -20,11 +20,13 @@ The first rule that matches wins:
      6. review           open PR: no review for its head commit
      7. finish           a draft PR, an in-progress task, or a branch with commits and no PR
      8. wait-ci          open PR whose only missing piece is CI still running
-     9. triage-issue     an open GitHub issue that no task or decision links to
-    10. action-decision  a decided decision with no open tasks carrying it out
-    11. ask-decision     an open decision blocks a task at least as important as the best ready task
-    12. start-task       the first task in the ready queue (see summarize.py)
-    13. idle             nothing to do
+     9. action-decision  a decided decision with no open tasks carrying it out
+    10. ask-decision     an open decision blocks a task at least as important as the best ready task
+    11. start-task       the first task in the ready queue (see summarize.py)
+    12. idle             nothing to do
+
+Work comes only from factory/ files. GitHub issues are not read here: /issue-bot triages them
+into task and decision files.
 
 Review / test evidence are PR comments containing a marker (the factory skill writes them):
 
@@ -206,7 +208,7 @@ def classify(p: dict):
 
 
 def github_state(offline: bool):
-    out = {"available": False, "repo": None, "default_branch": None, "prs": [], "issues": [], "error": None,
+    out = {"available": False, "repo": None, "default_branch": None, "prs": [], "error": None,
            "task_pr_states": {}}
     if offline:
         out["error"] = "offline"
@@ -224,9 +226,6 @@ def github_state(offline: bool):
         ])
         cache: dict = {}
         out["prs"] = [pr_state(out["repo"], pr, cache) for pr in prs]
-        out["issues"] = gh_json([
-            "issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,url,labels,createdAt",
-        ])
         out["available"] = True
     except Exception as e:  # report, don't crash: the skill decides what to do
         out["error"] = str(e)
@@ -315,20 +314,12 @@ def decide(lint_rep, summary, gh, git, task_prs):
     for p in by_stage("wait-ci"):
         return act("wait-ci", f"PR #{p['number']}", p["why"], pr=p["number"], url=p["url"])
 
-    # 9. triage issues
-    known = set(summary["known_github_issues"])
-    for issue in gh["issues"]:
-        labels = {l.get("name") for l in issue.get("labels", [])}
-        if issue["number"] not in known and not labels & {"wontfix", "duplicate", "invalid", "question"}:
-            return act("triage-issue", f"issue #{issue['number']}", issue["title"],
-                       issue=issue["number"], url=issue["url"])
-
-    # 10. decided decisions with nothing carrying them out
+    # 9. decided decisions with nothing carrying them out
     for d in summary["decided_decisions"]:
         if not d["blocks_tasks"]:
             return act("action-decision", d["path"], "decided, and no open task carries it out")
 
-    # 11/12. open decisions vs ready work
+    # 10/11. open decisions vs ready work
     ready = summary["ready"]
     best_ready = prio(ready[0]["priority"]) if ready else len(PRIORITIES) + 1
     task_by = {t["slug"]: t for t in summary["waiting"]}
@@ -347,7 +338,7 @@ def decide(lint_rep, summary, gh, git, task_prs):
     if ready:
         t = ready[0]
         return act("start-task", t["path"], f"top of the ready queue ({t['priority']})", task=t["slug"])
-    return act("idle", None, "nothing in flight, no issues to triage, ready queue empty"
+    return act("idle", None, "nothing in flight, ready queue empty"
                + ("; open decisions are waiting on a human" if summary["open_decisions"] else ""))
 
 
@@ -385,7 +376,7 @@ def build(offline: bool):
         "git": git,
         "factory": {k: summary[k] for k in (
             "counts", "in_review", "in_progress", "blocked", "decided_decisions", "open_decisions",
-            "ready", "waiting", "known_github_issues")},
+            "ready", "waiting")},
         "lint": {"errors": lint_rep.errors, "warnings": lint_rep.warnings},
     }
 
@@ -395,7 +386,7 @@ def print_text(s):
     print("FACTORY STATE")
     if gh["available"]:
         print(f"GitHub: {gh['repo']} (default branch {gh['default_branch']}) — "
-              f"{len(gh['prs'])} open PR(s), {len(gh['issues'])} open issue(s)")
+              f"{len(gh['prs'])} open PR(s)")
     else:
         print(f"GitHub: unavailable ({gh['error']})")
     print(f"Git: on {git.get('current_branch')}" + (f", {len(git['dirty'])} uncommitted change(s)" if git["dirty"] else ", clean"))
@@ -408,9 +399,6 @@ def print_text(s):
               f" task={p['task'] or '-'}  => {p['stage']}: {p['why']}")
     for b in git["orphan_branches"]:
         print(f"  branch {b['branch']}: {b['ahead']} commit(s) ahead, no PR")
-    tracked = set(f["known_github_issues"])
-    for i in gh["issues"]:
-        print(f"  issue #{i['number']} {i['title']}" + ("  (tracked)" if i["number"] in tracked else "  (untracked)"))
     c = f["counts"]
     print("Tasks: " + ", ".join(f"{v} {k}" for k, v in c["tasks"].items())
           + " | Decisions: " + ", ".join(f"{v} {k}" for k, v in c["decisions"].items()))

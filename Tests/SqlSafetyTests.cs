@@ -337,9 +337,46 @@ namespace QueryTree.Engine.Tests
         {
             foreach (var type in Dialects)
             {
-                var ex = Assert.Throws<QueryDefinitionException>(() => new Query(type, Json(Table(table: table)), Tables));
+                // Refused when the node's SQL is built, not when the graph is loaded.
+                var query = new Query(type, Json(Table(table: table), Filter(1, "EqualTo", "a")), Tables);
+                foreach (Action build in new Action[]
+                {
+                    () => query.GetSql("t1"), () => query.GetCommand("t1", 0, 10),
+                    () => query.GetRowCountSql("t1"), () => query.GetRowCountCommand("t1"),
+                    () => query.GetCommand("f1", 0, 10), () => query.GetRowCountCommand("f1"),
+                })
+                {
+                    var ex = Assert.Throws<QueryDefinitionException>(build);
+                    Assert.Contains("does not exist", ex.Message);
+                }
+            }
+        }
+
+        [Fact]
+        public void OrphanNodeOnUnknownTable_DoesNotBreakOtherNodes()
+        {
+            foreach (var type in Dialects)
+            {
+                // A leftover node on a dropped/renamed table, not an input of the selected node.
+                var json = Json(Table("t1"), Filter(1, "EqualTo", "a", id: "f1", input: "t1"), Table("old", table: "dropped_table"));
+                var query = new Query(type, json, Tables);
+
+                var fetch = query.GetCommand("f1", 0, 10);
+                Assert.DoesNotContain("dropped_table", fetch.Sql);
+                Assert.DoesNotContain("dropped_table", query.GetRowCountCommand("f1").Sql);
+                Assert.DoesNotContain("dropped_table", query.GetSql("t1"));
+
+                var ex = Assert.Throws<QueryDefinitionException>(() => query.GetCommand("old", 0, 10));
                 Assert.Contains("does not exist", ex.Message);
             }
+        }
+
+        [Fact]
+        public void UnknownSelectedNode_IsRefused()
+        {
+            var query = new Query(DatabaseType.PostgreSQL, Json(Table()), Tables);
+            Assert.Throws<QueryDefinitionException>(() => query.GetCommand("nope", 0, 10));
+            Assert.Throws<QueryDefinitionException>(() => query.GetRowCountCommand("nope"));
         }
 
         [Fact]

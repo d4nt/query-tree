@@ -651,20 +651,25 @@ namespace QueryTree.Managers
 
                 bool logQueries = _config.GetValue<bool>("LogQueries", false);
 
-                Engine.Query engine;
+                Engine.EngineCommand fetchCommand, countCommand;
                 try
                 {
-                    engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+                    // Build both commands before running either: a definition the engine
+                    // refuses is the report's fault, not the database's.
+                    var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+                    fetchCommand = engine.GetCommand(nodeId, startRow, rowCount);
+                    countCommand = engine.GetRowCountCommand(nodeId);
                 }
                 catch (Engine.QueryDefinitionException e)
                 {
-                    // Refused before any SQL ran: unsafe node ids, a table not in the schema, ...
+                    // Refused before any SQL ran: unsafe node ids, a table not in the schema,
+                    // a selected node that isn't in the graph, ...
                     definitionError = e.Message;
                     return;
                 }
 
                 // User-typed values are bind parameters (GetCommand), never part of the SQL text.
-                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetCommand(nodeId, startRow, rowCount)))
+                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, fetchCommand))
                 {
                     using (var reader = cmd.ExecuteReader())
                     {
@@ -699,7 +704,7 @@ namespace QueryTree.Managers
                     }
                 }
 
-                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, engine.GetRowCountCommand(nodeId)))
+                using (var cmd = DbManager.CreateCommand(connection.Type, dbCon, countCommand))
                 {
                     // we don't know if the scalar will be an int/long/other so we have to convert to avoid an unboxing error
                     data.RowCount = (long)Convert.ChangeType(cmd.ExecuteScalar(), typeof(long));

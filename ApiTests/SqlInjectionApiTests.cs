@@ -360,6 +360,41 @@ namespace QueryTree.ApiTests
             }
             AssertDataIntact();
         }
+        [Fact]
+        public async Task Results_ForStoredDefinitionWithUnknownSelectedNode_Returns422()
+        {
+            int connectionId = await SignInWithConnectionAsync();
+            int queryId = StoreQuery(connectionId, Definition(Nodes(Table()), "nope"));
+
+            using (var results = await _client.GetAsync($"/api/v1/queries/{queryId}/results"))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, results.StatusCode);
+                Assert.Equal("invalid_definition", await ErrorCode(results));
+            }
+            AssertDataIntact();
+        }
+
+        [Fact]
+        public async Task Results_WithOrphanNodeOnUnknownTable_StillRun()
+        {
+            int connectionId = await SignInWithConnectionAsync();
+            var nodes = Nodes(Table(), Table("old", table: "dropped_table"));
+            int queryId = StoreQuery(connectionId, Definition(nodes, "t1"));
+
+            using (var results = await _client.GetAsync($"/api/v1/queries/{queryId}/results"))
+            {
+                Assert.Equal(3, (await Rows(results)).Count);
+            }
+
+            int brokenId = StoreQuery(connectionId, Definition(nodes, "old"));
+            using (var results = await _client.GetAsync($"/api/v1/queries/{brokenId}/results"))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, results.StatusCode);
+                Assert.Equal("invalid_definition", await ErrorCode(results));
+            }
+            AssertDataIntact();
+        }
+
         // ------------------------------------------------------------------ connection strings
 
         [Fact]

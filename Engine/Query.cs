@@ -112,7 +112,31 @@ namespace QueryTree.Engine
             var node = Nodes.FirstOrDefault(n => n != null && n.ClientId == nodeId);
             if (node == null)
                 throw new QueryDefinitionException("The selected node does not exist in this report.");
+
+            // Refuse a table missing from the schema before any SQL is built for this node
+            // (downstream nodes would otherwise index into its empty column list).
+            EnsureTablesExist(node, new HashSet<NodeBase>());
             return node;
+        }
+
+        private static void EnsureTablesExist(NodeBase node, HashSet<NodeBase> visited)
+        {
+            if (node == null || !visited.Add(node)) return;
+
+            if (node is DatabaseTableNode table)
+            {
+                table.EnsureTableExists();
+            }
+            else if (node is DataProcessorNode processor && processor.Inputs != null && processor.InputDict != null)
+            {
+                foreach (var inputId in processor.Inputs)
+                {
+                    if (processor.InputDict.TryGetValue(inputId, out var input))
+                    {
+                        EnsureTablesExist(input, visited);
+                    }
+                }
+            }
         }
 
         private void UseValues(SqlValues values)

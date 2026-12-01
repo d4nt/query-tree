@@ -13,15 +13,19 @@ namespace QueryTree.Engine
 
 			Columns = new List<string>();
 			ColumnTypes = new List<string>();
+			TableMissing = false;
 
 			if (Table.Length == 0) return; // not configured yet
 
 			// The table name is quoted in the SQL, but it must also be one the schema
-			// introspection reported: an unknown name never reaches the database.
+			// introspection reported: an unknown name never reaches the database. Only
+			// record it here; the error is raised when this node's SQL is built, so a
+			// leftover node on a dropped table doesn't break unrelated nodes.
 			var table = tables.FirstOrDefault(t => t.DisplayName == Table);
 			if (table == null)
 			{
-				throw new QueryDefinitionException("The table '" + Table + "' does not exist in this database.");
+				TableMissing = true;
+				return;
 			}
 
 			foreach (var column in table.Columns)
@@ -102,8 +106,22 @@ namespace QueryTree.Engine
             return sql.ToString();
         }
 
+        /// <summary>True when <see cref="Table"/> is not in the schema passed to <see cref="Configure"/>.</summary>
+        public bool TableMissing { get; private set; }
+
+        /// <summary>Throws <see cref="QueryDefinitionException"/> if the table isn't in the schema.</summary>
+        public void EnsureTableExists()
+        {
+            if (TableMissing)
+            {
+                throw new QueryDefinitionException("The table '" + Table + "' does not exist in this database.");
+            }
+        }
+
         public string GetDatabaseTable()
         {
+            EnsureTableExists();
+
             // '[schema].[table]' / '"schema"."table"' / '`table`', escaping the closing quote
             // character inside each part.
             return SqlDialect.QuoteTableName(DatabaseType, Table);

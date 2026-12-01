@@ -136,6 +136,7 @@ namespace QueryTree.ApiTests
             "t1]",
             "x/*",
             "ünï",
+            "t1\n",
         };
 
         public static IEnumerable<object[]> UnsafeIdData() => UnsafeIds.Select(id => new object[] { id });

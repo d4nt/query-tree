@@ -23,7 +23,7 @@ namespace QueryTree.Engine
         /// <summary>Longest id: PostgreSQL truncates names at 63 bytes and "node_" + "_with_row_num" take 18.</summary>
         public const int MaxNodeIdLength = 40;
 
-        private static readonly Regex SafeId = new Regex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant);
+        private static readonly Regex SafeId = new Regex(@"\A[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant); // \z: "$" would accept a trailing "\n"
 
         /// <summary>True when <paramref name="id"/> can be written into an unquoted SQL alias.</summary>
         public static bool IsSafeNodeId(string id)

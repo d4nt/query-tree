@@ -106,9 +106,12 @@ namespace QueryTree.Engine
     }
 
     /// <summary>
-    /// Collects the user-typed values one SQL text needs. In parameter mode each distinct
-    /// value becomes a named bind parameter (<c>@qtp0</c>, <c>@qtp1</c>, …); in display
+    /// Collects the user-typed values one SQL text needs. In parameter mode each use of a
+    /// value becomes its own named bind parameter (<c>@qtp0</c>, <c>@qtp1</c>, …); in display
     /// mode the value is written as a dialect string literal instead.
+    /// Values are deliberately not shared between uses: PostgreSQL parameters are sent untyped
+    /// and the server infers one type per parameter, so a value compared with both a text and a
+    /// date column must be two parameters.
     /// </summary>
     public sealed class SqlValues
     {
@@ -116,7 +119,6 @@ namespace QueryTree.Engine
 
         private readonly DatabaseType _type;
         private readonly bool _inline;
-        private readonly Dictionary<string, string> _names = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly List<KeyValuePair<string, string>> _parameters = new List<KeyValuePair<string, string>>();
 
         public SqlValues(DatabaseType type, bool inline)
@@ -133,13 +135,8 @@ namespace QueryTree.Engine
         {
             if (_inline) return SqlDialect.StringLiteral(_type, value);
 
-            value = value ?? "";
-            if (!_names.TryGetValue(value, out var name))
-            {
-                name = ParameterPrefix + _parameters.Count.ToString(CultureInfo.InvariantCulture);
-                _names[value] = name;
-                _parameters.Add(new KeyValuePair<string, string>(name, value));
-            }
+            var name = ParameterPrefix + _parameters.Count.ToString(CultureInfo.InvariantCulture);
+            _parameters.Add(new KeyValuePair<string, string>(name, value ?? ""));
             return name;
         }
     }

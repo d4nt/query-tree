@@ -77,12 +77,20 @@ namespace QueryTree.Engine.Tests
         {
             var query = new Query(type, Json(Table(), Filter(1, "EqualTo", payload)), Tables);
 
-            foreach (var command in new[] { query.GetCommand("f1", 0, 10), query.GetRowCountCommand("f1") })
+            var fetch = query.GetCommand("f1", 0, 10);
+            var parameter = Assert.Single(fetch.Parameters);
+            Assert.Equal("@qtp0", parameter.Key);
+
+            // The SQL Server / PostgreSQL row count renders the node twice (WITH list + COUNT
+            // subquery); each use gets its own parameter.
+            foreach (var command in new[] { fetch, query.GetRowCountCommand("f1") })
             {
-                var parameter = Assert.Single(command.Parameters);
-                Assert.Equal("@qtp0", parameter.Key);
-                Assert.Equal(payload, parameter.Value);          // verbatim: quotes, backslashes, --, unicode
-                Assert.Contains("@qtp0", command.Sql);
+                Assert.NotEmpty(command.Parameters);
+                foreach (var p in command.Parameters)
+                {
+                    Assert.Equal(payload, p.Value);              // verbatim: quotes, backslashes, --, unicode
+                    Assert.Contains(p.Key, command.Sql);
+                }
                 if (payload.Length > 0) Assert.DoesNotContain(payload, command.Sql);
             }
         }
@@ -195,13 +203,32 @@ namespace QueryTree.Engine.Tests
             Assert.Contains("Column_4 > @qtp0", command.Sql);
         }
 
-        [Fact]
-        public void FilterValue_SameValueTwice_SharesOneParameter()
+        [Theory]
+        [InlineData(DatabaseType.SQLServer)]
+        [InlineData(DatabaseType.PostgreSQL)]
+        [InlineData(DatabaseType.MySQL)]
+        public void FilterValue_SameValueTwice_GetsOneParameterPerUse(DatabaseType type)
         {
             // Two chained filters with the same value (the SPA stores multi-condition filters as chains).
             var json = Json(Table(), Filter(1, "EqualTo", "x'y"), Filter(5, "DoesNotEqual", "x'y", id: "f2", input: "f1"));
+            var command = new Query(type, json, Tables).GetCommand("f2");
+            Assert.Equal(new[] { "@qtp0", "@qtp1" }, command.Parameters.Select(p => p.Key));
+            Assert.All(command.Parameters, p => Assert.Equal("x'y", p.Value));
+            Assert.Contains("@qtp0", command.Sql);
+            Assert.Contains("@qtp1", command.Sql);
+        }
+
+        [Fact]
+        public void FilterValue_SameValueOnTextAndDateColumns_PostgreSQL_UsesSeparateParameters()
+        {
+            // PostgreSQL infers one type per (untyped) parameter: sharing one between a text and a
+            // date comparison fails with "operator does not exist: date >= text".
+            var json = Json(Table(), Filter(1, "EqualTo", "2024-01-01"), Filter(4, "GreaterThanOrEqualTo", "2024-01-01", id: "f2", input: "f1"));
             var command = new Query(DatabaseType.PostgreSQL, json, Tables).GetCommand("f2");
-            Assert.Equal("x'y", Assert.Single(command.Parameters).Value);
+            Assert.Equal(2, command.Parameters.Count);
+            Assert.Equal(2, command.Parameters.Select(p => p.Key).Distinct().Count());
+            Assert.All(command.Parameters, p => Assert.Equal("2024-01-01", p.Value));
+            Assert.Contains("Column_4 >= @qtp1", command.Sql);
         }
 
         [Theory]
@@ -335,6 +362,9 @@ namespace QueryTree.Engine.Tests
         [InlineData("a/*")]
         [InlineData("ünï")]
         [InlineData("")]
+        [InlineData("abc\n")]
+        [InlineData("abc\r\n")]
+        [InlineData("\nabc")]
         [InlineData("a_with_row_num")]
         [InlineData("A-WITH-ROW-NUM")]
         [InlineData("12345678901234567890123456789012345678901")] // 41 characters

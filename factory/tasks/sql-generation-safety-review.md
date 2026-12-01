@@ -34,3 +34,4 @@ every place user-controlled text reaches SQL, and how it is escaped in each dial
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4). Feeds `security-review`.
 - 2026-12-01: started on branch task/sql-generation-safety-review.
 - 2026-12-01: PR #4 opened; implementation + tests done. Needs review, test evidence (incl. E2E on seeded PostgreSQL).
+- 2026-12-01: review changes addressed (B1 one parameter per use, B2 id regex \z); awaiting re-review.

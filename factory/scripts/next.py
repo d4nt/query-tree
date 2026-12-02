@@ -11,33 +11,42 @@ The first rule that matches wins:
      1. fix-factory      lint.py reports errors in factory/ files
      2. reconcile        a task's PR was merged/closed but the task wasn't updated, or a decided
                          decision's tasks are all done (mark it implemented)
-     3. merge            open PR: CI green, mergeable, review PASSED and test evidence PASSED for
-                         its head commit, no human change request outstanding
-                         (a PR touching only factory/ needs only green CI)
-     4. fix              open PR: CI failing, merge conflict, review CHANGES REQUESTED, test
-                         evidence FAILED, or a human requested changes and nothing was pushed since
-     5. test             open PR: no test evidence for its head commit
-     6. review           open PR: tested, but no review for its head commit (the final gate: a
-                         passed review is followed by the merge in the same run)
-     7. finish           a draft PR, an in-progress task, or a branch with commits and no PR
-     8. wait-ci          open PR whose only missing piece is CI still running
-     9. action-decision  a decided decision with no open tasks carrying it out
-    10. ask-decision     an open decision blocks a task at least as important as the best ready task
-    11. start-task       the first task in the ready queue (see summarize.py)
-    12. idle             nothing to do
+     3. merge            open PR: the Defence's latest verdict is PASSED for its head commit, CI
+                         green, mergeable, no human change request outstanding (normally the
+                         Defence merges in the run that passes it; this catches a merge left over,
+                         e.g. CI was still running). A PR touching only factory/ needs only green CI
+     4. fix              open PR, Prosecution's turn: CI failing, merge conflict, a human requested
+                         changes and nothing was pushed since, the Defence's latest verdict is
+                         CHANGES REQUESTED with no evidence posted after it, the Prosecution's own
+                         latest evidence FAILED, or there is no evidence and no verdict at all
+     5. review           open PR, Defence's turn: evidence posted after its latest verdict (or no
+                         verdict yet), or commits pushed after a PASSED verdict
+     6. finish           a draft PR, an in-progress task, or a branch with commits and no PR
+     7. wait-ci          open PR whose only missing piece is CI still running
+     8. action-decision  a decided decision with no open tasks carrying it out
+     9. ask-decision     an open decision blocks a task at least as important as the best ready task
+    10. start-task       the first task in the ready queue (see summarize.py)
+    11. idle             nothing to do
+
+Turns: start-task, finish and fix are the Prosecution (introduce the change and bring the complete
+evidence for it in one run); review and merge are the Defence (judge the change and the evidence,
+ask for everything it still needs in one list, and merge once satisfied). Whoever spoke last, the
+other side moves.
 
 Work comes only from factory/ files. GitHub issues are not read here: /issue-bot triages them
 into task and decision files.
 
-Review / test evidence are PR comments containing a marker (the factory skill writes them):
+Evidence and verdicts are PR comments containing a marker (the factory skill writes them):
 
-    <!-- factory:review result=passed sha=<head sha> -->
-    <!-- factory:review result=changes-requested sha=<head sha> -->
-    <!-- factory:test result=passed sha=<head sha> -->
-    <!-- factory:test result=failed sha=<head sha> -->
+    <!-- factory:evidence result=passed sha=<head sha> -->            Prosecution
+    <!-- factory:evidence result=failed sha=<head sha> -->            Prosecution (couldn't get it green)
+    <!-- factory:review result=passed sha=<head sha> -->              Defence
+    <!-- factory:review result=changes-requested sha=<head sha> -->   Defence
 
-A marker counts for the PR's current head when its sha IS the head, or when every commit after it
-touches only factory/ files (bookkeeping doesn't invalidate a review).
+`factory:test` markers from before the Prosecution/Defence process count as evidence.
+Turns are decided by the order of the comments. A PASSED verdict allows a merge while its sha is the
+head, or when every commit after it touches only factory/ files; commits after it give the Defence
+another turn to judge the delta (it needn't start again from zero).
 """
 
 from __future__ import annotations
@@ -55,7 +64,7 @@ import summarize as summarize_mod
 
 REPO_ROOT = FACTORY.parent
 MARKER_RE = re.compile(
-    r"<!--\s*factory:(review|test)\s+result=(passed|changes-requested|failed)\s+sha=([0-9a-fA-F]{7,40})\s*-->"
+    r"<!--\s*factory:(review|evidence|test)\s+result=(passed|changes-requested|failed)\s+sha=([0-9a-fA-F]{7,40})\s*-->"
 )
 TASK_REF_RE = re.compile(r"factory/tasks/([a-z0-9]+(?:-[a-z0-9]+)*)\.md")
 CI_FAIL = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "ERROR", "STARTUP_FAILURE", "STALE"}
@@ -146,12 +155,15 @@ def factory_only_since(repo: str, sha: str, head: str, cache: dict) -> bool:
     return cache[key]
 
 
-def latest_marker(comments, kind):
-    found = None
+def markers(comments, kinds) -> list[dict]:
+    """Markers of the given kinds, oldest first. `test` (the old process) counts as `evidence`."""
+    found = []
     for c in sorted(comments, key=lambda c: c.get("createdAt", "")):
         for m in MARKER_RE.finditer(c.get("body", "")):
-            if m.group(1) == kind:
-                found = {"result": m.group(2), "sha": m.group(3), "at": c.get("createdAt"), "url": c.get("url")}
+            kind = "evidence" if m.group(1) == "test" else m.group(1)
+            if kind in kinds:
+                found.append({"kind": kind, "result": m.group(2), "sha": m.group(3),
+                              "at": c.get("createdAt"), "url": c.get("url")})
     return found
 
 
@@ -207,11 +219,16 @@ def pr_state(repo: str, listed: dict, cache: dict) -> dict:
     m = TASK_REF_RE.search(pr.get("body") or "") or re.match(r"^task/([a-z0-9-]+)$", pr["headRefName"])
     info["task"] = m.group(1) if m else None
 
-    for kind in ("review", "test"):
-        mk = latest_marker(detail.get("comments", []), kind)
+    comments = detail.get("comments", [])
+    verdicts = markers(comments, {"review"})
+    evidence = markers(comments, {"evidence"})
+    for kind, found in (("review", verdicts), ("evidence", evidence)):
+        mk = found[-1] if found else None
         if mk:
             mk["current"] = factory_only_since(repo, mk["sha"], head, cache)
         info[kind] = mk
+    # Defence rounds so far: how many times it has asked for changes.
+    info["rounds"] = sum(1 for v in verdicts if v["result"] == "changes-requested")
 
     # Human GitHub reviews: latest per author.
     latest = {}
@@ -231,8 +248,9 @@ def pr_state(repo: str, listed: dict, cache: dict) -> dict:
 
 
 def classify(p: dict):
-    """Returns (stage, reason). Stages: merge, fix, test, review, finish, wait-ci, wait-human."""
-    rv, ts = p["review"], p["test"]
+    """Returns (stage, reason). Stages: merge, fix, review, finish, wait-ci, wait-human.
+    fix = the Prosecution's turn, review = the Defence's turn."""
+    rv, ev = p["review"], p["evidence"]
     if p["draft"]:
         return "finish", "draft PR"
     if p["mergeable"] == "CONFLICTING":
@@ -242,31 +260,38 @@ def classify(p: dict):
     hc = p["human_changes_requested"]
     if any(not h["pushed_since"] for h in hc):
         return "fix", "a human reviewer requested changes"
-    if rv and rv["result"] == "changes-requested" and rv["current"]:
-        return "fix", "factory review requested changes"
-    if ts and ts["result"] == "failed" and ts["current"]:
-        return "fix", "test evidence FAILED"
     if hc:
         return "wait-human", "changes were pushed after a human change request; waiting for their re-review"
     if p["factory_only"]:
         if p["ci"] == "passing" or p["ci"] == "none":
             return "merge", "bookkeeping-only PR (factory/ files) with green CI"
         return "wait-ci", "bookkeeping-only PR waiting for CI"
-    review_ok = bool(rv and rv["result"] == "passed" and rv["current"])
-    test_ok = bool(ts and ts["result"] == "passed" and ts["current"])
-    if not test_ok:
-        why = "test evidence is for an older commit" if ts else "no test evidence yet"
-        return "test", why
-    if not review_ok and p["ci"] == "pending":
-        return "wait-ci", "tested; CI still running (the review needs it green)"
-    if not review_ok:
-        why = "review is for an older commit" if rv else "no review yet"
-        return "review", why
-    if p["ci"] == "pending":
-        return "wait-ci", "tested and reviewed; CI still running"
-    if p["mergeable"] == "UNKNOWN":
-        return "wait-ci", "tested and reviewed; GitHub is still computing mergeability"
-    return "merge", "CI green, review passed, test evidence passed"
+
+    new_evidence = bool(ev and (not rv or (ev.get("at") or "") > (rv.get("at") or "")))
+    if new_evidence and ev["result"] == "failed":
+        return "fix", "Prosecution's turn: its own latest evidence FAILED; finish the job"
+    if rv and rv["result"] == "passed" and rv["current"] and not new_evidence:
+        if p["ci"] == "pending":
+            return "wait-ci", "Defence passed it; CI still running"
+        if p["mergeable"] == "UNKNOWN":
+            return "wait-ci", "Defence passed it; GitHub is still computing mergeability"
+        return "merge", "Defence passed the head commit, CI green"
+    if new_evidence:
+        if p["ci"] == "pending":
+            return "wait-ci", "evidence posted; CI still running before the Defence's turn"
+        if rv:
+            return "review", (f"Defence's turn: new evidence since its {rv['result']} verdict on "
+                              f"{rv['sha'][:7]} (check its asks and review the delta)")
+        return "review", "Defence's turn: evidence posted, no verdict yet (full review)"
+    if rv and rv["result"] == "changes-requested":
+        return "fix", (f"Prosecution's turn: the Defence asked for changes (round {p['rounds']}); "
+                       "no evidence answering them yet")
+    if rv:  # passed, but commits were pushed after it and nobody posted evidence for them
+        if p["ci"] == "pending":
+            return "wait-ci", "commits pushed after the Defence passed it; CI still running"
+        return "review", (f"Defence's turn: commits pushed after its passed verdict on "
+                          f"{rv['sha'][:7]}; judge the delta")
+    return "fix", "Prosecution's turn: no evidence and no verdict yet; post the evidence for this PR"
 
 
 def github_state(offline: bool):
@@ -354,12 +379,16 @@ def decide(lint_rep, summary, gh, git, task_prs):
 
     prs = gh["prs"]
     by_stage = lambda stage: [p for p in prs if p["stage"] == stage]  # noqa: E731
-    for stage in ("merge", "fix", "test", "review"):
+    for stage in ("merge", "fix", "review"):
         hits = by_stage(stage)
         if hits:
             p = hits[0]
+            rv, ev = p["review"] or {}, p["evidence"] or {}
             return act(stage, f"PR #{p['number']}", p["why"], pr=p["number"], url=p["url"],
-                       branch=p["branch"], task=p["task"])
+                       branch=p["branch"], task=p["task"], head=p["head"],
+                       turn={"merge": "defence", "review": "defence", "fix": "prosecution"}[stage],
+                       rounds=p["rounds"], last_verdict=rv.get("result"), reviewed_sha=rv.get("sha"),
+                       verdict_url=rv.get("url"), evidence_sha=ev.get("sha"), evidence_url=ev.get("url"))
 
     # 7. finish work in flight
     for p in by_stage("finish"):
@@ -453,10 +482,10 @@ def print_text(s):
         print(f"GitHub: unavailable ({gh['error']})")
     print(f"Git: on {git.get('current_branch')}" + (f", {len(git['dirty'])} uncommitted change(s)" if git["dirty"] else ", clean"))
     for p in gh["prs"]:
-        rv = p["review"]["result"] + ("" if p["review"]["current"] else " (stale)") if p["review"] else "none"
-        ts = p["test"]["result"] + ("" if p["test"]["current"] else " (stale)") if p["test"] else "none"
-        print(f"  PR #{p['number']} {p['title']} [{p['branch']} -> {p['base']}]")
-        print(f"     ci={p['ci']} mergeable={p['mergeable']} review={rv} test={ts}"
+        rv = f"{p['review']['result']}@{p['review']['sha'][:7]}" if p["review"] else "none"
+        ev = f"{p['evidence']['result']}@{p['evidence']['sha'][:7]}" if p["evidence"] else "none"
+        print(f"  PR #{p['number']} {p['title']} [{p['branch']} -> {p['base']}] head={p['head'][:7]}")
+        print(f"     ci={p['ci']} mergeable={p['mergeable']} verdict={rv} evidence={ev} rounds={p['rounds']}"
               f"{' draft' if p['draft'] else ''}{' factory-only' if p['factory_only'] else ''}"
               f" task={p['task'] or '-'}  => {p['stage']}: {p['why']}")
     for b in git["orphan_branches"]:
@@ -470,6 +499,10 @@ def print_text(s):
         print(f"Lint: {len(s['lint']['errors'])} error(s)")
     print(f"\nNEXT: {n['action']}" + (f" -> {n['target']}" if n.get("target") else ""))
     print(f"  why: {n['reason']}")
+    if n.get("turn"):
+        print(f"  turn: {n['turn']}")
+    if n.get("action") == "review" and n.get("reviewed_sha"):
+        print(f"  scoped review: previous verdict {n['verdict_url']}; delta {n['reviewed_sha'][:7]}..{n['head'][:7]}")
     if n.get("fallback"):
         print(f"  if the human can't decide now: start-task -> {n['fallback']}")
 

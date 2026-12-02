@@ -110,18 +110,37 @@ records the answer once a human gives it, but never marks a decision `decided` o
 
 - **One task, one branch, one PR**: branch `task/<slug>`, PR body contains `Task: factory/tasks/<slug>.md`
   The PR branch sets the task to `in-review` with its `pr` number.
-- **Review and test evidence** are PR comments with a machine-readable marker naming the commit they cover:
+- **Prosecution and Defence.** Two sides take turns on every PR, and *whoever spoke last, the
+  other side moves*:
+  - The **Prosecution** wants the change in. In one run it does everything that takes: writes the
+    code, the tests, the docs and the PR description, and posts **evidence** for the head commit.
+    The evidence covers the suites it ran with their counts, what it exercised by hand and what it
+    saw, what it couldn't test, and a point-by-point answer to each of the Defence's asks.
+  - The **Defence** wants to keep risk out. It reviews the code *and* the evidence, then either
+    merges, or posts **one complete list** of everything it still needs before it will merge: code
+    changes and extra evidence alike. Only the Defence merges.
+  - The Defence keeps its own record. Its first review is a full one. Later reviews read its own
+    previous verdict, check each ask (numbered `D1`, `D2`, …) and review only the delta since the
+    commit it last reviewed. New asks after the first review are allowed only for something the
+    delta introduced, or for a serious problem (security, data loss, wrong results) labelled
+    **late**. The goalposts don't move.
+- **Markers.** Evidence and verdicts are PR comments that start with a machine-readable marker
+  naming the commit they cover:
 
   ```
-  <!-- factory:review result=passed sha=<head sha> -->           (or result=changes-requested)
-  <!-- factory:test result=passed sha=<head sha> -->             (or result=failed)
+  <!-- factory:evidence result=passed sha=<head sha> -->          Prosecution (or result=failed)
+  <!-- factory:review result=passed sha=<head sha> -->            Defence (or result=changes-requested)
   ```
 
-  A marker counts while its sha is the PR head, or when everything pushed since only touches
-  `factory/` files. Pushing code invalidates it, so the PR is reviewed / tested again.
+  `factory:test` markers from before this process count as evidence. Turns follow the order of
+  the comments: evidence posted after the Defence's latest verdict gives the Defence the next turn,
+  and a `changes-requested` verdict with no evidence after it gives the Prosecution the next turn.
+  Commits pushed after a `passed` verdict give the Defence another turn to judge the delta (a clean
+  merge from the default branch or a docs fix needn't mean a fresh review). The Prosecution merges
+  the default branch into a PR only when there is a conflict or CI needs it.
   A human "Request changes" review also blocks merging until it's addressed and re-reviewed.
-- **Merge** needs: green CI, no conflicts, current review `passed`, current test evidence `passed`.
-  PRs that only touch `factory/` (bookkeeping) need only green CI.
+- **Merge** needs: green CI, no conflicts, and a Defence verdict `passed` for the head commit (only
+  `factory/` files changed since). PRs that only touch `factory/` (bookkeeping) need only green CI.
 - **Bookkeeping** (status updates after a merge, task files from issue triage, recorded decisions)
   touches only `factory/`. It is committed straight to the default branch, or, if that branch is
   protected, through a small factory-only PR.
@@ -132,20 +151,19 @@ Each run of `/software-factory` runs `next.py`, carries out the one action it pi
 files, and reports what it did. Priorities, highest first ("pull from the right": finish work in
 flight before starting new work):
 
-| # | Action | When |
-|---|--------|------|
-| 1 | `fix-factory` | lint errors in factory files |
-| 2 | `reconcile` | a task's PR was merged/closed but its file wasn't updated; a decision's tasks are all done |
-| 3 | `merge` | a PR is green, reviewed and tested |
-| 4 | `fix` | a PR has failing CI, conflicts, requested changes or failed tests |
-| 5 | `test` | a PR has no current test evidence |
-| 6 | `review` | a PR is tested but has no current review (last gate; a passing review merges it in the same run) |
-| 7 | `finish` | a draft PR, an in-progress task, or a branch with commits but no PR |
-| 8 | `wait-ci` | a PR's only missing piece is CI still running |
-| 9 | `action-decision` | a decided decision has no task carrying it out |
-| 10 | `ask-decision` | an open decision blocks work at least as important as the best ready task |
-| 11 | `start-task` | the top of the ready queue |
-| 12 | `idle` | nothing to do |
+| # | Action | Turn | When |
+|---|--------|------|------|
+| 1 | `fix-factory` | — | lint errors in factory files |
+| 2 | `reconcile` | — | a task's PR was merged/closed but its file wasn't updated; a decision's tasks are all done |
+| 3 | `merge` | Defence | the Defence passed the head commit and CI is green (normally done in the passing run itself) |
+| 4 | `fix` | Prosecution | failing CI, a conflict, a human change request, Defence asks with no evidence answering them, its own failed evidence, or a PR with no evidence yet |
+| 5 | `review` | Defence | evidence posted since its last verdict, or commits pushed since it passed; a passing review merges in the same run |
+| 6 | `finish` | Prosecution | a draft PR, an in-progress task, or a branch with commits but no PR |
+| 7 | `wait-ci` | — | a PR's only missing piece is CI still running |
+| 8 | `action-decision` | — | a decided decision has no task carrying it out |
+| 9 | `ask-decision` | — | an open decision blocks work at least as important as the best ready task |
+| 10 | `start-task` | Prosecution | the top of the ready queue (the run opens the PR *and* posts its evidence) |
+| 11 | `idle` | — | nothing to do |
 
 The rules live in `scripts/next.py` (its docstring is the reference). If you change them, update this table.
 

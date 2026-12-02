@@ -11,14 +11,16 @@ Settings are read, in increasing order of priority, from:
 
 1. [`Web/appsettings.json`](/Web/appsettings.json): the defaults that ship with QueryTree.
    `appsettings.<Environment>.json` comes next, if there is one for the environment.
-2. Environment variables, with `__` (two underscores) between the levels, for example
+2. `usersettings.json`, if there is one, in the same folder as `appsettings.json` (`Web/` when
+   you run from source, the app folder of a published build). It has the same layout as
+   `appsettings.json` and only needs the settings you change. It's git-ignored, so your local
+   settings stay out of the repository, and it isn't overwritten when you deploy a new version
+   over the old one.
+3. Environment variables, with `__` (two underscores) between the levels, for example
    `Customization__SystemName="Acme Reporting"`. Use these with [Docker](docker.md).
-3. Command-line arguments, for example `dotnet QueryTree.dll --Customization:SystemName="Acme"`.
+4. Command-line arguments, for example `dotnet QueryTree.dll --Customization:SystemName="Acme"`.
 
-> **Note:** older versions also read overrides from a git-ignored `Web/usersettings.json`. The
-> current version doesn't load that file yet; see
-> `factory/tasks/restore-migration-regressions.md`. Until it's fixed, use environment variables,
-> or edit `appsettings.json` in your deployment.
+Settings are read when QueryTree starts: restart it after a change.
 
 ## The Customization section
 
@@ -72,8 +74,8 @@ current UI always uses QueryTree's own accounts (email and password).
 
 - **Email**: the mail server for invitations, password resets and scheduled reports. See
   [Configuring email](mail.md).
-- **RunHangfire**: `true` runs the background job server that sends scheduled reports. See
-  [Scheduling reports](scheduling.md).
+- **RunHangfire**: whether this instance runs the background job server that sends scheduled
+  reports. It's on unless you set it to `false`. See [Scheduling reports](scheduling.md).
 - **Passwords:Keyfile**: the path of the key file used to encrypt stored database and SSH
   passwords (default `querytree.key` in the working folder). It's created on first use. Keep it
   safe and back it up with the database, because without it the stored passwords can't be read.

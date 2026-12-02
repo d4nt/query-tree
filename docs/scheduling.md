@@ -28,21 +28,27 @@ see it (see [Sharing](sharing.md)).
 
 ## What the server needs
 
-Scheduled emails need two things in the configuration (`Web/appsettings.json`, a
-`Web/usersettings.json` override, or environment variables):
+Scheduled emails need a mail server: the `Email` section of the configuration
+(`Web/appsettings.json`, a `usersettings.json` override, or environment variables). See
+[Configuring email](mail.md) and [Where settings live](customizing.md#where-settings-live).
 
-1. **A mail server**: the `Email` section. See [Configuring email](mail.md).
-2. **The background job server**: set `RunHangfire` to `true`:
+They are sent by a background job server that runs inside QueryTree. It's on by default. To turn
+it off on an instance, set `RunHangfire` to `false`:
 
-   ```json
-   {
-     "RunHangfire": "true"
-   }
-   ```
+```json
+{
+  "RunHangfire": "false"
+}
+```
 
-   or, as an environment variable, `RunHangfire=true`. Without it, schedules are saved but no
-   emails are sent. The test email doesn't need it, because it's sent straight away.
+or, as an environment variable, `RunHangfire=false`. Schedules can still be saved on that
+instance, but it won't send them. The test email doesn't need the job server, because it's sent
+straight away.
 
 Schedules are stored as [Hangfire](https://www.hangfire.io/) recurring jobs in QueryTree's own
-database (SQLite or SQL Server). If several instances share a SQL Server data store, you can turn
-`RunHangfire` on for one of them or for all of them: Hangfire runs each job only once.
+database (SQLite or SQL Server). If several instances share a SQL Server data store, you can leave
+the job server on for all of them or turn it off on all but one: Hangfire runs each job only once.
+
+QueryTree doesn't include Hangfire's `/hangfire` dashboard: it shows and controls the jobs of
+every organisation on the installation, and QueryTree has no installation-wide administrator to
+give it to. A schedule's next run, last run and last result are shown on the report's page.

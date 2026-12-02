@@ -26,13 +26,15 @@ ApiTests/              # xUnit integration tests for the JSON API
                        # (WebApplicationFactory + real login + temp SQLite)
   QueryTreeFactory.cs  # Test factory: temp DB, real /api/v1/auth/login, token helpers
   *ApiTests.cs         # session, connections, queries, schedules, org, conventions,
-                       #   SQL injection (SqlInjectionApiTests: SQLite stands in for the user DB)
+                       #   SQL injection (SqlInjectionApiTests: SQLite stands in for the user DB),
+                       #   host config defaults (HostConfigurationApiTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
                        #   validation filter, DTOs, shared controller base
                        #   (ApiV1Controller: `Me`, LoadConnection/LoadQuery with a
-                       #   DatabaseAccess level, error-result helpers)
+                       #   DatabaseAccess level, error-result helpers);
+                       #   HostConfiguration (usersettings.json, RunHangfire default)
   Controllers/         # MVC controllers (Account, Queries, Manage, Team, ...)
     ApiController.cs   # Legacy JSON endpoints (/api/...) used by the jQuery UI
                        #   (Web/Scripts/backend.js) — removed once the SPA ships
@@ -111,7 +113,7 @@ docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL 
 - **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL) but not about the web app. `Tests/` covers it with mock table info.
 - **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
 - **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`) wrap the same managers the MVC views use. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
-- **Configuration**: `Web/appsettings.json`, then environment variables (`__` between levels). A git-ignored `Web/usersettings.json` is meant for local overrides but isn't loaded since the .NET 6 migration (`factory/tasks/restore-migration-regressions.md`). `RunHangfire=true` is needed for scheduled emails to send. Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`).
+- **Configuration**: `Web/appsettings.json` (+ `appsettings.{Environment}.json`), then an optional git-ignored `usersettings.json` in the content root (`Web/` from source), then environment variables (`__` between levels), then the command line (`Web/Api/HostConfiguration.cs`). The Hangfire server that sends scheduled emails runs unless `RunHangfire=false` (the ApiTests factory sets it to false); there is no `/hangfire` dashboard (install-wide, and there is no install-wide admin). Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`).
 - **Pluggable password manager**: implement the .NET interface and register in config (see `docs/password-manager.md`).
 
 ## Build / Run / Test
@@ -147,7 +149,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 ## Notes for Contributors
 
 - The default data store is a SQLite file `querytree.db` in the working directory; the Hangfire connection string must retain its trailing `;` (see comment in `appsettings.json`).
-- Local settings overrides: use environment variables until `usersettings.json` loading is restored (`factory/tasks/restore-migration-regressions.md`).
+- Local settings overrides go in `Web/usersettings.json` (git-ignored) or environment variables.
 - README and `docs/` screenshots live in `docs/images/` (taken from the running SPA against the seeded compose PostgreSQL); retake them when a pictured page changes.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.

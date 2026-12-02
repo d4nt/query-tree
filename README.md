@@ -68,8 +68,8 @@ dotnet dist/QueryTree.dll     # needs the ASP.NET Core 10 runtime
 
 In production, run QueryTree behind a reverse proxy such as
 [nginx](https://learn.microsoft.com/aspnet/core/host-and-deploy/linux-nginx) or
-[IIS](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/). For scheduled emails, set
-`RunHangfire` to `true` and configure a mail server (see [Scheduling reports](docs/scheduling.md)).
+[IIS](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/). For scheduled emails,
+configure a mail server (see [Scheduling reports](docs/scheduling.md)).
 To run it in a container, see [Docker](docs/docker.md).
 
 ## A quick tour

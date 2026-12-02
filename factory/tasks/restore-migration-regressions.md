@@ -1,6 +1,8 @@
 ---
 title: "Restore settings lost in the .NET 6 migration: RunHangfire and usersettings.json"
-status: todo
+status: in-progress
+branch: task/restore-migration-regressions
+updated: 2026-12-02
 priority: p1
 initiative: release
 phase: 5
@@ -40,3 +42,4 @@ and point here.
 
 - 2026-11-30: created from findings while refreshing the docs (`docs-refresh`); verified on a
   local run (recurring job stored, zero Hangfire servers; `usersettings.json` never added to configuration).
+- 2026-12-02: started on `task/restore-migration-regressions`.

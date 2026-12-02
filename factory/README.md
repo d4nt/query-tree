@@ -64,8 +64,10 @@ Why it matters, what we know, links.
 - 2026-11-30: created. (Append a dated line for each status change, finding or hand-off.)
 ```
 
-**Status lifecycle:** `todo` → `in-progress` (branch created) → `in-review` (PR open) → `done`
-(PR merged). `blocked` needs a reason (`depends_on`, `decisions` or a `## Blocked` section);
+**Status lifecycle:** `todo` → `in-progress` (branch created) → `done` (PR merged). The PR sets
+the task to `done` itself (see *How work flows through GitHub*), so the default branch goes from
+`todo` straight to `done` when it merges. `in-review` is for a PR that can't carry its own final
+state (e.g. one opened outside the factory). `blocked` needs a reason (`depends_on`, `decisions` or a `## Blocked` section);
 `wontfix` keeps the reasoning on record. Finished tasks stay in the folder as history.
 
 A task is **ready** when it's `todo`, everything in `depends_on` is done, and none of its
@@ -108,8 +110,13 @@ records the answer once a human gives it, but never marks a decision `decided` o
 
 ## How work flows through GitHub
 
-- **One task, one branch, one PR**: branch `task/<slug>`, PR body contains `Task: factory/tasks/<slug>.md`
-  The PR branch sets the task to `in-review` with its `pr` number.
+- **One task, one branch, one PR**: branch `task/<slug>`, PR body contains `Task: factory/tasks/<slug>.md`.
+- **The PR carries its factory files.** Keeping `factory/` current is part of the PR, so merging
+  it leaves the plan correct with no follow-up commit. The PR sets its task to `done` with its `pr`
+  number, ticks the acceptance criteria and adds notes; sets every decision it completes to
+  `implemented`; and adds any follow-up tasks or links the work produced. The task file on the
+  branch describes the state *after merge*. The Prosecution keeps these files current every turn,
+  and the Defence checks them in every review and won't merge while they're wrong or missing.
 - **Prosecution and Defence.** Two sides take turns on every PR, and *whoever spoke last, the
   other side moves*:
   - The **Prosecution** wants the change in. In one run it does everything that takes: writes the
@@ -141,9 +148,10 @@ records the answer once a human gives it, but never marks a decision `decided` o
   A human "Request changes" review also blocks merging until it's addressed and re-reviewed.
 - **Merge** needs: green CI, no conflicts, and a Defence verdict `passed` for the head commit (only
   `factory/` files changed since). PRs that only touch `factory/` (bookkeeping) need only green CI.
-- **Bookkeeping** (status updates after a merge, task files from issue triage, recorded decisions)
-  touches only `factory/`. It is committed straight to the default branch, or, if that branch is
-  protected, through a small factory-only PR.
+- **Bookkeeping** is for factory changes no PR carries: a PR closed unmerged, task files from
+  issue triage, recorded decisions, splits, lint fixes, and merged PRs that didn't update their own
+  files. It touches only `factory/`. The default branch is protected, so it goes through a small
+  factory-only PR (`factory/bookkeeping-<date>`).
 
 ## The `/software-factory` loop
 
@@ -154,7 +162,7 @@ flight before starting new work):
 | # | Action | Turn | When |
 |---|--------|------|------|
 | 1 | `fix-factory` | — | lint errors in factory files |
-| 2 | `reconcile` | — | a task's PR was merged/closed but its file wasn't updated; a decision's tasks are all done |
+| 2 | `reconcile` | — | a task is still `in-progress`/`in-review` on the default branch but its PR was merged or closed (a PR that didn't carry its own files); a decision's tasks are all done |
 | 3 | `merge` | Defence | the Defence passed the head commit and CI is green (normally done in the passing run itself) |
 | 4 | `fix` | Prosecution | failing CI, a conflict, a human change request, Defence asks with no evidence answering them, its own failed evidence, or a PR with no evidence yet |
 | 5 | `review` | Defence | evidence posted since its last verdict, or commits pushed since it passed; a passing review merges in the same run |

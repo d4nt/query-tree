@@ -33,6 +33,27 @@ Every PR is argued by two sides that take turns. **Whoever spoke last, the other
 
 The same run never plays both sides: a run that wrote or changed a PR doesn't review it.
 
+## The PR carries its factory files
+
+The `factory/` files are part of the change, not an afterthought. A PR that carries out a task or a
+decision includes the updates to those files, so that **merging the PR leaves `factory/` correct
+with no follow-up commit**:
+
+- its task file (`factory/tasks/<slug>.md`): `status: done`, `pr: <number>`, `branch`,
+  `updated: <date>`, every acceptance criterion ticked (or a note saying why it isn't), and dated
+  `## Notes` lines for the turns taken;
+- every decision it carries out: `status: implemented` (with `## Consequences` updated if what was
+  built differs from what the decision expected), once all of that decision's `tasks` are done
+  with this PR;
+- any task or decision it creates, splits, unblocks or makes obsolete: follow-up tasks the work
+  uncovered, `depends_on` / `decisions` links, references in `factory/README.md`.
+
+The task file on the PR branch describes the state **after merge**: it says `done` while the PR is
+open, because it only reaches the default branch when the PR merges. (If the PR is closed unmerged,
+the default branch still has the task as it was, so nothing needs undoing.) The Prosecution keeps
+these files current in every turn; the Defence checks them in every review and doesn't merge while
+they are wrong or missing.
+
 ## 1. Assess
 
 From the repository root:
@@ -67,9 +88,13 @@ Common rules for every action:
 - When a task or decision changes state, edit its front matter (`status`, `updated: <today>`,
   `branch`, `pr`, `decided`…) and append a dated line under `## Notes` saying what happened.
   Run `python factory/scripts/lint.py` before every commit that touches `factory/`.
-- **Bookkeeping commits** (only `factory/` files) go straight to the default branch: switch to it,
-  pull, commit, push, switch back. If the push is rejected (branch protection), push to
-  `factory/bookkeeping-<date>` and open a PR instead; it needs only green CI to merge.
+- **Factory updates ride with the PR that causes them** (see *The PR carries its factory files*).
+  Separate **bookkeeping** is only for state changes no PR carries: a PR closed unmerged, a recorded
+  decision, task files from triage, splitting a task, lint fixes, and legacy PRs that didn't carry
+  their own updates. The default branch is protected, so bookkeeping goes through a PR: switch to
+  the default branch, pull, branch `factory/bookkeeping-<date>`, commit, push, open the PR (REST)
+  with title `factory: <what>`. Factory-only PRs need only green CI to merge; the next run that
+  finds one with green CI merges it (a `merge` with no Defence verdict needed).
 - Commits end with the attribution line from the session's instructions; PR bodies too.
 - **GitHub access is REST only.** In cloud / scheduled sessions GraphQL is blocked, and that
   includes the porcelain commands (`gh pr ...`, `gh issue ...`, `gh repo view`). Use `gh api`
@@ -153,8 +178,10 @@ Tear down what you started (servers, containers you brought up).
 Fix every lint error `next.py` listed (fix the file, never weaken the linter to pass). Bookkeeping commit.
 
 ### reconcile
-- Task whose PR was **merged**: `status: done`, note the merge. If every task listed by one of its
-  decisions is now done/wontfix, set that decision to `implemented` with a note.
+- Task whose PR was **merged** but didn't carry its own factory updates (a legacy PR, or one the
+  Defence wrongly passed): `status: done`, note the merge. If every task listed by one of its
+  decisions is now done/wontfix, set that decision to `implemented` with a note. This is a
+  fallback; normally the PR itself made these changes.
 - Task whose PR was **closed without merging**: read the PR's closing comments; set the task back
   to `todo` (or `wontfix` if the PR says it won't be done), clear `pr`, note why.
 - Decided decision whose tasks are all done: `status: implemented`.
@@ -165,8 +192,9 @@ Bookkeeping commit.
    Defence's latest verdict is `passed` for the head (only `factory/` files changed since).
 2. Merge with `merge_method=squash` (REST, then delete the branch) for `task/*` and bookkeeping
    branches. For a long-lived branch with curated history (e.g. `phase-*`), use `merge` instead.
-3. Then do the **reconcile** bookkeeping for its task (done, decisions) in the same run;
-   that is part of finishing the merge.
+3. Pull the default branch and run `python factory/scripts/lint.py` and `next.py`: the merged PR
+   should have left its task `done` and its decisions `implemented`. If it didn't (a legacy PR),
+   do the **reconcile** bookkeeping in the same run; that is part of finishing the merge.
 
 ### fix (Prosecution)
 Check out the PR branch and deal with **everything** outstanding in one turn, not just the first
@@ -178,8 +206,10 @@ thing `next.py` named:
 - *Conflict*: merge the default branch into the PR branch (don't rebase a shared branch), resolve.
 - *Own evidence failed*: finish what was left; add a regression test where possible.
 - *No evidence yet* (a PR opened outside the factory, or an interrupted turn): bring it.
-Note the turn in the task file (same branch, so it rides along with the PR), push, and end with
-**Evidence**. Don't post a verdict yourself.
+- *Factory files*: bring the task and decision files up to date for this turn (see *The PR
+  carries its factory files*), including any Defence ask about them.
+Note the turn in the task file's `## Notes` (same branch, so it rides along with the PR), push,
+and end with **Evidence**. Don't post a verdict yourself.
 
 ### review (Defence)
 Review the PR **as a skeptical reviewer**, not its author. The review is the last gate: a `passed`
@@ -199,11 +229,14 @@ verdict means "merge it now".
    scope. It uses the `code-review` skill at `high` effort if that's available; either way it
    checks correctness, security, the conventions in `AGENTS.md`, tests for the change, docs and the
    PR description, **the evidence** (does it show what it claims, at the head commit; is anything
-   that matters untested), and **every acceptance criterion** of the task (met / not met / not
-   applicable).
+   that matters untested), **every acceptance criterion** of the task (met / not met / not
+   applicable), and **the factory files** the PR carries (see *The PR carries its factory files*):
+   the task set to `done` with its `pr`, its criteria ticked to match what was really delivered,
+   notes for the turns, decisions it completes set to `implemented`, follow-ups recorded as tasks.
+   Anything missing or wrong there is an ask like any other.
 4. Collect the **merge blockers** that aren't code, from the merge rules in `factory/README.md`,
-   for the head sha: CI not green, merge conflict, an outstanding human "Request changes", task
-   front matter wrong. Every unmet one is a blocker.
+   for the head sha: CI not green, merge conflict, an outstanding human "Request changes", and
+   `python factory/scripts/lint.py` failing on the PR branch. Every unmet one is a blocker.
 5. Post one comment: marker `result=passed` only if nothing is left to ask; otherwise
    `result=changes-requested`. Body, in this order, nothing else:
    - **Earlier asks** (later reviews only): each previous `D<n>`, resolved or not resolved (why).
@@ -214,7 +247,8 @@ verdict means "merge it now".
      genuine follow-up becomes a task file, not a review comment).
    - **Blocks merge**: each non-code blocker from step 4 and what clears it.
    - **Acceptance criteria**: the checklist, each item met / not met.
-   A `passed` verdict is just the resolved earlier asks and the checklist.
+   - **Factory files**: task and decision updates present and correct, or what's missing.
+   A `passed` verdict is just the resolved earlier asks, the checklist and the factory-files line.
 6. **Merge in the same run when the verdict is `passed`**: re-check the signals (**merge** step 1)
    and carry out **merge**, including its reconcile bookkeeping.
 Never post `passed` with unresolved asks or unmet merge conditions, and never review a PR this same
@@ -225,7 +259,7 @@ report: two full rounds should have been enough, and the maintainer may want to 
 - *Draft PR*: read it and its task; complete the remaining work; mark ready (REST
   `ready_for_review`); end with **Evidence**.
 - *In-progress task without a PR*: check out its `branch`, finish the acceptance criteria, then
-  open the PR and post its evidence as in **start-task** step 5.
+  open the PR and post its evidence as in **start-task** step 5 (factory files included).
 - *Branch with commits and no PR* (no task links it): look at `git log <default>..<branch>`. If it's
   finished work, open a PR to the default branch summarising it (link any matching task) and post
   its evidence. If it looks abandoned or experimental, don't guess: ask the user.
@@ -238,8 +272,10 @@ as this run's one step. If they don't finish, report that and stop.
 ### action-decision
 A decided decision with no open task carrying it out:
 - If code, config or docs must change: create the task(s) that do it (linked both ways), or, if
-  it's small, do it now as a task branch + PR (as in **start-task**).
-- If nothing needs changing, set `status: implemented` and say why in `## Consequences`.
+  it's small, do it now as a task branch + PR (as in **start-task**); that PR also sets the
+  decision to `implemented`.
+- If nothing needs changing, set `status: implemented` and say why in `## Consequences`
+  (bookkeeping PR).
 
 ### ask-decision
 Decisions belong to the maintainer. Read the decision file, check its options and recommendation
@@ -263,10 +299,11 @@ recommendation first marked "(Recommended)".
    `in-progress` with `branch:`, and commit that on the branch.
 4. Do the work. Meet every acceptance criterion; add tests; update docs and `AGENTS.md` if structure
    or conventions change. Run the relevant test suites locally until green.
-5. Set the task to `in-review` with `pr:` (open the PR first, then commit the number), push, and
-   open the PR: the REST create-PR call above with title `<task title>`. Body:
-   `Task: factory/tasks/<slug>.md`, a summary of the change and the attribution line. End the turn
-   with **Evidence** on the head commit.
+5. Push and open the PR: the REST create-PR call above with title `<task title>`. Body:
+   `Task: factory/tasks/<slug>.md`, a summary of the change and the attribution line. Then commit
+   the factory files in their after-merge state (see *The PR carries its factory files*): the task
+   `done` with `pr: <number>`, criteria ticked, a note; decisions it completes `implemented`;
+   follow-up tasks it uncovered. Push that, and end the turn with **Evidence** on the head commit.
 The Defence reviews it in a later run.
 
 ### idle
@@ -279,7 +316,7 @@ Finish every run with a short report to the user:
 
 - **Did:** the action, its side (Prosecution / Defence) and its target, in one or two sentences, with links (PR, file paths).
 - **Why:** the state that made this the next step (from `next.py`).
-- **Changed:** files and status transitions (e.g. `fix-next-24-hours-filter: todo → in-review, PR #12`), commits pushed.
+- **Changed:** files and status transitions (e.g. `fix-next-24-hours-filter: todo → done on PR #12, takes effect on merge`), commits pushed.
 - **Verified:** what you ran and the result; anything you couldn't verify.
 - **Next:** what the next run will most likely do (run `python factory/scripts/next.py` again at the end to see).
 - **Needs you:** anything only the maintainer can do (decisions, secrets, access, a PR past round 3), if any.

@@ -1,6 +1,6 @@
 ---
 name: software-factory
-description: Move the QueryTree project forward by exactly one step. Reads the factory state (factory/tasks, factory/decisions) plus open GitHub PRs, picks the most important next action (merge, fix, test, review, finish, decide, start a task), does it, updates the factory files, and reports. Run it repeatedly; each run builds on the last.
+description: Move the QueryTree project forward by exactly one step. Reads the factory state (factory/tasks, factory/decisions) plus open GitHub PRs, works out whose turn it is (the Prosecution, which introduces a change with its complete evidence, or the Defence, which reviews it, asks for everything it still needs, and merges), does that one action, updates the factory files, and reports. Run it repeatedly; each run builds on the last.
 disable-model-invocation: true
 ---
 
@@ -10,11 +10,28 @@ The project is a state machine and this skill is `.next()`. Each run does **one*
 the factory files and GitHub consistent, and reports. The next run picks up from there.
 
 Work comes only from the files in `factory/tasks` and `factory/decisions`. GitHub is used only
-for what those tasks produce: branches, PRs, CI, and the review and test markers.
+for what those tasks produce: branches, PRs, CI, and the evidence and verdict markers.
 
 Read `factory/README.md` once per run if you haven't got it in context: it defines the task and
 decision file formats, the PR markers, and the merge rules this skill relies on. Follow
 `AGENTS.md` for everything about the code itself.
+
+## Prosecution and Defence
+
+Every PR is argued by two sides that take turns. **Whoever spoke last, the other side moves.**
+
+- **Prosecution** (`start-task`, `finish`, `fix`) wants the change in. Its turn is a *complete
+  batch*: the code, the tests, the docs, an up-to-date PR description, **and the evidence**, all in
+  one run, ending with an evidence comment for the head commit. It never leaves half a turn, such
+  as code pushed with the evidence left for "the next run". When it answers the Defence, it answers
+  every ask in that one turn.
+- **Defence** (`review`, `merge`) wants to keep risk out. It judges the change *and* the evidence.
+  It either passes and merges in the same run, or posts **one complete list** of everything it
+  needs before it will merge: code changes and extra evidence (a suite run, an e2e run, a manual
+  check against a real database…). It doesn't start from zero on later turns: it reads its own
+  previous verdict, checks each ask, and reviews only what changed since. Only the Defence merges.
+
+The same run never plays both sides: a run that wrote or changed a PR doesn't review it.
 
 ## 1. Assess
 
@@ -25,10 +42,12 @@ python factory/scripts/next.py            # state + the chosen action (add --jso
 python factory/scripts/summarize.py       # if you need the wider picture
 ```
 
-`next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, review
-and test markers, human reviews) and branches with no PR, and applies the priority
-rules ("pull from the right": finish what's in flight before starting anything new). Its `NEXT:`
-line is the action for this run.
+`next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, evidence
+and verdict markers, human reviews) and branches with no PR, works out whose turn each PR is, and
+applies the priority rules ("pull from the right": finish what's in flight before starting anything
+new). Its `NEXT:` line is the action for this run; `turn:` says which side plays it. For a scoped
+review it also prints the previous verdict's URL and the delta (`--json` has `reviewed_sha`,
+`verdict_url`, `evidence_url`, `rounds`).
 
 Before acting, sanity-check it:
 
@@ -57,7 +76,8 @@ Common rules for every action:
   against `repos/O/R/...` for everything (O/R from `git remote get-url origin`):
   - open PRs: `gh api "repos/O/R/pulls?state=open"`; one PR: `gh api repos/O/R/pulls/N`
     (`head.sha`, `mergeable`, `mergeable_state`, `draft`, `body`); diff: add
-    `-H "Accept: application/vnd.github.diff"`
+    `-H "Accept: application/vnd.github.diff"`; update the description:
+    `gh api -X PATCH repos/O/R/pulls/N -F body=@<file>`
   - CI: `gh api repos/O/R/commits/<sha>/check-runs --jq '.check_runs[]|[.name,.status,.conclusion]|@tsv'`
     (logs: `gh api repos/O/R/actions/jobs/<job id>/logs`)
   - comments, where the markers live: `gh api repos/O/R/issues/N/comments --paginate`;
@@ -71,10 +91,13 @@ Common rules for every action:
   `next.py` itself uses only these REST calls. If it still reports GitHub as unavailable, don't
   trust its picture of "no PRs": read the open PRs, their comments and check runs with the calls
   above and choose the action from that. Never start a new task while a PR is in flight.
-- Post review / test results as **PR comments** (REST, above), always
-  starting with the marker for the head commit you checked (`gh api repos/O/R/pulls/N --jq .head.sha`):
+- Post evidence and verdicts as **PR comments** (REST, above), always starting with the marker
+  for the head commit they cover (`gh api repos/O/R/pulls/N --jq .head.sha`, read *after* your last
+  push): `<!-- factory:evidence result=passed sha=<sha> -->` or
   `<!-- factory:review result=passed sha=<sha> -->`. Write the comment body to a file in the
   scratchpad first; don't inline long bodies in the shell.
+- **Don't merge the default branch into a PR** unless it conflicts or CI needs it: GitHub doesn't
+  require the branch to be up to date, and every push gives the Defence more to judge.
 
 ### Delegating to subagents
 
@@ -85,23 +108,46 @@ work, and pass `model` explicitly:
 | Work | Who | Model |
 | --- | --- | --- |
 | reconcile, merge, fix-factory, wait-ci, ask/action-decision, idle | do it yourself | — |
-| **review** (always) | fresh `general-purpose` subagent | `opus` |
+| **review** (Defence, always) | fresh `general-purpose` subagent | `opus` |
 | **start-task**, **finish**, **fix** with real code changes (more than a few lines, or touching engine / API / builder logic) | `general-purpose` subagent | `opus` |
 | small, mechanical fixes (a typo, one failing assertion, a docs link, a merge with trivial conflicts) | do it yourself | — |
-| **test** (running suites, exercising the change) | `general-purpose` subagent | `sonnet` |
+| gathering evidence (running suites, exercising the change for real), when the code subagent didn't | `general-purpose` subagent | `sonnet` |
 | wide code search to understand an area before acting | `Explore` subagent | `haiku` |
 
 Brief each subagent as a peer starting from zero: the goal, the PR number or task file path,
 the branch to work on, the relevant `AGENTS.md` conventions, what "done" means (acceptance
-criteria, suites to run), and what it must **not** do (no merging, no factory bookkeeping, no
-posting review/test markers unless that is its job). For a **review**, give it the PR and the task
-file, not your opinion of the change, so its read isn't anchored on yours.
+criteria, every Defence ask to answer, suites to run, the evidence to bring back), and what it must
+**not** do (no merging, no factory bookkeeping, no posting markers unless that is its job). For a
+**review**, give it the PR, the task file, the Defence's own previous verdict and the evidence
+comments, not your opinion of the change, so its read isn't anchored on yours.
 
 You stay responsible for the result: read what the subagent reports, check it against the diff
 (re-run the suites it says pass, `python factory/scripts/lint.py`), and only then push, post the
 comment, or update the task. A subagent that fails or comes back incomplete is reported as such;
 don't paper over it. One action per run still applies: delegating doesn't license a second step
-(the one exception is merging straight after a passing review; see **review** step 4).
+(the one exception is the Defence merging straight after it passes a PR; see **review** step 6).
+
+### Evidence (how every Prosecution turn ends)
+
+After the last push of the turn, on the PR's head commit:
+1. Run the suites the change touches (see `AGENTS.md`): `dotnet test ./Tests/Tests.csproj`,
+   `dotnet test ./ApiTests/ApiTests.csproj`, `cd Web/Client && npm run typecheck && npm test`, and
+   `npm run e2e` if the UI or API flows changed (needs `docker compose up -d postgres`).
+2. Exercise the change for real: UI changes in a browser against the running app (`run` skill or
+   browser tools; walk the affected flow, check the console for errors); API changes with real
+   requests (log in via `/api/v1/auth/login`, keep the XSRF cookie); engine changes against a real
+   database from docker compose. Docs-only changes: check links and commands actually work.
+   Bring whatever extra evidence the Defence asked for.
+3. Check the PR description and docs still describe the change; update them in this turn if not.
+4. Post one comment with marker `factory:evidence`, `result=passed`, or `result=failed` if you
+   couldn't get it green (say what's left; the next Prosecution turn finishes it). Body:
+   - **Answers to the Defence** (when it has asked): each ask by its number (`D1`, `D2`, …) and
+     what was done, or why not.
+   - **Changes in this turn**: one line per commit or area.
+   - **Suites**: commands and pass/fail counts.
+   - **Manual checks**: steps and what you observed (request/response excerpts, what the page showed).
+   - **Not tested**: what, and why.
+Tear down what you started (servers, containers you brought up).
 
 ### fix-factory
 Fix every lint error `next.py` listed (fix the file, never weaken the linter to pass). Bookkeeping commit.
@@ -114,73 +160,80 @@ Fix every lint error `next.py` listed (fix the file, never weaken the linter to 
 - Decided decision whose tasks are all done: `status: implemented`.
 Bookkeeping commit.
 
-### merge
-1. Re-check right before merging (REST): the PR's `mergeable`, the head sha's check runs and its
-   latest review/test comments are still green and the head still matches the review/test markers.
+### merge (Defence)
+1. Re-check right before merging (REST): the PR's `mergeable`, the head sha's check runs, and the
+   Defence's latest verdict is `passed` for the head (only `factory/` files changed since).
 2. Merge with `merge_method=squash` (REST, then delete the branch) for `task/*` and bookkeeping
    branches. For a long-lived branch with curated history (e.g. `phase-*`), use `merge` instead.
 3. Then do the **reconcile** bookkeeping for its task (done, decisions) in the same run;
    that is part of finishing the merge.
 
-### fix
-Check out the PR branch, make the smallest change that resolves the cause `next.py` gave:
-- *CI failing*: the head sha's check runs and the failing job's logs (REST); reproduce locally, fix, push.
-- *Conflict*: merge the default branch into the PR branch (don't rebase a shared branch), resolve, run the tests.
-- *Review changes requested / human change request*: address every point; reply on the PR saying
-  what changed for each (or why not). Don't post a new review marker yourself: the next run reviews again.
-- *Test evidence failed*: fix the failure, add a regression test where possible.
-Push. Note the fix in the task file (same branch, so it rides along with the PR).
+### fix (Prosecution)
+Check out the PR branch and deal with **everything** outstanding in one turn, not just the first
+thing `next.py` named:
+- *Defence asks*: read the Defence's latest verdict (`verdict_url`). Address every ask, code and
+  evidence alike. If you disagree with one, say why in the evidence; the Defence decides.
+- *Human change request*: address every point.
+- *CI failing*: the head sha's check runs and the failing job's logs (REST); reproduce locally, fix.
+- *Conflict*: merge the default branch into the PR branch (don't rebase a shared branch), resolve.
+- *Own evidence failed*: finish what was left; add a regression test where possible.
+- *No evidence yet* (a PR opened outside the factory, or an interrupted turn): bring it.
+Note the turn in the task file (same branch, so it rides along with the PR), push, and end with
+**Evidence**. Don't post a verdict yourself.
 
-### review
-Review the PR **as a skeptical reviewer**, not its author. The review is the last gate: it runs
-once CI and test evidence exist for the head, so a `passed` review means "merge it now".
-1. Read the PR, its diff (REST) and the linked task file (`Task:` line in the body, or `task/<slug>` branch).
-2. Delegate this to a fresh `opus` subagent (see **Delegating to subagents**). It uses the
-   `code-review` skill at `high` effort on the PR if that's available; either way it checks: correctness, security, the conventions in `AGENTS.md`, tests for the change, docs
-   updated, and **every acceptance criterion** of the task (met / not met / not applicable).
-3. Collect the **merge blockers** that aren't code, from the merge rules in `factory/README.md`,
-   for the head sha: CI not green, merge conflict, no current test evidence `passed`, an
-   outstanding human "Request changes", task front matter wrong. Every unmet one is a blocker.
-4. Post one comment: marker `result=passed` only if nothing blocks the merge (no must-fix finding,
-   no unmet merge condition); otherwise `result=changes-requested`. Body, in this order, nothing else:
-   - **Must fix**: each finding with file:line and the change required. If it needn't change
-     before merge, leave it out: no "non-blocking" notes, suggestions, praise, change summaries or
-     general remarks (a genuine follow-up becomes a task file, not a review comment).
-   - **Blocks merge**: each non-code blocker from step 3 and what clears it (e.g. "no test
-     evidence for this head: needs a `test` run").
+### review (Defence)
+Review the PR **as a skeptical reviewer**, not its author. The review is the last gate: a `passed`
+verdict means "merge it now".
+1. Read the PR, its diff (REST), the linked task file (`Task:` line in the body, or `task/<slug>`
+   branch), the latest evidence (`evidence_url`) and, if there is one, the Defence's own previous
+   verdict (`verdict_url`).
+2. Pick the scope:
+   - **First review** (no previous verdict): full review of the whole PR.
+   - **Later review**: check every earlier ask against the evidence and the code, and review only
+     the delta `git diff <reviewed_sha>..<head>`. If `reviewed_sha` is no longer an ancestor of the
+     head (a force push), do a full review. **Ratchet:** a new ask is allowed only for something
+     the delta introduced, or for a serious problem (security, data loss, wrong results) the
+     earlier review missed. Mark the latter **late**. Everything else that could have been asked
+     before stays unasked.
+3. Delegate this to a fresh `opus` subagent (see **Delegating to subagents**), telling it the
+   scope. It uses the `code-review` skill at `high` effort if that's available; either way it
+   checks correctness, security, the conventions in `AGENTS.md`, tests for the change, docs and the
+   PR description, **the evidence** (does it show what it claims, at the head commit; is anything
+   that matters untested), and **every acceptance criterion** of the task (met / not met / not
+   applicable).
+4. Collect the **merge blockers** that aren't code, from the merge rules in `factory/README.md`,
+   for the head sha: CI not green, merge conflict, an outstanding human "Request changes", task
+   front matter wrong. Every unmet one is a blocker.
+5. Post one comment: marker `result=passed` only if nothing is left to ask; otherwise
+   `result=changes-requested`. Body, in this order, nothing else:
+   - **Earlier asks** (later reviews only): each previous `D<n>`, resolved or not resolved (why).
+   - **Asks**: everything still needed before merge, **complete**, numbered on from the last
+     (`D4`, `D5`, …): code changes with file:line and the change required, and evidence wanted
+     (what to run or show). Mark late asks **late**. If it needn't change before merge, leave it
+     out: no "non-blocking" notes, suggestions, praise, change summaries or general remarks (a
+     genuine follow-up becomes a task file, not a review comment).
+   - **Blocks merge**: each non-code blocker from step 4 and what clears it.
    - **Acceptance criteria**: the checklist, each item met / not met.
-   A `passed` review is just the checklist.
-5. **Merge in the same run when the review is `passed`** (the Blocks-merge list was empty): re-check
-   the signals (**merge** step 1) and carry out **merge**, including its reconcile bookkeeping.
-Never post `passed` with unresolved findings or unmet merge conditions, and never pass a PR you wrote in this same run.
+   A `passed` verdict is just the resolved earlier asks and the checklist.
+6. **Merge in the same run when the verdict is `passed`**: re-check the signals (**merge** step 1)
+   and carry out **merge**, including its reconcile bookkeeping.
+Never post `passed` with unresolved asks or unmet merge conditions, and never review a PR this same
+run wrote or changed. From round 3 on (`rounds` in `next.py`), add the PR to **Needs you** in the
+report: two full rounds should have been enough, and the maintainer may want to step in.
 
-### test
-Produce **evidence that the change works**, on the PR's head commit:
-1. Check out the PR branch. Run the suites the change touches (see `AGENTS.md`):
-   `dotnet test ./Tests/Tests.csproj`, `dotnet test ./ApiTests/ApiTests.csproj`,
-   `cd Web/Client && npm run typecheck && npm test`, and `npm run e2e` if the UI or API flows changed
-   (needs `docker compose up -d postgres`).
-2. Exercise the change for real: UI changes in a browser against the running app (`run` skill or
-   browser tools; walk the affected flow, check the console for errors); API changes with real
-   requests (log in via `/api/v1/auth/login`, keep the XSRF cookie); engine changes against a real
-   database from docker compose. Docs-only PRs: check links and commands actually work.
-3. Post one comment: marker `result=passed` or `result=failed`. Body: what was run (commands and
-   pass/fail counts), the manual steps and what you observed (request/response excerpts, what the
-   page showed), anything not tested and why.
-Tear down what you started (servers, containers you brought up).
-
-### finish
-- *Draft PR*: read it and its task; complete the remaining work; mark ready (REST `ready_for_review`).
+### finish (Prosecution)
+- *Draft PR*: read it and its task; complete the remaining work; mark ready (REST
+  `ready_for_review`); end with **Evidence**.
 - *In-progress task without a PR*: check out its `branch`, finish the acceptance criteria, then
-  open the PR as in **start-task** step 5.
+  open the PR and post its evidence as in **start-task** step 5.
 - *Branch with commits and no PR* (no task links it): look at `git log <default>..<branch>`. If it's
-  finished work, open a PR to the default branch summarising it (link any matching task). If it
-  looks abandoned or experimental, don't guess: ask the user.
+  finished work, open a PR to the default branch summarising it (link any matching task) and post
+  its evidence. If it looks abandoned or experimental, don't guess: ask the user.
 
 ### wait-ci
 Poll the head sha's check runs (REST, at most ~15 minutes). If they finish, run `next.py`
-again and carry out the action it now gives (usually `merge` or `fix`); that still counts as this run's one step.
-If they don't finish, report that and stop.
+again and carry out the action it now gives (usually `review`, `merge` or `fix`); that still counts
+as this run's one step. If they don't finish, report that and stop.
 
 ### action-decision
 A decided decision with no open task carrying it out:
@@ -199,7 +252,7 @@ recommendation first marked "(Recommended)".
   run, where nobody can answer `AskUserQuestion`): leave it open and do the `fallback`
   action `next.py` printed instead (usually `start-task`).
 
-### start-task
+### start-task (Prosecution)
 1. Read the task file fully, plus the code and docs it touches. If it's too big for one focused
    PR, **split it** into smaller tasks (linked with `depends_on`), mark the original `wontfix` or
    turn it into the first slice, bookkeeping commit, and stop: that's the step.
@@ -212,9 +265,9 @@ recommendation first marked "(Recommended)".
    or conventions change. Run the relevant test suites locally until green.
 5. Set the task to `in-review` with `pr:` (open the PR first, then commit the number), push, and
    open the PR: the REST create-PR call above with title `<task title>`. Body:
-   `Task: factory/tasks/<slug>.md`, summary of the change, how it was tested locally, and the
-   attribution line.
-Don't review or post test evidence on your own PR in the same run; later runs do that.
+   `Task: factory/tasks/<slug>.md`, a summary of the change and the attribution line. End the turn
+   with **Evidence** on the head commit.
+The Defence reviews it in a later run.
 
 ### idle
 Nothing to do. Report the open decisions waiting on the maintainer, if any, and suggest new tasks
@@ -224,11 +277,11 @@ if you noticed gaps (don't create them unasked).
 
 Finish every run with a short report to the user:
 
-- **Did:** the action and its target, in one or two sentences, with links (PR, file paths).
+- **Did:** the action, its side (Prosecution / Defence) and its target, in one or two sentences, with links (PR, file paths).
 - **Why:** the state that made this the next step (from `next.py`).
 - **Changed:** files and status transitions (e.g. `fix-next-24-hours-filter: todo → in-review, PR #12`), commits pushed.
 - **Verified:** what you ran and the result; anything you couldn't verify.
 - **Next:** what the next run will most likely do (run `python factory/scripts/next.py` again at the end to see).
-- **Needs you:** anything only the maintainer can do (decisions, secrets, access), if any.
+- **Needs you:** anything only the maintainer can do (decisions, secrets, access, a PR past round 3), if any.
 
 Run `python factory/scripts/lint.py` one last time before reporting; the run isn't done while it fails.

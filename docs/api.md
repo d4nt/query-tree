@@ -181,8 +181,9 @@ results shape below plus `sql` (the generated query, without paging) and `elapse
 `length` is capped at 1000. With `"sqlOnly": true` only `sql` is computed and nothing runs.
 A graph the engine can't compile is a `400`; an unreachable database or a failing query
 is a `502 upstream_error`. Node ids are checked first (see *Node ids* below), and a Data
-Table node must name a table from `GET /connections/{id}/tables`: either problem is a `400`
-before anything runs. In `sql`, filter values are shown as escaped literals; the query that
+Table node that the previewed node depends on must name a table from
+`GET /connections/{id}/tables`: either problem is a `400` before anything runs. An unrelated
+orphan Data Table node on a dropped table doesn't matter. In `sql`, filter values are shown as escaped literals; the query that
 actually runs binds them as parameters.
 
 Connection body (create/update):
@@ -237,7 +238,8 @@ Queries belong to a connection.
 On a query failure: `502` with `error.code = "upstream_error"` and `message` carrying
 the database error text. A saved definition that can't be read (or has no
 `Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results` and `export`, as is one
-the engine refuses (unsafe or clashing node ids, a table that isn't in the database).
+the engine refuses (unsafe or clashing node ids, a selected node that doesn't exist, or a selected node
+depending on a Data Table whose table isn't in the database; an orphan node on a dropped table runs normally).
 
 #### Node ids
 

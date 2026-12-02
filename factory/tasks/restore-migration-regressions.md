@@ -45,3 +45,4 @@ and point here.
   local run (recurring job stored, zero Hangfire servers; `usersettings.json` never added to configuration).
 - 2026-12-02: started on `task/restore-migration-regressions`.
 - 2026-12-02: PR #10 — Hangfire server on by default (`RunHangfire=false` opts out), `usersettings.json` loaded above appsettings and below env/command line (`Web/Api/HostConfiguration.cs`), `/hangfire` dashboard and `HangfireAuthorizationFilter` removed; 12 ApiTests; docs updated.
+- 2026-12-02: fix turn for Defence round 1 — D1: `usersettings.json` is never published (`CopyToPublishDirectory="Never"` in `Web/QueryTree.csproj`) and is excluded from Docker context (`.dockerignore`), so `customizing.md`'s "isn't overwritten when you deploy" stays true; D2: invalid `RunHangfire` values (`1`, `yes`, `off`, `tru`) now tested to throw.

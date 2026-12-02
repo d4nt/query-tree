@@ -144,6 +144,8 @@ namespace QueryTree.ApiTests
         [InlineData("True", true)]
         [InlineData("false", false)]
         [InlineData("False", false)]
+        [InlineData(" true ", true)]
+        [InlineData("   ", true)]
         public void RunHangfire_DefaultsToTrue(string value, bool expected)
         {
             var config = new ConfigurationBuilder()
@@ -151,6 +153,21 @@ namespace QueryTree.ApiTests
                 .Build();
 
             Assert.Equal(expected, HostConfiguration.RunHangfire(config));
+        }
+
+        [Theory]
+        [InlineData("1")]
+        [InlineData("yes")]
+        [InlineData("off")]
+        [InlineData("tru")]
+        public void RunHangfire_InvalidValue_Throws(string value)
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string> { [HostConfiguration.RunHangfireKey] = value })
+                .Build();
+
+            var ex = Assert.Throws<InvalidOperationException>(() => HostConfiguration.RunHangfire(config));
+            Assert.Contains(HostConfiguration.RunHangfireKey, ex.Message);
         }
     }
 }

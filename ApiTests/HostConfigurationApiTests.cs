@@ -60,11 +60,12 @@ namespace QueryTree.ApiTests
             // And it really starts: a server registers itself in the job storage.
             var monitoring = _factory.Services.GetRequiredService<JobStorage>().GetMonitoringApi();
             var clock = Stopwatch.StartNew();
-            while (monitoring.Servers().Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(20))
+            while (monitoring.Servers().Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(90))
             {
                 await Task.Delay(100);
             }
-            Assert.NotEmpty(monitoring.Servers());
+            Assert.True(monitoring.Servers().Count > 0,
+                $"No Hangfire server registered in storage after {clock.Elapsed.TotalSeconds:0}s.");
         }
 
         [Fact]

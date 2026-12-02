@@ -180,7 +180,11 @@ pending invitation and a sign-up email. A *new* grant returns `200 { "emailSent"
 results shape below plus `sql` (the generated query, without paging) and `elapsedMs`;
 `length` is capped at 1000. With `"sqlOnly": true` only `sql` is computed and nothing runs.
 A graph the engine can't compile is a `400`; an unreachable database or a failing query
-is a `502 upstream_error`.
+is a `502 upstream_error`. Node ids are checked first (see *Node ids* below), and a Data
+Table node that the previewed node depends on must name a table from
+`GET /connections/{id}/tables`: either problem is a `400` before anything runs. An unrelated
+orphan Data Table node on a dropped table doesn't matter. In `sql`, filter values are shown as escaped literals; the query that
+actually runs binds them as parameters.
 
 Connection body (create/update):
 
@@ -233,7 +237,17 @@ Queries belong to a connection.
 `length=0` returns just the columns, their types and `rowCount`.
 On a query failure: `502` with `error.code = "upstream_error"` and `message` carrying
 the database error text. A saved definition that can't be read (or has no
-`Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results` and `export`.
+`Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results` and `export`, as is one
+the engine refuses (unsafe or clashing node ids, a selected node that doesn't exist, or a selected node
+depending on a Data Table whose table isn't in the database; an orphan node on a dropped table runs normally).
+
+#### Node ids
+
+The Engine writes node ids into **unquoted** SQL aliases (`node_<id>`, `table_<id>`), so
+`queryDefinition` (on create/update) and preview `nodes` must give every node a string `Id`
+of 1–40 letters, digits, `-` or `_`, unique ignoring case and `-` vs `_` (and not ending in
+`_with_row_num`). Anything else is a `400 validation`; the SPA's 6-character base58 ids and
+legacy GUIDs qualify. `queryDefinition`, when sent, must be a JSON object.
 
 ### Schedule
 

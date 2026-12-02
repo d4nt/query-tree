@@ -14,6 +14,11 @@ namespace QueryTree.Engine
             var nodeSettings = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(queryJson)
                 .Select(ns => ns.ToDictionary(kv => kv.Key, kv => NormalizeValue(kv.Value)))
                 .ToList();
+
+            // Node ids go into unquoted SQL aliases: refuse unsafe or clashing ids before
+            // any SQL is built, whoever supplied the definition.
+            QueryDefinitionValidator.EnsureValid(nodeSettings);
+
             Nodes = new List<NodeBase>();
             Nodes.AddRange(nodeSettings.Select(ns => CreateNode(ns, tables, type)));
 
@@ -65,19 +70,82 @@ namespace QueryTree.Engine
             return n;
         }
 
+        /// <summary>
+        /// SQL for displaying to a user: user-typed values are written as escaped string
+        /// literals. Run <see cref="GetCommand"/> instead, which binds them as parameters.
+        /// </summary>
         public string GetSql(string nodeId, int? offset = null, int? limit = null)
         {
-            var node = Nodes.FirstOrDefault(n => n.ClientId == nodeId);
-
+            var node = FindNode(nodeId);
+            UseValues(new SqlValues(node.DatabaseType, inline: true));
             return node.GetFetchDataQuery(offset, limit);
         }
 
+        /// <summary>The fetch query for <paramref name="nodeId"/> with user values as bind parameters.</summary>
+        public EngineCommand GetCommand(string nodeId, int? offset = null, int? limit = null)
+        {
+            var node = FindNode(nodeId);
+            var values = new SqlValues(node.DatabaseType, inline: false);
+            UseValues(values);
+            return new EngineCommand(node.GetFetchDataQuery(offset, limit), values.Parameters);
+        }
+
+        /// <summary>Display form of the row-count query (see <see cref="GetSql"/>).</summary>
         public string GetRowCountSql(string nodeId)
         {
-			var node = Nodes.FirstOrDefault(n => n.ClientId == nodeId);
-
+            var node = FindNode(nodeId);
+            UseValues(new SqlValues(node.DatabaseType, inline: true));
             return node.GetCountQuerySql();
-		}
+        }
+
+        /// <summary>The row-count query for <paramref name="nodeId"/> with user values as bind parameters.</summary>
+        public EngineCommand GetRowCountCommand(string nodeId)
+        {
+            var node = FindNode(nodeId);
+            var values = new SqlValues(node.DatabaseType, inline: false);
+            UseValues(values);
+            return new EngineCommand(node.GetCountQuerySql(), values.Parameters);
+        }
+
+        private NodeBase FindNode(string nodeId)
+        {
+            var node = Nodes.FirstOrDefault(n => n != null && n.ClientId == nodeId);
+            if (node == null)
+                throw new QueryDefinitionException("The selected node does not exist in this report.");
+
+            // Refuse a table missing from the schema before any SQL is built for this node
+            // (downstream nodes would otherwise index into its empty column list).
+            EnsureTablesExist(node, new HashSet<NodeBase>());
+            return node;
+        }
+
+        private static void EnsureTablesExist(NodeBase node, HashSet<NodeBase> visited)
+        {
+            if (node == null || !visited.Add(node)) return;
+
+            if (node is DatabaseTableNode table)
+            {
+                table.EnsureTableExists();
+            }
+            else if (node is DataProcessorNode processor && processor.Inputs != null && processor.InputDict != null)
+            {
+                foreach (var inputId in processor.Inputs)
+                {
+                    if (processor.InputDict.TryGetValue(inputId, out var input))
+                    {
+                        EnsureTablesExist(input, visited);
+                    }
+                }
+            }
+        }
+
+        private void UseValues(SqlValues values)
+        {
+            foreach (var node in Nodes.Where(n => n != null))
+            {
+                node.Values = values;
+            }
+        }
 
         // System.Text.Json materializes `object` as JsonElement (unlike Newtonsoft's CLR
         // values). Normalize to the CLR types the node classes expect: scalars become

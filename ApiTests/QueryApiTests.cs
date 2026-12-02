@@ -119,7 +119,7 @@ namespace QueryTree.ApiTests
             await SeedConnectionAsync();
 
             // a definition that points at a table that doesn't exist on an unreachable server
-            var badDef = "{\"Nodes\":[{\"Type\":\"Data Table\",\"Table\":\"missing_table\"}],\"SelectedNodeId\":\"n1\"}";
+            var badDef = "{\"Nodes\":[{\"Id\":\"n1\",\"Type\":\"Data Table\",\"Table\":\"missing_table\"}],\"SelectedNodeId\":\"n1\"}";
             var createBody = new JsonObject
             {
                 ["connectionId"] = _connectionId,

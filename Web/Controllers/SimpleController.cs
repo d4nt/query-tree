@@ -80,6 +80,12 @@ namespace QueryTree.Controllers
                 return NotFound();
             }
 
+            // Node ids end up in unquoted SQL aliases (see Engine.QueryDefinitionValidator).
+            if (!string.IsNullOrWhiteSpace(query.QueryDefinition) && Engine.QueryDefinitionValidator.ValidateDefinition(query.QueryDefinition) is string definitionError)
+            {
+                ModelState.AddModelError(nameof(Query.QueryDefinition), definitionError);
+            }
+
             if (ModelState.IsValid)
             {
                 db.Queries.Add(query);
@@ -160,6 +166,12 @@ namespace QueryTree.Controllers
             if (PermissionMgr.UserCanModifyQuery(userPermissions, database) == false && database.OrganisationId != CurrentUser.OrganisationId)
             {
                 return NotFound();
+            }
+
+            // Node ids end up in unquoted SQL aliases (see Engine.QueryDefinitionValidator).
+            if (!string.IsNullOrWhiteSpace(query.QueryDefinition) && Engine.QueryDefinitionValidator.ValidateDefinition(query.QueryDefinition) is string definitionError)
+            {
+                ModelState.AddModelError(nameof(Query.QueryDefinition), definitionError);
             }
 
             if (ModelState.IsValid)

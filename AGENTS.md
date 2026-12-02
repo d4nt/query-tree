@@ -17,13 +17,16 @@ Engine/                # Pure query-execution engine (no web dependencies)
   JoinNode.cs, FilterNode.cs, SelectNode.cs, SortNode.cs,
   SummarizeNode.cs, ExtractNode.cs, AppendNode.cs
   EngineJson.cs        # System.Text.Json helpers (enum-as-number-string format)
+  SqlDialect.cs        # per-dialect identifier quoting, display literals, bind-parameter collection
+  QueryDefinitionValidator.cs # node id rules (identifier-safe, unique ignoring case)
   Interfaces/          # ITableInfo, IColumnInfo, ICollapsibleQueryNode, IRequireConfiguration
 Tests/                 # xUnit unit tests for the Engine (no DB needed)
   *Tests.cs, MockTableInfo.cs
 ApiTests/              # xUnit integration tests for the JSON API
                        # (WebApplicationFactory + real login + temp SQLite)
   QueryTreeFactory.cs  # Test factory: temp DB, real /api/v1/auth/login, token helpers
-  *ApiTests.cs         # session, connections, queries, schedules, org, conventions
+  *ApiTests.cs         # session, connections, queries, schedules, org, conventions,
+                       #   SQL injection (SqlInjectionApiTests: SQLite stands in for the user DB)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -150,7 +153,8 @@ coverage, and builds the Docker image on pushes to the default branch.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
 - The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks/remove-legacy-ui.md`); don't add features to it.
 - Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
-- Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Any id the client generates must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers). New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
+- Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Ids must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers): `Engine/QueryDefinitionValidator.cs` is the rule (letters, digits, `-`, `_`, max 40), enforced by the Engine's `Query` constructor and checked by the API on save and preview. New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
+- Engine SQL safety (`Engine/SqlDialect.cs`): never concatenate user text into SQL. Names go through `QuoteName` / `SqlDialect.QuoteIdentifier` / `QuoteTableName` (closing quote escaped per dialect); user-typed values go through `NodeBase.ValueSql` (a bind parameter in `Query.GetCommand`, an escaped literal only in the displayed `Query.GetSql`); numbers are parsed and re-rendered. Data Table nodes must name a table from the introspected schema. `DbManager` runs `GetCommand`/`GetRowCountCommand`, never `GetSql`.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
 - New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`. Access and invitation rules belong in `DatabaseAccessManager` / `InvitationManager`, not in controllers; look accounts up by email with `DatabaseAccessManager.FindUserByEmail` / `UserManager.FindByEmailAsync` (indexed, any case).
 - SPA data: use the keys and hooks in `src/lib/queries.ts` (never a literal `queryKey`, except for editor-local preview caches) and refresh caches with its helpers after a change, so every page invalidates the same things. Graph edits belong in `src/lib/graph.ts` as pure functions with unit tests; use the `AGG` / `GROUP_BY` constants, not raw `'1'`–`'5'`.

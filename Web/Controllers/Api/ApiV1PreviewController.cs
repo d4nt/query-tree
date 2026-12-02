@@ -51,6 +51,10 @@ namespace QueryTree.Api
             if (string.IsNullOrWhiteSpace(request.NodeId))
                 return Validation("nodeId is required.", "nodeId");
 
+            // Node ids become unquoted SQL aliases: refuse unsafe or clashing ids up front.
+            if (QueryTree.Engine.QueryDefinitionValidator.ValidateNodes(request.Nodes) is string nodesError)
+                return Validation(nodesError, "nodes");
+
             var nodes = request.Nodes.GetRawText();
             if (request.Nodes.EnumerateArray().Any(n =>
                     n.ValueKind == JsonValueKind.Object &&
@@ -76,6 +80,11 @@ namespace QueryTree.Api
             {
                 // Shown to the user, so without the preview's paging clause.
                 sql = _dbManager.GetSql(connection, nodes, request.NodeId, null, null);
+            }
+            catch (QueryTree.Engine.QueryDefinitionException ex)
+            {
+                // e.g. a table that isn't in the database's schema
+                return Validation(ex.Message, "nodes");
             }
             catch (Exception ex)
             {

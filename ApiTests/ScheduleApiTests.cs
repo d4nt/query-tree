@@ -8,6 +8,7 @@ using Xunit;
 
 namespace QueryTree.ApiTests
 {
+    [Collection(QueryTreeFactory.HangfireCollection)]
     public class ScheduleApiTests : IDisposable
     {
         private readonly QueryTreeFactory _factory;

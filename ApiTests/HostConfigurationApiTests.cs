@@ -21,6 +21,7 @@ namespace QueryTree.ApiTests
     /// usersettings.json (next to appsettings.json) overrides appsettings but not environment
     /// variables or the command line.
     /// </summary>
+    [Collection(QueryTreeFactory.HangfireCollection)]
     public class HostConfigurationApiTests : IDisposable
     {
         private readonly string _contentRoot;
@@ -60,7 +61,7 @@ namespace QueryTree.ApiTests
             // And it really starts: a server registers itself in the job storage.
             var monitoring = _factory.Services.GetRequiredService<JobStorage>().GetMonitoringApi();
             var clock = Stopwatch.StartNew();
-            while (monitoring.Servers().Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(90))
+            while (monitoring.Servers().Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(20))
             {
                 await Task.Delay(100);
             }

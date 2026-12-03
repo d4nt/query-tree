@@ -29,3 +29,4 @@ and a keyfile. They need a tested, documented path.
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5). Raised to p1: without it, existing
   users can't move to the new version.
+- 2026-12-02: from `restore-migration-regressions` (PR #10), the guide must cover: `usersettings.json` now loads in every environment (pre-.NET 6 it loaded only in Development); `RunHangfire` defaults to on and any value other than true/false stops startup; the `/hangfire` dashboard was removed.

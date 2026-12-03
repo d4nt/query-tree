@@ -23,8 +23,19 @@ namespace QueryTree.ApiTests
     /// Hosts the real app (Program.cs) with a per-test-class temp SQLite database,
     /// an isolated key file, and a no-op mail sender so no SMTP is required.
     /// </summary>
+    /// <summary>
+    /// Hangfire's <c>AddHangfire</c> hands out the process-wide <c>JobStorage.Current</c>, so apps
+    /// built in parallel can end up with each other's storage (and a disposed test deletes the
+    /// database under another's server). Test classes that use the job storage or the Hangfire
+    /// server join this collection, which never runs in parallel with any other test.
+    /// </summary>
+    [Xunit.CollectionDefinition(QueryTreeFactory.HangfireCollection, DisableParallelization = true)]
+    public sealed class HangfireCollection { }
+
     public sealed class QueryTreeFactory : WebApplicationFactory<Program>, IDisposable
     {
+        public const string HangfireCollection = "Hangfire (job storage is process-wide)";
+
         public string WorkDir { get; }
 
         private readonly Action<IWebHostBuilder> _configure;

@@ -62,6 +62,8 @@
     <Content Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- A developer's local overrides must never ship in a publish. -->
+    <Content Update="usersettings.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <Target Name="PrepublishScript" BeforeTargets="PrepareForPublish">
   </Target>

@@ -240,8 +240,8 @@ cd Web/Client && npm install && QUERYTREE_BACKEND=http://localhost:54195 \
   npx vite --port 5195 --strictPort --bypass-lock         # run in the background
 ```
 
-- Keep `;` at the end of the connection string (Hangfire needs it). Add `RunHangfire=true` for
-  scheduled-report issues, and read sent mail in MailHog (http://localhost:8025).
+- Keep `;` at the end of the connection string (Hangfire needs it). The Hangfire server that
+  sends scheduled reports runs by default; read sent mail in MailHog (http://localhost:8025).
   Set `Customization__AllowAdvancedQuery=false` if the issue is about the default settings.
 - Register at http://localhost:5195/register (or `POST /api/v1/auth/register`), then add a
   connection to the compose database. Credentials and the seeded sample `sales` schema are in

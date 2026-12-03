@@ -22,6 +22,10 @@ using Microsoft.Extensions.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Optional local overrides (git-ignored): above appsettings*.json, below environment
+// variables and the command line.
+HostConfiguration.AddUserSettings(builder.Configuration, builder.Environment.ContentRootPath);
+
 builder.Services.AddAuthentication()
                 .AddCookie(options =>
                 {
@@ -124,6 +128,15 @@ builder.Services.AddScoped<DatabaseAccessManager>();
 builder.Services.AddScoped<InvitationManager>();
 builder.Services.AddScoped<AccountEmails>();
 builder.Services.AddMemoryCache();
+
+// The Hangfire server sends scheduled reports. It runs by default; set RunHangfire=false on
+// instances that shouldn't process jobs (jobs run once whichever instance picks them up).
+// It is a hosted service, so it only starts with app.Run() (not under design-time tooling
+// such as `dotnet ef`, which stops at Build()).
+if (HostConfiguration.RunHangfire(builder.Configuration))
+{
+    builder.Services.AddHangfireServer();
+}
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -201,16 +214,9 @@ app.Use(async (context, next) =>
 });
 
 app.UseAuthorization();
-if (builder.Configuration["RunHangfire"] == "true")
-{
-    app.UseHangfireServer();
-
-    var dashboardOptions = new DashboardOptions
-    {
-        Authorization = new[] { new HangfireAuthorizationFilter() }
-    };
-    app.UseHangfireDashboard("/hangfire", dashboardOptions);
-}
+// No Hangfire dashboard: it is install-wide (every organisation's jobs, with trigger/delete
+// buttons) and QueryTree has no install-wide admin to give it to. Schedule status is shown
+// per report through GET /api/v1/queries/{id}/schedule.
 // The legacy jQuery/Razor UI stays reachable under /legacy/... while the React SPA
 // replaces it (side-by-side comparison; removal is tracked in factory/tasks/remove-legacy-ui.md).
 // /Account/* keeps its old address because external clients and the API tests sign in

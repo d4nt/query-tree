@@ -98,19 +98,26 @@ Check MailHog for invitation, password-reset and scheduled-report emails
 
 ## Local settings overrides
 
-`Web/usersettings.json` (git-ignored) was meant for local overrides, but the
-current `Program.cs` doesn't load it (see
-`factory/tasks/restore-migration-regressions.md`). For now, set environment
-variables (`__` between levels) before `dotnet run`. Useful development tweaks:
+Put local overrides in `Web/usersettings.json` (git-ignored). It's read after
+`appsettings*.json`, so it only needs the settings you change; environment
+variables (`__` between levels) and command-line arguments still win over it.
+Useful development tweaks (MailHog from `docker compose`):
 
-```sh
-export Customization__AllowAdvancedQuery=true
-export RunHangfire=true                 # send scheduled reports
-export Email__SmtpHost=localhost Email__SmtpPort=1025 Email__SenderAddress=querytree@localhost
-export Email__UseSSL=false Email__UseAuthentication=false
+```json
+{
+  "Customization": { "AllowAdvancedQuery": true },
+  "Email": {
+    "SmtpHost": "localhost", "SmtpPort": 1025, "SenderAddress": "querytree@localhost",
+    "UseSSL": false, "UseAuthentication": false
+  }
+}
 ```
 
-(PowerShell: `$env:Customization__AllowAdvancedQuery = "true"`, and so on.)
+The Hangfire server that sends scheduled reports runs by default; set
+`"RunHangfire": "false"` to keep a dev instance from processing jobs (for
+example when it shares a database with another instance). There is no
+`/hangfire` dashboard: a schedule's next run, last run and last result are on
+the report's page (`GET /api/v1/queries/{id}/schedule`).
 
 ## CI
 

@@ -11,3 +11,4 @@ Web/Client/dist
 Web/Client/test-results
 Web/Client/playwright-report
 factory
+**/usersettings.json

@@ -41,15 +41,15 @@ underscores) between the levels. For example, `Customization:SystemName` becomes
 docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree \
   -e Customization__SystemName="Acme Reporting" \
   -e Customization__AllowAdvancedQuery=true \
-  -e RunHangfire=true \
   -e Email__SmtpHost=smtp.example.com -e Email__SmtpPort=587 \
   -e Email__SmtpUser=reports@example.com -e Email__SmtpPassword=… \
   -e Email__SenderAddress=reports@example.com \
   querytree
 ```
 
-`RunHangfire=true` and the `Email__…` settings are needed for scheduled reports to be sent (see
-[Scheduling reports](scheduling.md) and [Configuring email](mail.md)). All the settings are
+The `Email__…` settings are needed for scheduled reports to be sent (see
+[Scheduling reports](scheduling.md) and [Configuring email](mail.md)); the background job server
+that sends them runs by default (`-e RunHangfire=false` turns it off). All the settings are
 described in [Customizing QueryTree](customizing.md).
 
 Behind a reverse proxy in a sub-folder, set `Customization__BaseUri` (for example `/reports`).

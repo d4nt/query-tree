@@ -85,7 +85,8 @@ SECURITY.md            # How to report a vulnerability privately (supported vers
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL (E2E + demos)
-.github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), docker image
+.github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
+.github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```
 
 ## Technologies

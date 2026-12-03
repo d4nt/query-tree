@@ -61,6 +61,34 @@ jobs:
             ApiTests/TestResults/**/coverage.cobertura.xml
           if-no-files-found: ignore
 
+  dependency-scan:
+    # Known-vulnerable dependencies: fails on High / Critical advisories (NuGet + npm).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: NuGet vulnerabilities (direct + transitive)
+        run: |
+          dotnet restore QueryTree.sln
+          dotnet list QueryTree.sln package --vulnerable --include-transitive 2>&1 | tee nuget-audit.txt
+          # `dotnet list` always exits 0; fail on High or Critical rows.
+          if grep -E '>\s.*\s(High|Critical)\s' nuget-audit.txt; then
+            echo "::error::High/Critical NuGet vulnerabilities found"; exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: npm audit (SPA)
+        working-directory: Web/Client
+        run: npm audit --audit-level=high
+
   client:
     # React SPA (Web/Client): type-check, unit tests (Engine-contract model), production build.
     runs-on: ubuntu-latest

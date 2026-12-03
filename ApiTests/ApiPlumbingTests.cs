@@ -165,6 +165,18 @@ namespace QueryTree.ApiTests
         }
 
         [Fact]
+        public async Task SshKeyUpload_WithoutAFormBody_IsAValidationError()
+        {
+            await SignInAsync();
+            // Used to be a 500 (Request.Form throws on a JSON body).
+            using var response = await SendAsync(HttpMethod.Post, "/api/v1/ssh-keys", new { file = "id_rsa" });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var error = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error");
+            Assert.Equal("validation", error.GetValue<string>("code"));
+        }
+
+        [Fact]
         public async Task UnknownApiPaths_AreAJson404_EvenWhenSignedIn()
         {
             await SignInAsync();

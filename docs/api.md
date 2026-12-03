@@ -31,6 +31,7 @@ power a modern SPA frontend, but any HTTP client can use it.
 | ---------------- | ------ | -------------------------------------------------------------- |
 | `unauthorized`   | 401    | Not signed in                                                  |
 | `validation`     | 400    | Malformed body or invalid values (see `details`)               |
+| `antiforgery`    | 400    | Mutation without a valid `X-XSRF-TOKEN` header (fetch a new token and retry) |
 | `not_found`      | 404    | Resource doesn't exist **or** caller has no access to it       |
 | `upstream_error` | 502    | The query failed against the target database                   |
 | `invalid_definition` | 422 | A saved report's definition is missing or unreadable (re-save it in a builder) |
@@ -65,7 +66,9 @@ All mutating endpoints (POST/PUT/DELETE) are anti-forgery protected.
 2. Send the token in the **`X-XSRF-TOKEN`** header on every mutating request.
 
 Tokens are bound to the signed-in identity, so fetch a fresh one **after** signing
-in if you are about to mutate.
+in if you are about to mutate. A missing, malformed or someone else's token is a `400`
+with `error.code = "antiforgery"`. No mutating route is exempt (not even `auth/login`);
+`ApiTests/AntiforgeryApiTests.cs` checks every route the app maps.
 
 > There is no CORS configuration, by design: the React SPA is served by the same app in
 > production, and in development the Vite dev server proxies `/api` (see `docs/dev.md`),

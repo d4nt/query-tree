@@ -564,7 +564,10 @@ namespace QueryTree.Managers
                 }
                 else
                 {
-                    throw;
+                    // Any other MySQL failure (host unreachable, query rejected) is reported like
+                    // the other providers' errors, not thrown: callers turn it into ok=false / 502.
+                    _logger.LogError(e, "Unable to query db");
+                    error = e.Message;
                 }
             }
             catch (SqlException e)

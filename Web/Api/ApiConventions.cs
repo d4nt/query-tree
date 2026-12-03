@@ -23,6 +23,8 @@ namespace QueryTree.Api
         public const string UpstreamError = "upstream_error";
         /// <summary>A saved report definition that can't be run (422).</summary>
         public const string InvalidDefinition = "invalid_definition";
+        /// <summary>A mutation without a valid X-XSRF-TOKEN header (400).</summary>
+        public const string Antiforgery = "antiforgery";
 
         private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
         {

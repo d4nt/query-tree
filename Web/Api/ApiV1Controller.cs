@@ -27,6 +27,7 @@ namespace QueryTree.Api
     [ApiController]
     [Authorize]
     [AutoValidateAntiforgeryToken]
+    [ApiAntiforgeryFailure]
     [TypeFilter(typeof(ApiValidationExceptionFilter))]
     public abstract class ApiV1Controller : ControllerBase, IAsyncActionFilter
     {

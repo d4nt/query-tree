@@ -56,7 +56,8 @@ namespace QueryTree.Api
         {
             var user = Me;
 
-            IFormFile? file = Request.Form.Files.FirstOrDefault();
+            // Request.Form throws on a non-form body (e.g. JSON): that's the caller's mistake, not a 500.
+            IFormFile? file = Request.HasFormContentType ? Request.Form.Files.FirstOrDefault() : null;
             if (file == null)
             {
                 return Validation("a file is required (multipart form field \"file\").", "file");

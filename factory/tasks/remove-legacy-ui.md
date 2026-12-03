@@ -7,7 +7,7 @@ phase: 5
 tags: [cleanup]
 decisions: [legacy-ui-removal]
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-03
 ---
 
 ## Context
@@ -24,9 +24,11 @@ Identity cookie redirects, so check those before removing them. Decided: remove 
 - [ ] Legacy views, scripts, styles, controllers and the `/legacy` route removed; the build has no dead references
 - [ ] Identity redirects (login path, access denied) point at SPA routes
 - [ ] All test suites + E2E green; `dotnet publish` output no longer ships legacy assets
+- [ ] No state-changing legacy route is left without anti-forgery: the MVC page actions `TeamController.Invite`/`Edit`, `SshKeyFileController.Upload`, `HomeController.Model` and the legacy jQuery `/api` POSTs in `ApiController.cs` (connections/test, cache, Schedule, getquerydata) are deleted with the legacy UI (or, if any survives, gets `[ValidateAntiForgeryToken]`)
 - [ ] AGENTS.md, docs and `Web/Program.cs` comments updated
 
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
 - 2026-11-30: decision `legacy-ui-removal` decided (remove now); task unblocked, waiting only on PR #1 merging.
+- 2026-12-03: added an acceptance criterion from the PR #12 review: the legacy routes with no anti-forgery (`TeamController.Invite`/`Edit`, `SshKeyFileController.Upload`, `HomeController.Model`, legacy `/api` POSTs) must go with the legacy UI.

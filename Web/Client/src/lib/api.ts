@@ -109,6 +109,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const env = (body && typeof body === 'object' ? body : {}) as ErrorEnvelope;
     const code = env.error?.code ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'internal');
     const message = env.error?.message ?? `Request failed (${res.status}).`;
+    // A stale token (e.g. the identity changed in another tab): the next attempt fetches a new one.
+    if (code === 'antiforgery') resetCsrfToken();
     throw new ApiError(code, res.status, message, env.error?.details);
   }
 

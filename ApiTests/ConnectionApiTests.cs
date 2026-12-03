@@ -127,14 +127,18 @@ namespace QueryTree.ApiTests
             Assert.Equal("validation", json.GetValue<string>("code"));
         }
 
-        [Fact]
-        public async Task Connection_TestEndpoint_WithUnreachableServer_ReturnsOkFalse()
+        // MySQL used to throw (500) instead of reporting ok=false like the other providers.
+        [Theory]
+        [InlineData("postgresql")]
+        [InlineData("mysql")]
+        [InlineData("sqlserver")]
+        public async Task Connection_TestEndpoint_WithUnreachableServer_ReturnsOkFalse(string type)
         {
             await EnsureAuthAsync();
 
             var body = new JsonObject
             {
-                ["type"] = "postgresql",
+                ["type"] = type,
                 ["server"] = "127.0.0.1",
                 ["port"] = 1,
                 ["username"] = "nobody",

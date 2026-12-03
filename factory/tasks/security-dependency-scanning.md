@@ -6,6 +6,7 @@ initiative: release
 phase: 5
 depends_on: [sql-generation-safety-review]
 branch: task/security-dependency-scanning
+pr: 13
 created: 2026-12-03
 updated: 2026-12-03
 ---

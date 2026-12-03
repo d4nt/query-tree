@@ -1,11 +1,13 @@
 ---
 title: "Anti-forgery and authorisation matrix tests"
-status: todo
+status: in-progress
 priority: p1
 initiative: release
 phase: 5
 depends_on: [sql-generation-safety-review]
+branch: task/security-csrf-authz-tests
 created: 2026-12-03
+updated: 2026-12-03
 ---
 
 ## Context
@@ -23,3 +25,4 @@ Slice of `security-review` (split 2026-12-03).
 ## Notes
 
 - 2026-12-03: created.
+- 2026-12-03: started on branch task/security-csrf-authz-tests.

@@ -125,6 +125,7 @@ GitHub Actions (`.github/workflows/ci.yml`):
 
 - `build` — restore + build `Web/QueryTree.csproj`
 - `test` — Engine + API test suites with coverage artifact
+- `dependency-scan` — `dotnet list package --vulnerable --include-transitive` and `npm audit`; fails on High/Critical advisories. Dependabot (`.github/dependabot.yml`) opens weekly update PRs for NuGet, npm, Actions and Docker
 - `client` — SPA type-check, unit tests, production build
 - `e2e` — Playwright critical flows against a seeded PostgreSQL service
 - `docker` — image build on pushes to the default branch (the Dockerfile builds the SPA in a Node stage)

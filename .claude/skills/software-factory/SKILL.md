@@ -64,7 +64,7 @@ python factory/scripts/summarize.py       # if you need the wider picture
 ```
 
 `next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, evidence
-and verdict markers, human reviews) and branches with no PR, works out whose turn each PR is, and
+and verdict markers, human reviews) works out whose turn each PR is, and
 applies the priority rules ("pull from the right": finish what's in flight before starting anything
 new). Its `NEXT:` line is the action for this run; `turn:` says which side plays it. For a scoped
 review it also prints the previous verdict's URL and the delta (`--json` has `reviewed_sha`,
@@ -260,9 +260,6 @@ report: two full rounds should have been enough, and the maintainer may want to 
   `ready_for_review`); end with **Evidence**.
 - *In-progress task without a PR*: check out its `branch`, finish the acceptance criteria, then
   open the PR and post its evidence as in **start-task** step 5 (factory files included).
-- *Branch with commits and no PR* (no task links it): look at `git log <default>..<branch>`. If it's
-  finished work, open a PR to the default branch summarising it (link any matching task) and post
-  its evidence. If it looks abandoned or experimental, don't guess: ask the user.
 
 ### wait-ci
 Poll the head sha's check runs (REST, at most ~15 minutes). If they finish, run `next.py`

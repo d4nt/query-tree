@@ -21,7 +21,7 @@ The first rule that matches wins:
                          latest evidence FAILED, or there is no evidence and no verdict at all
      5. review           open PR, Defence's turn: evidence posted after its latest verdict (or no
                          verdict yet), or commits pushed after a PASSED verdict
-     6. finish           a draft PR, an in-progress task, or a branch with commits and no PR
+     6. finish           a draft PR or an in-progress task with no PR
      7. wait-ci          open PR whose only missing piece is CI still running
      8. action-decision  a decided decision with no open tasks carrying it out
      9. ask-decision     an open decision blocks a task at least as important as the best ready task
@@ -342,7 +342,8 @@ def git_state(default_branch: str | None, open_pr_branches: set[str]):
         seen = set()
         for ref in refs:
             name = ref.removeprefix("origin/")
-            if name in ("HEAD", "origin", default_branch) or name in seen or name in open_pr_branches:
+            if (name in ("HEAD", "origin", default_branch) or name in seen or name in open_pr_branches
+                    or name.startswith("dependabot/")):
                 continue
             ahead = run(["git", "rev-list", "--count", f"{base}..{ref}"], check=False).strip()
             if ahead.isdigit() and int(ahead) > 0:
@@ -398,9 +399,7 @@ def decide(lint_rep, summary, gh, git, task_prs):
         if not t.get("pr"):
             return act("finish", t["path"], "task is in progress with no PR yet", task=t["slug"],
                        branch=t.get("branch"))
-    for b in git["orphan_branches"]:
-        return act("finish", f"branch {b['branch']}",
-                   f"{b['ahead']} commit(s) not on the default branch and no open PR", branch=b["branch"])
+    # Branches without a PR are listed for information only; they never pick the action.
 
     for p in by_stage("wait-ci"):
         return act("wait-ci", f"PR #{p['number']}", p["why"], pr=p["number"], url=p["url"])
@@ -489,7 +488,7 @@ def print_text(s):
               f"{' draft' if p['draft'] else ''}{' factory-only' if p['factory_only'] else ''}"
               f" task={p['task'] or '-'}  => {p['stage']}: {p['why']}")
     for b in git["orphan_branches"]:
-        print(f"  branch {b['branch']}: {b['ahead']} commit(s) ahead, no PR")
+        print(f"  branch {b['branch']}: {b['ahead']} commit(s) ahead, no PR (informational)")
     c = f["counts"]
     print("Tasks: " + ", ".join(f"{v} {k}" for k, v in c["tasks"].items())
           + " | Decisions: " + ", ".join(f"{v} {k}" for k, v in c["decisions"].items()))

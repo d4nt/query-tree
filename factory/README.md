@@ -166,7 +166,7 @@ flight before starting new work):
 | 3 | `merge` | Defence | the Defence passed the head commit and CI is green (normally done in the passing run itself) |
 | 4 | `fix` | Prosecution | failing CI, a conflict, a human change request, Defence asks with no evidence answering them, its own failed evidence, or a PR with no evidence yet |
 | 5 | `review` | Defence | evidence posted since its last verdict, or commits pushed since it passed; a passing review merges in the same run |
-| 6 | `finish` | Prosecution | a draft PR, an in-progress task, or a branch with commits but no PR |
+| 6 | `finish` | Prosecution | a draft PR or an in-progress task with no PR (branches without a PR are only listed; `dependabot/*` branches are ignored) |
 | 7 | `wait-ci` | — | a PR's only missing piece is CI still running |
 | 8 | `action-decision` | — | a decided decision has no task carrying it out |
 | 9 | `ask-decision` | — | an open decision blocks work at least as important as the best ready task |

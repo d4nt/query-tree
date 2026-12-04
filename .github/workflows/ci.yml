@@ -72,14 +72,25 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: NuGet vulnerabilities (direct + transitive)
+      - name: Self-test the NuGet gate (fixtures)
+        shell: bash
         run: |
+          script=.github/scripts/check-nuget-vulns.sh
+          fx=.github/scripts/fixtures
+          $script $fx/clean.json
+          for f in high-multi-advisory error; do
+            if $script $fx/$f.json; then echo "::error::gate passed on $f.json"; exit 1; fi
+          done
+          if $script $fx/does-not-exist.json; then echo "::error::gate passed on a missing file"; exit 1; fi
+
+      - name: NuGet vulnerabilities (direct + transitive)
+        shell: bash
+        run: |
+          set -euo pipefail
           dotnet restore QueryTree.sln
-          dotnet list QueryTree.sln package --vulnerable --include-transitive 2>&1 | tee nuget-audit.txt
-          # `dotnet list` always exits 0; fail on High or Critical rows.
-          if grep -E '>\s.*\s(High|Critical)\s' nuget-audit.txt; then
-            echo "::error::High/Critical NuGet vulnerabilities found"; exit 1
-          fi
+          # `dotnet list` exits 0 even with findings; the script fails on High/Critical, errors or unusable output.
+          dotnet list QueryTree.sln package --vulnerable --include-transitive --format json --output-version 1 > nuget-audit.json
+          .github/scripts/check-nuget-vulns.sh nuget-audit.json
 
       - uses: actions/setup-node@v4
         with:

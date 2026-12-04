@@ -1,7 +1,8 @@
 ---
 title: "Review Identity defaults and secrets handling"
-status: in-progress
+status: done
 branch: task/security-identity-and-secrets
+pr: 31
 priority: p1
 initiative: release
 phase: 5
@@ -38,3 +39,4 @@ Slice of `security-review` (split 2026-12-03).
   file, password hash or security stamp, and none reach the log; the key file is owner-only.
   Behind a TLS-terminating proxy, cookies need `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (documented).
   Filed: `persist-data-protection-keys` (p2), `revoke-session-on-sign-out` (p3).
+- 2026-12-04: PR #31 opened; criteria met, follow-ups filed. Takes effect on merge.

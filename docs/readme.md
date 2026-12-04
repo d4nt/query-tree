@@ -15,6 +15,7 @@
 - [Configuring email](mail.md)
 - [Customizing QueryTree](customizing.md)
 - [Building a password manager](password-manager.md)
+- [Security settings](security.md): passwords, lockout, the sign-in cookie, HTTPS and stored secrets
 
 **Working on QueryTree**
 

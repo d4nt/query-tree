@@ -53,6 +53,9 @@ that sends them runs by default (`-e RunHangfire=false` turns it off). All the s
 described in [Customizing QueryTree](customizing.md).
 
 Behind a reverse proxy in a sub-folder, set `Customization__BaseUri` (for example `/reports`).
+If the proxy handles HTTPS and forwards plain HTTP to the container, also set
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so the sign-in cookie is marked `Secure` (see
+[Security settings](security.md#https)).
 
 ## Querying a database in another container
 

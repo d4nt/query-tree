@@ -1,0 +1,111 @@
+# Security settings
+
+This page lists how QueryTree signs people in and keeps the secrets it stores, and what to do when
+you deploy it. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+The values below are set in `Web/Program.cs` and `Web/Managers/PasswordManager.cs`. They aren't
+configurable settings; change the code if you need different ones.
+
+## Accounts and passwords
+
+QueryTree uses ASP.NET Core Identity with its own accounts (email and password).
+
+| Setting | Value |
+|---|---|
+| Minimum password length | 8 characters |
+| Required characters | at least one upper-case letter, one lower-case letter, one digit and one symbol (Identity's defaults) |
+| Unique email address | required |
+| Email confirmation | sent on registration, but not required to sign in |
+| Password storage | Identity's password hasher (PBKDF2 with a per-password salt) |
+| Password reset and email confirmation links | valid for 1 day (Identity's default), and a reset link works once |
+
+The forgot-password form always answers the same way, whether or not an account exists for the
+address.
+
+## Lockout
+
+Wrong passwords count towards a lockout: after **10 wrong passwords in a row** the account is locked
+for **30 minutes**, even if the right password is then given. A successful sign-in resets the
+count. Locked accounts can still reset their password by email; the lock lifts at the end of the 30
+minutes.
+
+Lockout limits guessing against one account. It doesn't limit how fast someone can try many
+accounts, and it means anyone who knows an address can keep that account locked. Rate limiting of
+the sign-in endpoints is tracked separately (`factory/tasks/security-rate-limit-auth.md`).
+
+## Sign-in cookie
+
+Signing in sets one cookie, `.AspNetCore.Identity.Application`, which holds the encrypted sign-in
+ticket. QueryTree has no other authentication scheme.
+
+| Flag | Value | Why |
+|---|---|---|
+| `HttpOnly` | on | scripts on the page can't read it |
+| `SameSite` | `Lax` | other sites can't send it with their forms or background requests; following a link to QueryTree still works |
+| `Secure` | when the request is HTTPS | see [HTTPS](#https) below |
+| Lifetime | 14 days, sliding | the expiry moves forward while the cookie is in use |
+| Remember me | persistent cookie | without it the browser drops the cookie when it closes (the 14-day limit still applies) |
+
+Changing or resetting a password updates the account's security stamp. Every 5 minutes a signed-in
+cookie is checked against that stamp, so the account's other sessions are signed out within 5
+minutes of a password change.
+
+Signing out deletes the cookie in that browser. It doesn't invalidate a copy of the cookie held
+elsewhere; that copy keeps working until it expires or the password changes.
+
+### Anti-forgery
+
+Requests that change data need an anti-forgery token as well as the cookie: the SPA gets one from
+`GET /api/v1/antiforgery` and sends it in the `X-XSRF-TOKEN` header. Its cookie, `XSRF-TOKEN`, is
+also `HttpOnly`. See [JSON API](api.md).
+
+## HTTPS
+
+Run QueryTree behind HTTPS in production. The app turns on HSTS outside the Development
+environment, and redirects HTTP to HTTPS when it serves HTTPS itself.
+
+The sign-in and anti-forgery cookies are marked `Secure` when the request reached the app over
+HTTPS. If a reverse proxy or load balancer handles TLS and forwards plain HTTP to QueryTree, tell
+the app the original scheme, or the cookies aren't marked `Secure`:
+
+```sh
+ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+```
+
+With this set, the app reads `X-Forwarded-For` and `X-Forwarded-Proto` from any proxy, so only
+use it when QueryTree is reachable through the proxy alone.
+
+## Stored secrets
+
+QueryTree stores the passwords of the databases you connect, SSH passwords and uploaded SSH private
+keys. The built-in password manager encrypts each one with AES-GCM and keeps it in the `Secrets`
+table; see [Building a password manager](password-manager.md) for the format and for storing them
+elsewhere.
+
+- **The key file** (`Passwords:Keyfile`, default `querytree.key`) is created the first time a
+  secret is saved. On Linux and macOS it's created readable and writable by its owner only (mode
+  `0600`). If an existing key file can be read by other users, QueryTree logs a warning (once,
+  the first time it reads the file) but leaves the file alone (it may be shared on purpose); fix it with
+  `chmod 600 querytree.key`. On Windows the file takes the permissions of its folder, so keep it
+  in a folder only the QueryTree account and administrators can read.
+- **Anyone with both the key file and the database can read the stored passwords.** Protect
+  backups that hold both as you would the passwords themselves.
+- **The API never returns a stored secret.** Connection responses include the server, user name
+  and SSH settings, but never a password or key. To change a password you type a new one; leaving
+  it blank keeps the stored one. Uploaded SSH keys are listed by file name only.
+- **Logs never include a secret.** Connection errors are logged and shown with the database
+  driver's message, which names the user but not the password.
+
+The ApiTests check the last two points: `ApiTests/SecretsApiTests.cs` stores a password, an SSH
+password and an SSH key, calls every API endpoint, and fails if any of them (or the key file, the
+encrypted values, a password hash or a security stamp) appears in a response or in the log.
+
+## ASP.NET Core data protection keys
+
+The sign-in cookie, anti-forgery tokens and password reset links are protected with ASP.NET Core's
+data protection keys, which are separate from `querytree.key`. QueryTree doesn't configure where
+they're kept, so ASP.NET Core uses its default (on Linux, `~/.aspnet/DataProtection-Keys` of the
+account QueryTree runs as). In a container without a volume for that folder, or on several
+servers behind a load balancer, the keys aren't shared or don't survive a restart: everyone is
+signed out and open reset links stop working. Keeping these keys is tracked in
+`factory/tasks/persist-data-protection-keys.md`.

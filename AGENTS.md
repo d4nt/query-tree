@@ -30,7 +30,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   host config defaults (HostConfigurationApiTests),
                        #   anti-forgery on every mutating route (AntiforgeryApiTests) and the
                        #   endpoint x persona authorisation matrix (AuthorisationMatrixApiTests;
-                       #   personas + route discovery in SecurityHarness.cs)
+                       #   personas + route discovery in SecurityHarness.cs), no stored secret in any
+                       #   response or log (SecretsApiTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -87,7 +88,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
-                       #   scheduling, sharing, teams, mail, customizing, docker, password-manager,
+                       #   scheduling, sharing, teams, mail, customizing, docker, password-manager, security,
                        #   dev, api; screenshots in docs/images/
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0

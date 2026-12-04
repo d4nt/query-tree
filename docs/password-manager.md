@@ -23,7 +23,8 @@ names exactly as they are (see `Web/Managers/SecretKeys.cs`).
 The default implementation (`Web/Managers/PasswordManager.cs`) encrypts each secret with
 **AES-GCM** (256-bit key) and stores it in the `Secrets` table of QueryTree's own database. The
 key is read from the file named by `Passwords:Keyfile` (default `querytree.key`), and the file is
-created the first time a secret is saved. Secrets written by older versions (AES-CBC) can still be
+created the first time a secret is saved (on Linux and macOS, readable by its owner only; see
+[Security settings](security.md#stored-secrets)). Secrets written by older versions (AES-CBC) can still be
 read.
 
 - **Back up the key file** with the database. Without it, stored passwords can't be decrypted,

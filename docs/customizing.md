@@ -79,5 +79,6 @@ current UI always uses QueryTree's own accounts (email and password).
 - **Passwords:Keyfile**: the path of the key file used to encrypt stored database and SSH
   passwords (default `querytree.key` in the working folder). It's created on first use. Keep it
   safe and back it up with the database, because without it the stored passwords can't be read.
-  Give every server in a load-balanced setup the same file. See also
-  [Building a password manager](password-manager.md).
+  Give every server in a load-balanced setup the same file. On Linux and macOS a new key file is
+  readable by its owner only. See also [Building a password manager](password-manager.md) and
+  [Security settings](security.md#stored-secrets).

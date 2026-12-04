@@ -7,7 +7,7 @@ COPY Web/Client/ ./
 RUN npm run build
 
 # 2) ASP.NET Core app, with the SPA build in wwwroot/
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS builder
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS builder
 WORKDIR /build
 COPY . .
 COPY --from=client /client/dist/ ./Web/wwwroot/

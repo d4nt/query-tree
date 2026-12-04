@@ -1,5 +1,5 @@
 # 1) React SPA (Web/Client) -> static files
-FROM node:24-alpine AS client
+FROM node:26-alpine AS client
 WORKDIR /client
 COPY Web/Client/package.json Web/Client/package-lock.json ./
 RUN npm ci --no-audit --no-fund

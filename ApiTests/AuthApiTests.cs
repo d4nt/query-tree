@@ -114,6 +114,61 @@ namespace QueryTree.ApiTests
         }
 
         [Fact]
+        public async Task Login_SessionCookie_IsHttpOnlyAndSameSiteLax_AndPersistsFor14DaysWithRememberMe()
+        {
+            var user = await TestingAuth.CreateUserAsync(_factory, "login-flags@example.com");
+
+            using var remembered = await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = TestingAuth.Password, rememberMe = true });
+            Assert.Equal(HttpStatusCode.NoContent, remembered.StatusCode);
+            string header = remembered.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(".AspNetCore.Identity.Application="));
+            Assert.Contains("httponly", header, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=lax", header, StringComparison.OrdinalIgnoreCase);
+            var expires = DateTimeOffset.Parse(header.Split(';').Select(p => p.Trim())
+                .Single(p => p.StartsWith("expires=", StringComparison.OrdinalIgnoreCase))["expires=".Length..]);
+            Assert.InRange(expires - DateTimeOffset.UtcNow, TimeSpan.FromDays(13.9), TimeSpan.FromDays(14.1));
+
+            // Without "remember me" it's a browser-session cookie (no expiry date).
+            using var session = await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = TestingAuth.Password, rememberMe = false });
+            string sessionHeader = session.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(".AspNetCore.Identity.Application="));
+            Assert.DoesNotContain("expires=", sessionHeader, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task Login_LocksTheAccount_AfterTenWrongPasswords()
+        {
+            var user = await TestingAuth.CreateUserAsync(_factory, "login-lockout@example.com");
+
+            for (int i = 0; i < 10; i++)
+            {
+                using var wrong = await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = "wrong-" + i, rememberMe = false });
+                Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+            }
+
+            // Now even the right password is refused, with the lockout message and no session.
+            using var locked = await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = TestingAuth.Password, rememberMe = false });
+            Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
+            Assert.Contains("locked", (await ErrorOf(locked)).GetValue<string>("message"));
+            Assert.Null(SessionCookie(locked));
+
+            var lockoutEnd = _factory.WithDb(db => db.ApplicationUsers.Find(user.Id).LockoutEnd);
+            Assert.NotNull(lockoutEnd);
+            Assert.InRange(lockoutEnd.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(31));
+        }
+
+        [Fact]
+        public async Task Login_ASuccessfulSignIn_ResetsTheFailedAttemptCount()
+        {
+            var user = await TestingAuth.CreateUserAsync(_factory, "login-reset-count@example.com");
+
+            for (int i = 0; i < 9; i++)
+                (await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = "wrong", rememberMe = false })).Dispose();
+            using (var ok = await PostAnonymousAsync("/api/v1/auth/login", new { email = user.Email, password = TestingAuth.Password, rememberMe = false }))
+                Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+
+            Assert.Equal(0, _factory.WithDb(db => db.ApplicationUsers.Find(user.Id).AccessFailedCount));
+        }
+
+        [Fact]
         public async Task AuthEndpoints_WithoutAntiforgeryToken_AreRejected()
         {
             using var response = await _client.PostAsync("/api/v1/auth/login", JsonContent.Create(new { email = "x@example.com", password = "y" }));

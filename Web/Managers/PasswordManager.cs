@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using QueryTree.Models;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace QueryTree.Managers
@@ -23,16 +25,19 @@ namespace QueryTree.Managers
 		private ApplicationDbContext _db;
 		private IWebHostEnvironment _env;
         private IOptions<PasswordsConfiguration> _config;
+        private readonly ILogger<PasswordManager> _logger;
 
 		public PasswordManager(
             ApplicationDbContext dbContext,
             IWebHostEnvironment environment,
-            IOptions<PasswordsConfiguration> config
+            IOptions<PasswordsConfiguration> config,
+            ILogger<PasswordManager> logger = null
         )
         {
             _db = dbContext;
             _env = environment;
             _config = config;
+            _logger = logger;
         }
 
         private byte[] GetRandomBytes(int len)
@@ -136,26 +141,78 @@ namespace QueryTree.Managers
 			var keyFilePath = Path.IsPathRooted(_config.Value.Keyfile) ?
                 _config.Value.Keyfile :
                 Path.Combine(_env.ContentRootPath, _config.Value.Keyfile);
-            
-            if (File.Exists(keyFilePath))
+
+            if (!File.Exists(keyFilePath))
             {
-                using (var keyFile = File.OpenRead(keyFilePath))
+                try
                 {
-                    var bytes = new byte[keyFile.Length];
-                    keyFile.Read(bytes, 0, (int)keyFile.Length);
-                    return bytes;
+                    // New key files are 256-bit. (Existing 128-bit files remain usable: AES-GCM
+                    // accepts 128/192/256-bit keys, so no key migration is required.)
+                    var key = GetRandomBytes(32);
+                    using (var keyFile = CreateOwnerOnlyFile(keyFilePath))
+                    {
+                        keyFile.Write(key, 0, key.Length);
+                    }
+                    return key;
+                }
+                catch (IOException) when (File.Exists(keyFilePath))
+                {
+                    // Another request created it first: use that one.
                 }
             }
-            else 
+
+            WarnIfReadableByOthers(keyFilePath);
+            return File.ReadAllBytes(keyFilePath);
+        }
+
+        /// <summary>
+        /// Creates a new file that only its owner can read or write (mode 0600) on Linux and
+        /// macOS. Fails if the file already exists, so an existing key is never overwritten.
+        /// On Windows the file takes the folder's permissions (see docs/security.md).
+        /// </summary>
+        internal static FileStream CreateOwnerOnlyFile(string path)
+        {
+            var options = new FileStreamOptions
             {
-                // New key files are 256-bit. (Existing 128-bit files remain usable: AES-GCM
-                // accepts 128/192/256-bit keys, so no key migration is required.)
-                var key = GetRandomBytes(32);
-                using (var keyFile = File.OpenWrite(keyFilePath))
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+            return new FileStream(path, options);
+        }
+
+        // Paths already checked by WarnIfReadableByOthers (once per process, not on every secret).
+        private static readonly ConcurrentDictionary<string, bool> _checkedKeyFiles = new();
+
+        /// <summary>
+        /// Logs a warning (once per process) when an existing key file can be read by users other
+        /// than its owner. The file isn't changed: it may be shared deliberately (e.g. a
+        /// read-only mount on several servers), so tightening it is left to the administrator.
+        /// </summary>
+        private void WarnIfReadableByOthers(string keyFilePath)
+        {
+            if (OperatingSystem.IsWindows() || !_checkedKeyFiles.TryAdd(keyFilePath, true))
+                return;
+
+            try
+            {
+                var mode = File.GetUnixFileMode(keyFilePath);
+                const UnixFileMode others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherWrite;
+                if ((mode & others) != 0)
                 {
-                    keyFile.Write(key, 0, key.Length);
+                    _logger?.LogWarning(
+                        "The key file {KeyFile} can be read or written by other users. Restrict it to the account QueryTree runs as (chmod 600).",
+                        keyFilePath);
                 }
-                return key;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Can't stat it: reading it will report the real problem.
             }
         }
 

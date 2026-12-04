@@ -26,17 +26,6 @@ var builder = WebApplication.CreateBuilder(args);
 // variables and the command line.
 HostConfiguration.AddUserSettings(builder.Configuration, builder.Environment.ContentRootPath);
 
-builder.Services.AddAuthentication()
-                .AddCookie(options =>
-                {
-                    // Cookie settings
-                    options.ExpireTimeSpan = TimeSpan.FromDays(150);
-                    options.LoginPath = "/Account/LogIn";
-                    options.LogoutPath = "/Account/LogOut";
-                    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
-                });
-
-
 builder.Services.Configure<CustomizationConfiguration>(builder.Configuration.GetSection("Customization"));
 builder.Services.Configure<PasswordsConfiguration>(builder.Configuration.GetSection("Passwords"));
 
@@ -63,6 +52,8 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
+// The sign-in cookie (Identity's application cookie is the only authentication scheme).
+// The values are documented in docs/security.md; keep the two in step.
 // Browsers that hit a protected page while signed out are sent to the SPA's login page
 // (it honours ?returnUrl= for local paths). JSON API calls get a 401 instead (see below).
 builder.Services.ConfigureApplicationCookie(options =>
@@ -70,7 +61,22 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.LoginPath = "/login";
     options.AccessDeniedPath = "/";
     options.ReturnUrlParameter = "returnUrl"; // the name the SPA's login page reads (Identity's default is ReturnUrl)
-    options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
+    options.Cookie.HttpOnly = true;            // not readable from JavaScript
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    // Secure whenever the request is HTTPS. Behind a TLS-terminating proxy the app must be told
+    // the original scheme (ASPNETCORE_FORWARDEDHEADERS_ENABLED=true), or the cookie isn't marked Secure.
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    // A sign-in lasts 14 days, renewed while it's in use. Without "remember me" the cookie is
+    // also dropped when the browser closes.
+    options.ExpireTimeSpan = TimeSpan.FromDays(14);
+    options.SlidingExpiration = true;
+});
+
+// How often a signed-in cookie is re-checked against the account's security stamp: a password
+// change or reset signs the account's other sessions out within this time.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.FromMinutes(5);
 });
 
 builder.Services.AddAntiforgery(options =>
@@ -84,10 +90,13 @@ builder.Services.AddAntiforgery(options =>
 
 builder.Services.Configure<IdentityOptions>(options =>
 {
-    // Password settings
+    // Password settings (Identity's defaults also require an upper-case letter, a lower-case
+    // letter, a digit and a symbol). Documented in docs/security.md.
     options.Password.RequiredLength = 8;
 
-    // Lockout settings
+    // Lockout settings: 10 wrong passwords in a row lock the account for 30 minutes (the
+    // sign-in actions pass lockoutOnFailure: true).
+    options.Lockout.AllowedForNewUsers = true;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(30);
     options.Lockout.MaxFailedAccessAttempts = 10;
 

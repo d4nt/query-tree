@@ -51,7 +51,7 @@ namespace QueryTree.Api
                 return Validation("Enter your email address and password.");
 
             var result = await _signInManager.PasswordSignInAsync(
-                request.Email.Trim(), request.Password, request.RememberMe, lockoutOnFailure: false);
+                request.Email.Trim(), request.Password, request.RememberMe, lockoutOnFailure: true);
 
             if (result.IsLockedOut)
             {

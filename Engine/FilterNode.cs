@@ -121,7 +121,11 @@ namespace QueryTree.Engine
 
             var sql = ValueSql(value);
 
-            if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive)
+            // Only = and <> lower the column too (see GetQuerySql), so only they may lower the
+            // value: "Name > LOWER('M')" compared the raw column with a lowered value. LIKE
+            // operators use ILIKE instead.
+            if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive
+                && (Operator == FilterOperator.EqualTo || Operator == FilterOperator.DoesNotEqual))
             {
                 sql = "LOWER(" + sql + ")";
             }
@@ -367,6 +371,14 @@ namespace QueryTree.Engine
                                         break;
                                     case FilterOperator.EndsWith:
                                         compareValue = string.Format("CONCAT('%',{0})", compareValue);
+                                        break;
+                                    case FilterOperator.EqualTo:
+                                    case FilterOperator.DoesNotEqual:
+                                        // The filter column is lowered above: lower the other column too.
+                                        if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnTypes[FilterColumnIndex.Value]) && !CaseSensitive)
+                                        {
+                                            compareValue = string.Format("LOWER({0})", compareValue);
+                                        }
                                         break;
                                 }
                             }

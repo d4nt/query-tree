@@ -141,14 +141,12 @@ namespace QueryTree.Engine
                 {
                     columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CAST({0} AS VARCHAR(MAX))", columnSpecifier);
                 }
-                else if (DatabaseType == DatabaseType.PostgreSQL && !IsQuotedType(input1ColTypes[InputColumnIndex]))
-                {
-                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "cast({0} as text)", columnSpecifier);
-                }
-                else if (DatabaseType == DatabaseType.MySQL && IsQuotedType(input1ColTypes[InputColumnIndex]))
-                {
-                    columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CAST({0} as CHAR)", columnSpecifier);
-                }
+            }
+            else if (DatabaseType == DatabaseType.PostgreSQL && !IsTextType(input1ColTypes[InputColumnIndex]))
+            {
+                // PostgreSQL has no implicit cast to text for SUBSTRING/POSITION on numbers or
+                // dates. (This branch used to sit inside the SQL Server block, so it never ran.)
+                columnSpecifier = string.Format(CultureInfo.InvariantCulture, "cast({0} as text)", columnSpecifier);
             }
 
             var newColumnDefinition = columnSpecifier;
@@ -229,7 +227,10 @@ namespace QueryTree.Engine
                     case ExtractEndTypes.OnNextOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) - ({3})",
+                            // POSITION within the substring that starts at the start clause is
+                            // already relative to it: the length up to the match is that minus 1
+                            // (CHARINDEX/LOCATE with a start position return absolute positions).
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) - 1",
                                 locateFunc,
                                 ValueSql(EndSearch),
                                 columnSpecifier,
@@ -248,13 +249,12 @@ namespace QueryTree.Engine
                     case ExtractEndTypes.AfterNextOccurrenceOf:
                         if (DatabaseType == DatabaseType.PostgreSQL)
                         {
-                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) + {4:D} - ({5})",
+                            endClause = string.Format(CultureInfo.InvariantCulture, "{0}({1} IN SUBSTRING({2} FROM {3})) + {4:D} - 1",
                                 locateFunc,
                                 ValueSql(EndSearch),
                                 columnSpecifier,
                                 startClause,
-                                EndSearch.Length,
-                                startClause);
+                                EndSearch.Length);
                         }
                         else
                         {

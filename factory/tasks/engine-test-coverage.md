@@ -1,6 +1,8 @@
 ---
 title: Expand Engine unit-test coverage across node types and dialects
-status: todo
+status: in-progress
+branch: task/engine-test-coverage
+updated: 2026-12-05
 priority: p2
 initiative: engine-review
 phase: 4

@@ -1,11 +1,13 @@
 ---
 title: "Rate limit auth endpoints"
-status: todo
+status: in-progress
+branch: task/security-rate-limit-auth
 priority: p1
 initiative: release
 phase: 5
 depends_on: [sql-generation-safety-review]
 created: 2026-12-03
+updated: 2026-12-05
 ---
 
 ## Context
@@ -23,3 +25,4 @@ Slice of `security-review` (split 2026-12-03).
 ## Notes
 
 - 2026-12-03: created.
+- 2026-12-05: started on branch task/security-rate-limit-auth.

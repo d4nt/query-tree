@@ -3,8 +3,9 @@
 This page lists how QueryTree signs people in and keeps the secrets it stores, and what to do when
 you deploy it. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
-The values below are set in `Web/Program.cs` and `Web/Managers/PasswordManager.cs`. They aren't
-configurable settings; change the code if you need different ones.
+The values below are set in `Web/Program.cs` and `Web/Managers/PasswordManager.cs`. Apart from the
+[rate limits](#rate-limits), they aren't configurable settings; change the code if you need
+different ones.
 
 ## Accounts and passwords
 
@@ -30,8 +31,47 @@ count. Locked accounts can still reset their password by email; the lock lifts a
 minutes.
 
 Lockout limits guessing against one account. It doesn't limit how fast someone can try many
-accounts, and it means anyone who knows an address can keep that account locked. Rate limiting of
-the sign-in endpoints is tracked separately (`factory/tasks/security-rate-limit-auth.md`).
+accounts, and it means anyone who knows an address can keep that account locked. The
+[rate limits](#rate-limits) below cover that.
+
+## Rate limits
+
+The anonymous sign-in endpoints limit how many requests one client IP address can make in a fixed
+window. Each endpoint has its own count. Over the limit, the request is refused with HTTP `429`, a
+`Retry-After` header (seconds until the window resets) and the API error envelope with
+`error.code = "rate_limited"`. Requests count whether or not they succeed.
+
+| Endpoint | Setting | Default |
+|---|---|---|
+| `POST /api/v1/auth/login` | `RateLimiting:Auth:Login` | 10 requests per 60 seconds |
+| `POST /api/v1/auth/register` | `RateLimiting:Auth:Register` | 5 requests per 600 seconds |
+| `POST /api/v1/auth/forgot-password` | `RateLimiting:Auth:ForgotPassword` | 5 requests per 600 seconds |
+| `POST /api/v1/auth/reset-password` | `RateLimiting:Auth:ResetPassword` | 10 requests per 600 seconds |
+
+The old pages' form posts (`/Account/Login`, `/Account/Register`, `/Account/ForgotPassword`,
+`/Account/ResetPassword`) share the same counts.
+
+Each setting has a `PermitLimit` (requests per window; `0` turns that limit off) and a
+`WindowSeconds`. `RateLimiting:Enabled: false` turns all of them off. For example, in
+`usersettings.json` (see [Customizing QueryTree](customizing.md#where-settings-live)):
+
+```json
+"RateLimiting": {
+  "Auth": {
+    "Login": { "PermitLimit": 20, "WindowSeconds": 60 }
+  }
+}
+```
+
+or, as an environment variable, `RateLimiting__Auth__Login__PermitLimit=20`.
+
+- The counts are kept in memory by each running instance, so with several instances behind a load
+  balancer a client can make up to the limit on each one. They reset when the app restarts.
+- Behind a reverse proxy, every request comes from the proxy's address unless the app is told to
+  read `X-Forwarded-For`; set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (see [HTTPS](#https)), or
+  all your users share one count.
+- People signing in from behind one shared address (an office network) share a count too. Raise
+  the limits if that's your setup.
 
 ## Sign-in cookie
 

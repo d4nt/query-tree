@@ -25,6 +25,8 @@ namespace QueryTree.Api
         public const string InvalidDefinition = "invalid_definition";
         /// <summary>A mutation without a valid X-XSRF-TOKEN header (400).</summary>
         public const string Antiforgery = "antiforgery";
+        /// <summary>Too many sign-in attempts from one client (429, with Retry-After; see AuthRateLimiting).</summary>
+        public const string RateLimited = "rate_limited";
 
         private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
         {

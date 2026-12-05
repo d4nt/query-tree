@@ -122,6 +122,10 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(options 
     };
 });
 
+// Per-client-IP limits on the anonymous sign-in endpoints (RateLimiting:* settings, see
+// AuthRateLimiting and docs/security.md). Rejections are a 429 in the API error envelope.
+builder.Services.AddAuthRateLimiting(builder.Configuration);
+
 // Unhandled exceptions on /api become the standard API error JSON.
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
@@ -203,6 +207,8 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 
 app.UseRouting();
+// After UseRouting, so the endpoints' [EnableRateLimiting] policies are known.
+app.UseRateLimiter();
 app.UseAuthentication();
 
 // API requests (JSON clients) get a 401 JSON response when unauthenticated instead of

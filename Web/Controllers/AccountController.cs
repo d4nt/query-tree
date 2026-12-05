@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using QueryTree.Api;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using QueryTree.Models;
@@ -93,6 +95,7 @@ namespace QueryTree.Controllers
         [HttpPost]
         [AllowAnonymous]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimiting.LoginPolicy)] // shares the /api/v1/auth limits
         public async Task<IActionResult> Login(LoginViewModel model, string returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
@@ -165,6 +168,7 @@ namespace QueryTree.Controllers
         [HttpPost]
         [AllowAnonymous]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimiting.RegisterPolicy)] // shares the /api/v1/auth limits
         public async Task<ActionResult> Register(RegisterViewModel model)
         {
             if (ModelState.IsValid)
@@ -217,6 +221,7 @@ namespace QueryTree.Controllers
         [HttpPost]
         [AllowAnonymous]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimiting.ForgotPasswordPolicy)] // shares the /api/v1/auth limits
         public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
         {
             if (ModelState.IsValid)
@@ -264,6 +269,7 @@ namespace QueryTree.Controllers
         [HttpPost]
         [AllowAnonymous]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(AuthRateLimiting.ResetPasswordPolicy)] // shares the /api/v1/auth limits
         public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
         {
             if (!ModelState.IsValid)

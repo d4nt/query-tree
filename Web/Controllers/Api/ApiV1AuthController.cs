@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 using QueryTree.Managers;
 using QueryTree.Models;
@@ -20,6 +21,9 @@ namespace QueryTree.Api
     ///
     /// Anti-forgery applies to these POSTs too: anonymous callers fetch a token from
     /// GET /api/v1/antiforgery first, and must fetch a fresh one after signing in.
+    ///
+    /// Login, register, forgot-password and reset-password are rate limited per client IP
+    /// (<see cref="AuthRateLimiting"/>): too many attempts are a 429 with Retry-After.
     /// </summary>
     public sealed class ApiV1AuthController : ApiV1Controller
     {
@@ -45,6 +49,7 @@ namespace QueryTree.Api
 
         [HttpPost("/api/v1/auth/login")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimiting.LoginPolicy)]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
@@ -75,6 +80,7 @@ namespace QueryTree.Api
 
         [HttpPost("/api/v1/auth/register")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimiting.RegisterPolicy)]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
         {
             var details = new Dictionary<string, string[]>();
@@ -127,6 +133,7 @@ namespace QueryTree.Api
         /// <summary>Always 204 — never reveals whether an account exists.</summary>
         [HttpPost("/api/v1/auth/forgot-password")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimiting.ForgotPasswordPolicy)]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Email) || !Emails.IsValid(request.Email))
@@ -141,6 +148,7 @@ namespace QueryTree.Api
 
         [HttpPost("/api/v1/auth/reset-password")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimiting.ResetPasswordPolicy)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrEmpty(request.Password))

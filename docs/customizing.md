@@ -74,6 +74,8 @@ current UI always uses QueryTree's own accounts (email and password).
 
 - **Email**: the mail server for invitations, password resets and scheduled reports. See
   [Configuring email](mail.md).
+- **RateLimiting**: how many sign-in, registration and password-reset requests one IP address
+  can make in a time window. See [Security settings](security.md#rate-limits).
 - **RunHangfire**: whether this instance runs the background job server that sends scheduled
   reports. It's on unless you set it to `false`. See [Scheduling reports](scheduling.md).
 - **Passwords:Keyfile**: the path of the key file used to encrypt stored database and SSH

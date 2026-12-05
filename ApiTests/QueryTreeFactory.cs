@@ -64,6 +64,9 @@ namespace QueryTree.ApiTests
             builder.UseSetting("Passwords:Keyfile", System.IO.Path.Combine(WorkDir, "test.key"));
             builder.UseSetting("Customization:BaseUri", "");
             builder.UseSetting("RunHangfire", "false");
+            // Suites sign in many times from one (test server) address; only RateLimitApiTests
+            // turns the auth rate limits back on.
+            builder.UseSetting("RateLimiting:Enabled", "false");
             builder.UseSetting("Logging__LogLevel__Default", "Debug");
             builder.UseSetting("Logging__LogLevel__Microsoft", "Debug");
 

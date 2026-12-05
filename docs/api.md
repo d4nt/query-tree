@@ -32,6 +32,7 @@ power a modern SPA frontend, but any HTTP client can use it.
 | `unauthorized`   | 401    | Not signed in                                                  |
 | `validation`     | 400    | Malformed body or invalid values (see `details`)               |
 | `antiforgery`    | 400    | Mutation without a valid `X-XSRF-TOKEN` header (fetch a new token and retry) |
+| `rate_limited`   | 429    | Too many sign-in attempts from this address; retry after the `Retry-After` header's seconds (see below) |
 | `not_found`      | 404    | Resource doesn't exist **or** caller has no access to it       |
 | `upstream_error` | 502    | The query failed against the target database                   |
 | `invalid_definition` | 422 | A saved report's definition is missing or unreadable (re-save it in a builder) |
@@ -99,6 +100,12 @@ All are `POST`, take JSON, need the anti-forgery token, and return `204` on succ
 | `/auth/forgot-password` | `email` | Always `204` (never reveals whether the account exists); emails a link to the SPA's `/reset-password` |
 | `/auth/reset-password` | `email, code, password` | `code` from the emailed link |
 | `/auth/confirm-email` | `userId, code` | From the emailed link (`/confirm-email` in the SPA) |
+
+`login`, `register`, `forgot-password` and `reset-password` are rate limited per client IP
+address (IPv6 clients per /64; by default 10 logins a minute; 5 registrations, 5 forgot-password and
+10 reset-password requests per 10 minutes). Over the limit they return `429` with `error.code = "rate_limited"` and
+a `Retry-After` header in seconds. The limits are configurable: see
+[Security settings](security.md#rate-limits).
 
 ### Account (signed-in user)
 

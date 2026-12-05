@@ -39,7 +39,8 @@ accounts, and it means anyone who knows an address can keep that account locked.
 The anonymous sign-in endpoints limit how many requests one client IP address can make in a fixed
 window. Each endpoint has its own count. Over the limit, the request is refused with HTTP `429`, a
 `Retry-After` header (seconds until the window resets) and the API error envelope with
-`error.code = "rate_limited"`. Requests count whether or not they succeed.
+`error.code = "rate_limited"`. Requests count whether or not they succeed. IPv6 clients are
+counted per /64 prefix (one network), so changing address within it doesn't reset the count.
 
 | Endpoint | Setting | Default |
 |---|---|---|

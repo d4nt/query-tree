@@ -166,5 +166,27 @@ namespace QueryTree.ApiTests
             using var limited = await PostAnonymousAsync("/api/v1/auth/login", new { email = "nobody@example.com", password = "wrong", rememberMe = false });
             await AssertRateLimitedAsync(limited);
         }
+
+        private static string KeyFor(string address)
+        {
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+            return AuthRateLimiting.ClientKey(context);
+        }
+
+        [Fact]
+        public void ClientKey_SharesOneKeyAcrossAnIPv6Slash64()
+        {
+            Assert.Equal(KeyFor("2001:db8:1:2::1"), KeyFor("2001:db8:1:2:abcd:ef01:2345:6789"));
+            Assert.NotEqual(KeyFor("2001:db8:1:2::1"), KeyFor("2001:db8:1:3::1"));
+        }
+
+        [Fact]
+        public void ClientKey_LeavesIPv4AndMappedIPv4Alone()
+        {
+            Assert.Equal("203.0.113.7", KeyFor("203.0.113.7"));
+            Assert.Equal("203.0.113.7", KeyFor("::ffff:203.0.113.7"));
+            Assert.NotEqual(KeyFor("203.0.113.7"), KeyFor("203.0.113.8"));
+        }
     }
 }

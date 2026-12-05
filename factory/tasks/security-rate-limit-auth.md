@@ -28,3 +28,4 @@ Slice of `security-review` (split 2026-12-03).
 - 2026-12-03: created.
 - 2026-12-05: started on branch task/security-rate-limit-auth.
 - 2026-12-05: PR #33 opened; all criteria met. Legacy MVC posts share the limits (not a bypass). Counts are in-memory per instance (documented).
+- 2026-12-05: round 2 turn: answered D1 (docs/api.md paragraph moved below the table) and D2 (IPv6 keyed per /64, tests and docs).

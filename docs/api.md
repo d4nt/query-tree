@@ -99,13 +99,13 @@ All are `POST`, take JSON, need the anti-forgery token, and return `204` on succ
 | `/auth/register` | `firstName, lastName, organisationName, email, password` | Creates the user and a new organisation, claims pending database invitations for that email, signs in, and sends an email-confirmation link (best effort). `details` names each invalid field |
 | `/auth/forgot-password` | `email` | Always `204` (never reveals whether the account exists); emails a link to the SPA's `/reset-password` |
 | `/auth/reset-password` | `email, code, password` | `code` from the emailed link |
+| `/auth/confirm-email` | `userId, code` | From the emailed link (`/confirm-email` in the SPA) |
 
 `login`, `register`, `forgot-password` and `reset-password` are rate limited per client IP
-address (by default 10 logins a minute; 5 registrations, 5 forgot-password and 10 reset-password
-requests per 10 minutes). Over the limit they return `429` with `error.code = "rate_limited"` and
+address (IPv6 clients per /64; by default 10 logins a minute; 5 registrations, 5 forgot-password and
+10 reset-password requests per 10 minutes). Over the limit they return `429` with `error.code = "rate_limited"` and
 a `Retry-After` header in seconds. The limits are configurable: see
 [Security settings](security.md#rate-limits).
-| `/auth/confirm-email` | `userId, code` | From the emailed link (`/confirm-email` in the SPA) |
 
 ### Account (signed-in user)
 

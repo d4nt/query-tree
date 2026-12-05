@@ -95,7 +95,7 @@ namespace QueryTree.Api
             });
         }
 
-        /// <summary>The partition key: the client's IP address.</summary>
+        /// <summary>The partition key: the client's IPv4 address, or the /64 prefix of an IPv6 address.</summary>
         internal static string ClientKey(HttpContext context)
         {
             var ip = context.Connection.RemoteIpAddress;
@@ -106,6 +106,13 @@ namespace QueryTree.Api
             if (ip.IsIPv4MappedToIPv6)
             {
                 ip = ip.MapToIPv4();
+            }
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            {
+                // A client typically owns a whole /64: key on the prefix so it can't dodge the limit.
+                var bytes = ip.GetAddressBytes();
+                Array.Clear(bytes, 8, 8);
+                return new System.Net.IPAddress(bytes).ToString() + "/64";
             }
             return ip.ToString();
         }

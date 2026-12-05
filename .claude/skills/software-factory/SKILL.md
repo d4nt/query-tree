@@ -64,7 +64,7 @@ python factory/scripts/summarize.py       # if you need the wider picture
 ```
 
 `next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, evidence
-and verdict markers, human reviews) works out whose turn each PR is, and
+and verdict markers, human reviews), works out whose turn each PR is, and
 applies the priority rules ("pull from the right": finish what's in flight before starting anything
 new). Its `NEXT:` line is the action for this run; `turn:` says which side plays it. For a scoped
 review it also prints the previous verdict's URL and the delta (`--json` has `reviewed_sha`,

@@ -77,6 +77,20 @@ namespace QueryTree.Engine
             Operator == FilterOperator.StartsWith || Operator == FilterOperator.EndsWith ||
             Operator == FilterOperator.Contains || Operator == FilterOperator.DoesNotContain;
 
+        private bool IsComparisonOperator =>
+            Operator == FilterOperator.EqualTo || Operator == FilterOperator.DoesNotEqual ||
+            Operator == FilterOperator.GreaterThan || Operator == FilterOperator.GreaterThanOrEqualTo ||
+            Operator == FilterOperator.LessThan || Operator == FilterOperator.LessThanOrEqualTo;
+
+        /// <summary>
+        /// PostgreSQL text comparisons are case-sensitive, unlike SQL Server's CI collation:
+        /// a case-insensitive =, &lt;&gt;, &gt;, &gt;=, &lt; or &lt;= lowers both sides (the
+        /// filter column and the value or compare column). LIKE operators use ILIKE instead.
+        /// </summary>
+        private bool LowersBothSides(string columnType) =>
+            DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive
+            && IsComparisonOperator;
+
         private static readonly HashSet<string> TrueWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "1", "YES", "TRUE" };
         private static readonly HashSet<string> FalseWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "0", "NO", "FALSE" };
 
@@ -121,11 +135,9 @@ namespace QueryTree.Engine
 
             var sql = ValueSql(value);
 
-            // Only = and <> lower the column too (see GetQuerySql), so only they may lower the
-            // value: "Name > LOWER('M')" compared the raw column with a lowered value. LIKE
-            // operators use ILIKE instead.
-            if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive
-                && (Operator == FilterOperator.EqualTo || Operator == FilterOperator.DoesNotEqual))
+            // The column is lowered with it (see GetQuerySql): lowering only one side
+            // ("Name > LOWER('M')") would compare mixed cases.
+            if (LowersBothSides(columnType))
             {
                 sql = "LOWER(" + sql + ")";
             }
@@ -328,7 +340,7 @@ namespace QueryTree.Engine
                         }
                         break;
                     default:
-                        if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnTypes[FilterColumnIndex.Value]) && !CaseSensitive && (Operator == FilterOperator.EqualTo || Operator == FilterOperator.DoesNotEqual))
+                        if (LowersBothSides(columnTypes[FilterColumnIndex.Value]))
                         {
                             sql += string.Format("LOWER({0})", filterColumnSpecifier);
                         }
@@ -372,10 +384,9 @@ namespace QueryTree.Engine
                                     case FilterOperator.EndsWith:
                                         compareValue = string.Format("CONCAT('%',{0})", compareValue);
                                         break;
-                                    case FilterOperator.EqualTo:
-                                    case FilterOperator.DoesNotEqual:
+                                    default:
                                         // The filter column is lowered above: lower the other column too.
-                                        if (DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnTypes[FilterColumnIndex.Value]) && !CaseSensitive)
+                                        if (LowersBothSides(columnTypes[FilterColumnIndex.Value]))
                                         {
                                             compareValue = string.Format("LOWER({0})", compareValue);
                                         }

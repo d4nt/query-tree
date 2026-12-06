@@ -32,19 +32,19 @@ namespace QueryTree.Engine.Tests
             (FilterOperator.DoesNotEqual, MY, Text + "<> 'Sm'", "Sm"),
 
             (FilterOperator.GreaterThan, SS, Text + "COLLATE Latin1_General_CI_AS > N'Sm'", "Sm"),
-            (FilterOperator.GreaterThan, PG, Text + "> 'Sm'", "Sm"),
+            (FilterOperator.GreaterThan, PG, "LOWER(" + Text + ")> LOWER('Sm')", "Sm"),
             (FilterOperator.GreaterThan, MY, Text + "> 'Sm'", "Sm"),
 
             (FilterOperator.GreaterThanOrEqualTo, SS, Text + "COLLATE Latin1_General_CI_AS >= N'Sm'", "Sm"),
-            (FilterOperator.GreaterThanOrEqualTo, PG, Text + ">= 'Sm'", "Sm"),
+            (FilterOperator.GreaterThanOrEqualTo, PG, "LOWER(" + Text + ")>= LOWER('Sm')", "Sm"),
             (FilterOperator.GreaterThanOrEqualTo, MY, Text + ">= 'Sm'", "Sm"),
 
             (FilterOperator.LessThan, SS, Text + "COLLATE Latin1_General_CI_AS < N'Sm'", "Sm"),
-            (FilterOperator.LessThan, PG, Text + "< 'Sm'", "Sm"),
+            (FilterOperator.LessThan, PG, "LOWER(" + Text + ")< LOWER('Sm')", "Sm"),
             (FilterOperator.LessThan, MY, Text + "< 'Sm'", "Sm"),
 
             (FilterOperator.LessThanOrEqualTo, SS, Text + "COLLATE Latin1_General_CI_AS <= N'Sm'", "Sm"),
-            (FilterOperator.LessThanOrEqualTo, PG, Text + "<= 'Sm'", "Sm"),
+            (FilterOperator.LessThanOrEqualTo, PG, "LOWER(" + Text + ")<= LOWER('Sm')", "Sm"),
             (FilterOperator.LessThanOrEqualTo, MY, Text + "<= 'Sm'", "Sm"),
 
             (FilterOperator.StartsWith, SS, Text + "COLLATE Latin1_General_CI_AS LIKE N'Sm%'", "Sm%"),
@@ -229,11 +229,24 @@ namespace QueryTree.Engine.Tests
         [InlineData(FilterOperator.GreaterThanOrEqualTo, ">=")]
         [InlineData(FilterOperator.LessThan, "<")]
         [InlineData(FilterOperator.LessThanOrEqualTo, "<=")]
-        public void PostgresCaseInsensitiveOrderingComparesTheValueAsTyped(FilterOperator op, string symbol)
+        public void PostgresCaseInsensitiveOrderingLowersBothSides(FilterOperator op, string symbol)
         {
             // Regression: the value used to be lowered while the column wasn't
-            // ("Name > LOWER('M')"), so the comparison mixed cases.
+            // ("Name > LOWER('M')"), so the comparison mixed cases; then neither side was, so
+            // ordering was case-sensitive, unlike SQL Server's case-insensitive collation.
             var sql = BuildQuery(PG, Employees, Filter("f", "e", 1, op.ToString(), "M")).GetSql("f");
+
+            Assert.Equal("LOWER(" + Text + ")" + symbol + " LOWER('M')", Where(sql));
+        }
+
+        [Theory]
+        [InlineData(FilterOperator.GreaterThan, ">")]
+        [InlineData(FilterOperator.GreaterThanOrEqualTo, ">=")]
+        [InlineData(FilterOperator.LessThan, "<")]
+        [InlineData(FilterOperator.LessThanOrEqualTo, "<=")]
+        public void PostgresCaseSensitiveOrderingLowersNeitherSide(FilterOperator op, string symbol)
+        {
+            var sql = BuildQuery(PG, Employees, Filter("f", "e", 1, op.ToString(), "M", caseSensitive: true)).GetSql("f");
 
             Assert.Equal(Text + symbol + " 'M'", Where(sql));
             Assert.DoesNotContain("LOWER", sql);
@@ -311,7 +324,7 @@ namespace QueryTree.Engine.Tests
         [InlineData(PG, FilterOperator.EqualTo, "LOWER(" + Text + ")= LOWER(node_e.Column_5)")]
         [InlineData(MY, FilterOperator.EqualTo, Text + "= node_e.Column_5")]
         [InlineData(SS, FilterOperator.LessThan, Text + "COLLATE Latin1_General_CI_AS < node_e.Column_5")]
-        [InlineData(PG, FilterOperator.LessThan, Text + "< node_e.Column_5")]
+        [InlineData(PG, FilterOperator.LessThan, "LOWER(" + Text + ")< LOWER(node_e.Column_5)")]
         [InlineData(MY, FilterOperator.LessThan, Text + "< node_e.Column_5")]
         [InlineData(SS, FilterOperator.StartsWith, Text + "COLLATE Latin1_General_CI_AS LIKE CONCAT(node_e.Column_5,'%')")]
         [InlineData(PG, FilterOperator.StartsWith, Text + "ILIKE CONCAT(node_e.Column_5,'%')")]

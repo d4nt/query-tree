@@ -165,15 +165,31 @@ namespace QueryTree.Engine.Tests
         }
 
         [Fact]
-        public void MySqlFullJoinIsALeftJoinUnionARightJoin()
+        public void MySqlFullJoinIsALeftJoinUnionAllTheUnmatchedRightRows()
         {
             // Regression: every dialect used to get "... LEFT OUTER JOIN ... UNION  FROM ... RIGHT
-            // OUTER JOIN ..." (no second select list), which no database accepts.
+            // OUTER JOIN ..." (no second select list), which no database accepts. Then a plain
+            // UNION de-duplicated rows a native FULL OUTER JOIN keeps: UNION ALL, with the right
+            // half restricted to rows that matched nothing on the left.
             var sql = Sql(MY, "j", Employees, Departments, Join("j", "e", "d", "FullOuter"));
 
             var select = $"SELECT {EmpColumns(MY)},{DeptColumnsAfterEmp(MY)} FROM `employees` AS table_e ";
             var on = " `departments` AS table_d ON table_e.`DeptID` = table_d.`ID`";
-            Assert.Contains("(" + select + "LEFT OUTER JOIN" + on + " UNION " + select + "RIGHT OUTER JOIN" + on + " ORDER BY Column_0 ASC) AS results", sql);
+            Assert.Contains("(" + select + "LEFT OUTER JOIN" + on + " UNION ALL " + select + "RIGHT OUTER JOIN" + on +
+                            " WHERE table_e.`DeptID` IS NULL ORDER BY Column_0 ASC) AS results", sql);
+            Assert.DoesNotContain(" UNION SELECT ", sql);
+        }
+
+        [Fact]
+        public void MySqlFullJoinOverAJoinChecksTheFirstInputsJoinColumn()
+        {
+            // The left input is itself a (collapsed) join: the IS NULL check uses the same
+            // quoted column as the ON clause.
+            var sql = Sql(MY, "j2", Employees, Departments, Join("j", "e", "d", "Inner"),
+                Table("d2", "departments"), Join("j2", "j", "d2", "FullOuter", leftColumn: "Name"));
+
+            Assert.Contains(" UNION ALL SELECT ", sql);
+            Assert.Contains("ON table_e.`Name` = table_d2.`ID` WHERE table_e.`Name` IS NULL", sql);
         }
 
         [Theory]
@@ -203,7 +219,7 @@ namespace QueryTree.Engine.Tests
                 Node("s", "Select", "Inputs", new[] { "j" }, "IncludedColumnIndexes", new[] { 1, 7 }));
 
             Assert.Contains(expected, sql);
-            if (d == MY) Assert.Contains(" UNION SELECT ", sql);
+            if (d == MY) Assert.Contains(" UNION ALL SELECT ", sql);
         }
 
         [Fact]

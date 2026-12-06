@@ -29,3 +29,4 @@ safety review) is much safer once each node type is covered per dialect.
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).
 - 2026-12-05: PR #34 opened; 421 tests added; coverage 98.18%; unfixed findings split into fix-engine-sql-problems-found-by-the-coverage-tests.
+- 2026-12-06: answered Defence D1 (MySQL full join now UNION ALL + unmatched right rows) and D2 (PostgreSQL ordering operators lower both sides); Tests 651, ApiTests 206 pass.

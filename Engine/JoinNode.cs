@@ -63,10 +63,16 @@ namespace QueryTree.Engine
 
             if (IsUnionFullOuterJoin)
             {
-                // MySQL has no FULL OUTER JOIN: emulate it as a LEFT join UNION a RIGHT join,
-                // each half with its own select list.
+                // MySQL has no FULL OUTER JOIN: emulate it as a LEFT join UNION ALL the right
+                // rows that matched nothing on the left, each half with its own select list.
+                // UNION ALL (not UNION) so duplicate rows survive, as they do in a native
+                // FULL OUTER JOIN; the IS NULL keeps the matched rows (already in the left
+                // half) out of the right half. The left ON column of a right row is NULL only
+                // when it had no match, because NULL never satisfies the ON equality.
                 var columns = sql.Substring("SELECT ".Length);
-                return sql + BuildTableFrom(JoinType.LeftOuter) + " UNION SELECT " + columns + BuildTableFrom(JoinType.RightOuter);
+                return sql + BuildTableFrom(JoinType.LeftOuter)
+                    + " UNION ALL SELECT " + columns + BuildTableFrom(JoinType.RightOuter)
+                    + " WHERE " + Table1JoinColumnSql() + " IS NULL";
             }
 
             // Get the FROM xxx JOIN yyy ON xxx.col = yyy.col bit
@@ -206,6 +212,20 @@ namespace QueryTree.Engine
             return BuildTableFrom(JoinType);
         }
 
+        /// <summary>
+        /// The left-hand (first input's) column of the ON clause, as it appears in the
+        /// collapsed FROM clause: already quoted by the input's own column helpers.
+        /// </summary>
+        private string Table1JoinColumnSql()
+        {
+            var table1 = InputDict[Inputs[0]];
+            var x = table1.GetColumns().IndexOf(Table1Column);
+
+            return table1 is ICollapsibleQueryNode collapsible
+                ? collapsible.GetRawColumnName(x)
+                : table1.GetColumnName(x);
+        }
+
         private string BuildTableFrom(JoinType joinType)
         {
             string sql;
@@ -215,7 +235,6 @@ namespace QueryTree.Engine
 			var table1 = InputDict[Inputs[0]];
             var table2 = InputDict[Inputs[1]];
 
-			var x = table1.GetColumns().IndexOf(Table1Column);
 			var y = table2.GetColumns().IndexOf(Table2Column);
 
             if (table1 is ICollapsibleQueryNode)
@@ -229,14 +248,13 @@ namespace QueryTree.Engine
                 {
                     sql += " ";
                 }
-
-                joiningCol = string.Format("ON {0} = ", (table1 as ICollapsibleQueryNode).GetRawColumnName(x));
             }
             else
             {
                 sql = string.Format(" FROM {0} ", table1.GetDependencySql());
-                joiningCol = string.Format("ON {0} = ", table1.GetColumnName(x));
             }
+
+            joiningCol = string.Format("ON {0} = ", Table1JoinColumnSql());
 
             if (table2 is DatabaseTableNode)
             {

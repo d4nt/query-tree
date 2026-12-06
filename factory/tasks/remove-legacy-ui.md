@@ -9,6 +9,7 @@ decisions: [legacy-ui-removal]
 created: 2026-11-30
 updated: 2026-12-06
 branch: task/remove-legacy-ui
+pr: 37
 ---
 
 ## Context

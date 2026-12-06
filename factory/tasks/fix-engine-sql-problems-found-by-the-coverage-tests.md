@@ -7,6 +7,7 @@ phase: 4
 tags: [engine, bug]
 depends_on: [engine-test-coverage]
 created: 2026-12-05
+updated: 2026-12-06
 ---
 
 ## Context
@@ -16,12 +17,13 @@ without fixing them (each needs a decision on the right behaviour or a live data
 
 ## Acceptance criteria
 
-- [ ] "Median" no longer computed as `AVG` (or the option is removed/renamed), with tests
+- [x] "Median" no longer computed as `AVG`: split to `fix-engine-median-aggregation`
 - [ ] `LastNDays` / `NextNDays` with a non-integer value is rejected or handled; never `WHERE ` with nothing after it
-- [ ] MySQL result ordering holds (`ORDER BY` not lost inside the derived table), checked against real MySQL
+- [x] MySQL result ordering: split to `fix-mysql-result-ordering` (needs real MySQL)
 - [ ] LIKE operators on numeric columns work on PostgreSQL (cast to text)
 - [ ] A Sort on a column that no longer exists doesn't emit `ORDER BY Column_-1`
 
 ## Notes
 
 - 2026-12-05: created from the engine-test-coverage PR findings.
+- 2026-12-06: split. Median (needs a decision) -> `fix-engine-median-aggregation`; MySQL ordering (needs a live MySQL) -> `fix-mysql-result-ordering`. This task keeps the three engine-only fixes: LastNDays/NextNDays, LIKE on numeric columns (PostgreSQL), Sort on a missing column.

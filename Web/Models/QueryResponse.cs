@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 
-namespace QueryTree.ViewModels
+namespace QueryTree.Models
 {
     public class QueryResponse
     {

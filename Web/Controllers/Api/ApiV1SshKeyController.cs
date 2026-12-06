@@ -15,8 +15,8 @@ namespace QueryTree.Api
 {
     /// <summary>
     /// Per-user SSH private key files (key-based SSH tunnel auth).
-    /// Mirrors the legacy /SshKeyFile/Upload flow: the key bytes are stored
-    /// encrypted via the password manager, the DB row only keeps metadata.
+    /// The key bytes are stored encrypted via the password manager; the DB row only
+    /// keeps metadata.
     /// </summary>
     public sealed class ApiV1SshKeyController : ApiV1Controller
     {

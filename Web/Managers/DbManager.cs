@@ -9,7 +9,6 @@ using Microsoft.Data.SqlClient;
 using System.Linq;
 using Microsoft.Extensions.Caching.Memory;
 using QueryTree.Enums;
-using QueryTree.ViewModels;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -419,69 +418,6 @@ namespace QueryTree.Managers
                     }
                 }
             }
-        }
-
-        /// <summary>Only the legacy jQuery UI uses this (ApiController); remove it with the legacy UI.</summary>
-        public DbJoinStructure GetJoinStructure(DbTable table)
-        {
-            var result = new DbJoinStructure
-            {
-                DisplayName = table.DisplayName
-            };
-
-            foreach(var column in table.Columns.Select(c => c as Models.DbColumn))
-            {
-                result.Columns.Add(column.Name);
-                result.ColumnTypes.Add(column.DataType);
-                result.ShowColumns.Add(column.IsPrimaryKey == false && column.Parent == null && column.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase) == false);
-            }
-
-            Stack<DbTable> tableQueue = new Stack<DbTable>();
-            tableQueue.Push(table);
-
-            Stack<DbJoinStructure> joinQueue = new Stack<DbJoinStructure>();
-            joinQueue.Push(result);
-
-            HashSet<DbTable> visited = new HashSet<DbTable>();
-
-            while (tableQueue.Any())
-            {
-                var currTable = tableQueue.Pop();
-                var currJoin = joinQueue.Pop();
-
-                if (visited.Contains(currTable) == false)
-                {
-                    visited.Add(currTable);
-
-                    foreach (var col in currTable.Columns)
-                    {
-                        if (col.Parent != null)
-                        {
-                            tableQueue.Push(col.Parent.Table);
-
-                            // add parent child relation columns to this
-                            var parent = new DbJoinStructure
-                            {
-                                ChildJoinColumn = col.Name,
-                                ParentJoinColumn = col.Parent.Name,
-                                DisplayName = col.Parent.Table.DisplayName,
-                            };
-
-                            foreach (var column in col.Parent.Table.Columns)
-                            {
-                                parent.Columns.Add(column.Name);
-                                parent.ColumnTypes.Add(column.DataType);
-                                parent.ShowColumns.Add(column.IsPrimaryKey == false && column.Parent == null);
-                            }
-
-                            currJoin.Parents.Add(parent);
-                            joinQueue.Push(parent);
-                        }
-                    }
-                }
-            }
-
-            return result;
         }
 
         public bool CheckConnection(DatabaseConnection connection)

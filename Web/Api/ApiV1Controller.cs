@@ -73,7 +73,7 @@ namespace QueryTree.Api
 
         /// <summary>
         /// The caller's role on a database: members of the owning organisation count as
-        /// Admin (legacy rule); otherwise their most privileged access row, if any.
+        /// Admin (a long-standing rule); otherwise their most privileged access row, if any.
         /// </summary>
         protected UserDatabaseTypes? RoleOn(DatabaseConnection c)
         {

@@ -12,8 +12,6 @@ namespace QueryTree.Api
 {
     /// <summary>
     /// CRUD + introspection for database connections.
-    /// Wraps the same managers/rules as the legacy MVC controllers (HomeController /
-    /// ApiController); the legacy UI keeps using its own endpoints until it is replaced.
     /// </summary>
     public sealed class ApiV1ConnectionsController : ApiV1Controller
     {
@@ -235,7 +233,7 @@ namespace QueryTree.Api
 
         /// <summary>
         /// The rules shared by create, update and test: required fields, a known type, SSH
-        /// tunnelling only for MySQL / PostgreSQL (as in the legacy UI), and an SSH key the
+        /// tunnelling only for MySQL / PostgreSQL, and an SSH key the
         /// caller uploaded or the one already configured on <paramref name="existing"/>.
         /// </summary>
         private bool TryValidate(ConnectionRequest request, DatabaseConnection? existing,

@@ -11,8 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace QueryTree.Managers
 {
     /// <summary>
-    /// Sends organisation-invite emails. Shared by the legacy TeamController and the
-    /// versioned /api/v1 organisation surface so the template logic lives in one place.
+    /// Sends organisation-invite emails (used by the /api/v1 organisation and connection-users
+    /// endpoints through DatabaseAccessManager) so the template logic lives in one place.
     /// </summary>
     public interface IOrganisationInviteManager
     {

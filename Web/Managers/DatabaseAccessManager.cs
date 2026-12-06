@@ -18,9 +18,9 @@ namespace QueryTree.Managers
     }
 
     /// <summary>
-    /// The rules for who can see an organisation's databases, shared by the JSON API and the
-    /// legacy Team pages so they can't drift apart: inviting people, granting and revoking
-    /// per-database roles, setting a member's access and removing a member.
+    /// The rules for who can see an organisation's databases, shared by the JSON API's
+    /// organisation and connection-users endpoints so they can't drift apart: inviting people,
+    /// granting and revoking per-database roles, setting a member's access and removing a member.
     ///
     /// An organisation can only ever touch its own databases: rows a person holds on other
     /// organisations' databases are left alone, and a database id outside the organisation
@@ -54,13 +54,6 @@ namespace QueryTree.Managers
         public ApplicationUser? FindManageableUser(ApplicationUser caller, string email)
         {
             var target = FindUserByEmail(email);
-            return target != null && IsManageable(caller, target) ? target : null;
-        }
-
-        /// <summary><see cref="FindManageableUser"/> by account id (the legacy Team pages use ids).</summary>
-        public ApplicationUser? FindManageableUserById(ApplicationUser caller, string? id)
-        {
-            var target = id == null ? null : _db.ApplicationUsers.FirstOrDefault(u => u.Id == id);
             return target != null && IsManageable(caller, target) ? target : null;
         }
 

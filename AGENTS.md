@@ -39,10 +39,8 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   (ApiV1Controller: `Me`, LoadConnection/LoadQuery with a
                        #   DatabaseAccess level, error-result helpers);
                        #   HostConfiguration (usersettings.json, RunHangfire default)
-  Controllers/         # MVC controllers (Account, Queries, Manage, Team, ...)
-    ApiController.cs   # Legacy JSON endpoints (/api/...) used by the jQuery UI
-                       #   (Web/Scripts/backend.js) — removed once the SPA ships
-    Api/               # JSON API v1 controllers (/api/v1/...)
+  Controllers/
+    Api/               # JSON API v1 controllers (/api/v1/...; the only controllers, no MVC pages)
       ApiV1SessionController.cs      # GET /session, GET /antiforgery
       ApiV1ConnectionsController.cs  # CRUD + test + status + tables
       ApiV1QueriesController.cs      # CRUD + results + export
@@ -76,14 +74,13 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   AccountEmails (confirmation / password-reset emails),
                        #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
-                       #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...
+                       #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...;
+                       #   plus DbModel/DbTable/DbColumn (introspected schema) and QueryResponse
   Migrations/          # EF Core migrations (single Initial migration)
   Services/            # Email sending (MailKit) services
-  Views/               # Razor views (legacy UI, served under /legacy until removed)
-  Scripts/             # Legacy jQuery JS (node graph UI: nodes.js, main.js, views.js, ...)
-  Styles/              # LESS/CSS sources
-  wwwroot/             # Static assets; the SPA build (index.html + assets/) is copied here
-                       #   by `npm run build:deploy` / the Dockerfile (git-ignored)
+  wwwroot/             # favicon.ico + images/querytree_logo.png (default SystemLogo); the SPA
+                       #   build (index.html + assets/) is copied here by `npm run build:deploy`
+                       #   / the Dockerfile (git-ignored)
   EmailTemplates/      # HTML templates for scheduled report emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
@@ -101,7 +98,7 @@ docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL 
 ## Technologies
 
 - **Language / runtime**: C# on .NET 10.0 (LTS). ASP.NET Core MVC for the web app.
-- **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores), a versioned JSON API (`/api/v1`), and Razor views for the legacy UI (now under `/legacy`).
+- **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores) and a versioned JSON API (`/api/v1`). No server-rendered pages: the React SPA is the only UI.
 - **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS with design tokens as custom properties (`src/styles/base.css` + `app.css`).
 - **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
 - **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL).
@@ -117,7 +114,7 @@ docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL 
 
 - **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL) but not about the web app. `Tests/` covers it with mock table info.
 - **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
-- **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`) wrap the same managers the MVC views use. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
+- **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`, attribute-routed, `MapControllers`) wrap the managers. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
 - **Configuration**: `Web/appsettings.json` (+ `appsettings.{Environment}.json`), then an optional git-ignored `usersettings.json` in the content root (`Web/` from source), then environment variables (`__` between levels), then the command line (`Web/Api/HostConfiguration.cs`). The Hangfire server that sends scheduled emails runs unless `RunHangfire=false` (the ApiTests factory sets it to false); there is no `/hangfire` dashboard (install-wide, and there is no install-wide admin). Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`), `RateLimiting` (per-IP limits on login/register/forgot/reset password, `Web/Api/AuthRateLimiting.cs`; 429 `rate_limited`; the ApiTests factory sets `RateLimiting:Enabled=false`, `RateLimitApiTests` turns it back on).
 - **Pluggable password manager**: implement the .NET interface and register in config (see `docs/password-manager.md`).
 
@@ -158,14 +155,14 @@ coverage, and builds the Docker image on pushes to the default branch.
 - README and `docs/` screenshots live in `docs/images/` (taken from the running SPA against the seeded compose PostgreSQL); retake them when a pictured page changes.
 - `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
-- The React SPA is the UI. The legacy MVC UI still runs under `/legacy/...` for side-by-side comparison and is due for removal (`factory/tasks/remove-legacy-ui.md`); don't add features to it.
-- Saved report definitions are the Engine's node JSON. The SPA keeps them compatible with the legacy builder: canvas positions use the legacy `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
+- The React SPA is the only UI. The old jQuery/Razor UI (`/legacy/...`, `/Account/...`, the pre-v1 `/api/...` endpoints) has been removed; every controller action is an `/api/v1` route (`ApiPlumbingTests.EveryControllerAction_IsAnApiV1Route`). Identity's cookie redirects point at SPA routes (`/login?returnUrl=`, `/`).
+- Saved report definitions are the Engine's node JSON. Reports saved by the old jQuery builder must keep loading, so the SPA keeps its shape: canvas positions use the old `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine).
 - Node ids end up in **unquoted** SQL aliases (`node_<id>`, `table_<id>`; the Engine only replaces `-`). Ids must be identifier-safe and unique ignoring case (PostgreSQL folds unquoted identifiers): `Engine/QueryDefinitionValidator.cs` is the rule (letters, digits, `-`, `_`, max 40), enforced by the Engine's `Query` constructor and checked by the API on save and preview. New nodes use 6-char base58 ids (`newId` in `src/lib/graph.ts`); legacy GUID ids remain valid.
 - Engine SQL safety (`Engine/SqlDialect.cs`): never concatenate user text into SQL. Names go through `QuoteName` / `SqlDialect.QuoteIdentifier` / `QuoteTableName` (closing quote escaped per dialect); user-typed values go through `NodeBase.ValueSql` (a bind parameter in `Query.GetCommand`, an escaped literal only in the displayed `Query.GetSql`); numbers are parsed and re-rendered. Data Table nodes must name a table from the introspected schema. `DbManager` runs `GetCommand`/`GetRowCountCommand`, never `GetSql`.
 - Node settings that reference columns by index (`FilterColumnIndex`, `IncludedColumnIndexes`, …) use the column order of `GET /connections/{id}/tables` — don't re-sort columns there.
 - New `/api/v1` actions: use `Me` (never null on signed-in actions), load records with `LoadConnection(id, DatabaseAccess.X)` / `LoadQuery(...)` and answer null with `ResourceNotFound()`, and build errors with the base helpers (`Validation`, `Upstream`, `ServerError`, …). Secret names come from `SecretKeys`, email checks from `Emails`. Every new route needs a row in `AuthorisationMatrixApiTests.Matrix` (expected status per persona; the test fails for an undeclared route) and is anti-forgery checked automatically. Access and invitation rules belong in `DatabaseAccessManager` / `InvitationManager`, not in controllers; look accounts up by email with `DatabaseAccessManager.FindUserByEmail` / `UserManager.FindByEmailAsync` (indexed, any case).
 - SPA data: use the keys and hooks in `src/lib/queries.ts` (never a literal `queryKey`, except for editor-local preview caches) and refresh caches with its helpers after a change, so every page invalidates the same things. Graph edits belong in `src/lib/graph.ts` as pure functions with unit tests; use the `AGG` / `GROUP_BY` constants, not raw `'1'`–`'5'`.
 - Links in emails point at SPA routes via `Web/Api/SpaLinks.cs`; keep them in step with `Web/Client/src/App.tsx`.
-- Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, legacy links, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
+- Sub-folder hosting (`Customization:BaseUri`): the server writes `<base href>` into the SPA's index.html (`Web/Api/SpaIndex.cs`). In the SPA, anything that leaves the router (fetch, downloads, configured asset URLs) must go through `appUrl()` (`src/lib/basePath.ts`).
 - Planned work and decisions live in `factory/tasks/` and `factory/decisions/` (one Markdown file each, with front matter; see `factory/README.md`). Update a task's front matter as its status changes, and run `python factory/scripts/lint.py` before committing factory files. `/software-factory` advances the project one step at a time, working only from those files; `/issue-bot` triages GitHub issues into them (reproduces reports locally, comments and labels, never changes code).
 - License: LGPLv3 (see `LICENSE`).

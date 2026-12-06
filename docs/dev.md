@@ -14,12 +14,11 @@ How to build, run, and test QueryTree locally.
 |---|---|---|
 | `Web/Client/` | React SPA (Vite, TypeScript, TanStack Query, React Router, React Flow, Apache ECharts) | `/` and every client route (`/databases/…`, `/reports/…`, `/team`, …) |
 | `Web/Controllers/Api/` | JSON API the SPA uses (`docs/api.md`) | `/api/v1/…` |
-| `Web/Views`, `Web/Scripts` | Legacy jQuery/Razor UI, kept for side-by-side comparison until it is removed | `/legacy/…` |
-| `Web/Controllers/AccountController` | MVC sign-in form (still used by the API tests and curl examples) | `/Account/…` |
 
 In production the SPA's build output lives in `Web/wwwroot/` (`index.html` + hashed
 `assets/`) and ASP.NET Core serves it, falling back to `index.html` for client routes.
-Signed-out browsers are redirected to the SPA's `/login`.
+There are no server-rendered pages: the old jQuery/Razor UI (and its `/legacy/…` and
+`/Account/…` pages) has been removed. Signed-out visitors land on the SPA's `/login`.
 
 ## Quick start (from source)
 
@@ -29,7 +28,7 @@ Two terminals:
 # 1) backend — http://localhost:54182
 dotnet run --project ./Web
 
-# 2) frontend — http://localhost:5173 (hot reload; proxies /api, /Account, /legacy… to :54182)
+# 2) frontend — http://localhost:5173 (hot reload; proxies /api to :54182)
 cd Web/Client
 npm install
 npm run dev

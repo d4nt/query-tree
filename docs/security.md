@@ -49,9 +49,6 @@ counted per /64 prefix (one network), so changing address within it doesn't rese
 | `POST /api/v1/auth/forgot-password` | `RateLimiting:Auth:ForgotPassword` | 5 requests per 600 seconds |
 | `POST /api/v1/auth/reset-password` | `RateLimiting:Auth:ResetPassword` | 10 requests per 600 seconds |
 
-The old pages' form posts (`/Account/Login`, `/Account/Register`, `/Account/ForgotPassword`,
-`/Account/ResetPassword`) share the same counts.
-
 Each setting has a `PermitLimit` (requests per window; `0` turns that limit off) and a
 `WindowSeconds`. `RateLimiting:Enabled: false` turns all of them off. For example, in
 `usersettings.json` (see [Customizing QueryTree](customizing.md#where-settings-live)):

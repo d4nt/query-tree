@@ -1,13 +1,13 @@
 ---
 title: Remove the legacy jQuery/Razor UI
 status: todo
-priority: p2
+priority: p1
 initiative: release
 phase: 5
 tags: [cleanup]
 decisions: [legacy-ui-removal]
 created: 2026-11-30
-updated: 2026-12-03
+updated: 2026-12-06
 ---
 
 ## Context
@@ -32,3 +32,5 @@ Identity cookie redirects, so check those before removing them. Decided: remove 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
 - 2026-11-30: decision `legacy-ui-removal` decided (remove now); task unblocked, waiting only on PR #1 merging.
 - 2026-12-03: added an acceptance criterion from the PR #12 review: the legacy routes with no anti-forgery (`TeamController.Invite`/`Edit`, `SshKeyFileController.Upload`, `HomeController.Model`, legacy `/api` POSTs) must go with the legacy UI.
+- 2026-12-06: raised to p1 by the maintainer: removing the legacy code first leaves less to review in
+  `security-review` and less to work around in `versioned-query-schema`.

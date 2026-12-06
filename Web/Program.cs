@@ -103,7 +103,9 @@ builder.Services.Configure<IdentityOptions>(options =>
     // User settings
     options.User.RequireUniqueEmail = true;
 });
-// Add services to the container.
+// Add services to the container. Only API controllers (the UI is the React SPA), but
+// AddControllersWithViews rather than AddControllers: the view-features services include the
+// filter behind [AutoValidateAntiforgeryToken] (ApiV1Controller). There are no views.
 builder.Services.AddControllersWithViews();
 
 // [ApiController] auto-400s (e.g. malformed JSON bodies) use the standard API error envelope.
@@ -212,7 +214,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 
 // API requests (JSON clients) get a 401 JSON response when unauthenticated instead of
-// a redirect to the login page. Browsers on MVC pages keep the normal redirect flow.
+// the cookie handler's redirect to the login page.
 // Endpoints marked [AllowAnonymous] (antiforgery, settings, auth flows) are let through.
 app.Use(async (context, next) =>
 {
@@ -232,21 +234,11 @@ app.UseAuthorization();
 // No Hangfire dashboard: it is install-wide (every organisation's jobs, with trigger/delete
 // buttons) and QueryTree has no install-wide admin to give it to. Schedule status is shown
 // per report through GET /api/v1/queries/{id}/schedule.
-// The legacy jQuery/Razor UI stays reachable under /legacy/... while the React SPA
-// replaces it (side-by-side comparison; removal is tracked in factory/tasks/remove-legacy-ui.md).
-// /Account/* keeps its old address because external clients and the API tests sign in
-// through the MVC form POST (POST /Account/Login).
-app.MapControllerRoute(
-    name: "account",
-    pattern: "Account/{action}/{id?}",
-    defaults: new { controller = "Account" });
-app.MapControllerRoute(
-    name: "legacy",
-    pattern: "legacy/{controller=Home}/{action=Index}/{id?}");
+// The JSON API controllers (/api/v1/..., attribute-routed). There are no server-rendered pages.
+app.MapControllers();
 
-// The React SPA (built into wwwroot/) is the front door: "/" and every other path that
-// isn't an API route, MVC route or static file serves its index.html, and the client
-// router takes it from there.
+// The React SPA (built into wwwroot/) is the UI: "/" and every other path that isn't an
+// API route or static file serves its index.html, and the client router takes it from there.
 // index.html gets a <base href> for Customization:BaseUri (see SpaIndex).
 // Unknown /api paths are a JSON 404 in the standard error envelope, not the SPA's page.
 app.Map("api/{**rest}", async context =>

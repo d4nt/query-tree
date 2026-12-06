@@ -16,7 +16,6 @@ packages/*
 *.userprefs
 querytree.key
 querytree.db
-*/wwwroot/js/*
 
 **/usersettings.json
 Tests/TestResults/

@@ -1,6 +1,6 @@
 ---
 title: Remove the legacy jQuery/Razor UI
-status: todo
+status: in-progress
 priority: p1
 initiative: release
 phase: 5
@@ -8,6 +8,7 @@ tags: [cleanup]
 decisions: [legacy-ui-removal]
 created: 2026-11-30
 updated: 2026-12-06
+branch: task/remove-legacy-ui
 ---
 
 ## Context

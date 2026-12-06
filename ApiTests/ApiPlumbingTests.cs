@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using QueryTree.Enums;
@@ -191,11 +192,38 @@ namespace QueryTree.ApiTests
         [Fact]
         public async Task SignedOutBrowsers_AreSentToTheSpaLogin_WithTheReturnUrlItReads()
         {
-            var client = _factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-            using var response = await client.GetAsync("/legacy/Home/Index");
+            // No page needs the cookie handler's redirects any more (the API answers 401), but a
+            // challenge must still land on SPA routes: /login (which reads ?returnUrl=) and "/".
+            using var scope = _factory.Services.CreateScope();
+            var auth = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Authentication.IAuthenticationService>();
 
-            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-            Assert.Contains("/login?returnUrl=", response.Headers.Location!.OriginalString);
+            var challenged = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            challenged.Request.Scheme = "http";
+            challenged.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost");
+            challenged.Request.Path = "/reports/5";
+            await auth.ChallengeAsync(challenged, IdentityConstants.ApplicationScheme, null);
+            Assert.Equal(StatusCodes.Status302Found, challenged.Response.StatusCode);
+            Assert.Equal("http://localhost/login?returnUrl=%2Freports%2F5", challenged.Response.Headers.Location.ToString());
+
+            var cookie = scope.ServiceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>()
+                .Get(IdentityConstants.ApplicationScheme);
+            Assert.Equal("/login", cookie.LoginPath);
+            Assert.Equal("/", cookie.AccessDeniedPath);
+        }
+
+        [Fact]
+        public void EveryControllerAction_IsAnApiV1Route()
+        {
+            // The legacy MVC pages (/legacy/..., /Account/...) are gone; the SPA is the only UI.
+            var actions = _factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+                .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+                .Where(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>() != null)
+                .Select(e => "/" + (e.RoutePattern.RawText ?? string.Empty).TrimStart('/'))
+                .ToList();
+
+            Assert.NotEmpty(actions);
+            Assert.All(actions, route => Assert.StartsWith("/api/v1/", route, StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]

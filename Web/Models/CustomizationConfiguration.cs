@@ -13,6 +13,5 @@ namespace QueryTree.Models
         public bool AllowAdvancedQuery { get; set; }
         public Enums.DataStoreType DataStore { get; set; }
         public string BaseUri { get; set; }
-        public Enums.AuthenticationMode AuthenticationMode { get; set; }
     }
 }

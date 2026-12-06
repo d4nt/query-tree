@@ -109,20 +109,6 @@ namespace QueryTree.ApiTests
             Assert.Equal(HttpStatusCode.NoContent, forgot.StatusCode);
         }
 
-        [Fact]
-        public async Task LegacyLoginPost_SharesTheLoginBudget()
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                using var attempt = await PostAnonymousAsync("/api/v1/auth/login", new { email = "nobody@example.com", password = "wrong", rememberMe = false });
-                Assert.Equal(HttpStatusCode.BadRequest, attempt.StatusCode);
-            }
-            // The limiter runs before anti-forgery and model binding, so a bare form post is enough.
-            using var legacy = await _client.PostAsync("/Account/Login",
-                new FormUrlEncodedContent(new[] { new System.Collections.Generic.KeyValuePair<string, string>("Email", "nobody@example.com") }));
-            await AssertRateLimitedAsync(legacy);
-        }
-
         [Theory]
         [InlineData("/api/v1/auth/register")]
         [InlineData("/api/v1/auth/forgot-password")]

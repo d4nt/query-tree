@@ -64,11 +64,11 @@ Settings are read when QueryTree starts: restart it after a change.
   removed or left in place. Links in emails, sign-in redirects and the app's own links all
   include the prefix.
 
-### AuthenticationMode (old pages only)
+### AuthenticationMode (removed)
 
-The older versions' `AuthenticationMode: "Windows"` setting (sign in automatically with a Windows
-account under IIS) only works with the old pages under `/legacy`, which are being removed. The
-current UI always uses QueryTree's own accounts (email and password).
+Older versions had an `AuthenticationMode: "Windows"` setting (sign in automatically with a Windows
+account under IIS). It only worked with the old server-rendered pages, which have been removed,
+so the setting is now ignored: QueryTree always uses its own accounts (email and password).
 
 ## Other settings
 

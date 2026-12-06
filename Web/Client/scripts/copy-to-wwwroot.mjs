@@ -16,7 +16,7 @@ if (!existsSync(dist)) {
 mkdirSync(wwwroot, { recursive: true });
 
 // Remove the previous SPA build (index.html + hashed assets) but keep the
-// legacy UI assets (css/, js/, images/, fonts/, partials/) intact.
+// checked-in static files (favicon.ico, images/) intact.
 rmSync(join(wwwroot, 'index.html'), { force: true });
 rmSync(join(wwwroot, 'assets'), { recursive: true, force: true });
 

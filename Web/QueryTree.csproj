@@ -15,15 +15,6 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="Styles\aqb\app.css" />
-    <Content Include="Styles\aqb\app.less" />
-    <Content Include="Styles\aqb\app.min.css" />
-    <Content Include="Styles\aqb\base.css" />
-    <Content Include="Styles\aqb\base.css.map" />
-    <Content Include="Styles\aqb\base.less" />
-    <Content Include="Styles\aqb\base.min.css" />
-  </ItemGroup>
-  <ItemGroup>
     <None Update="QueryTree.db" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
@@ -55,16 +46,10 @@
     <InternalsVisibleTo Include="ApiTests" />
   </ItemGroup>
   <ItemGroup>
-    <Folder Include="Scripts\" />
-    <Folder Include="Scripts\lib\" />
-  </ItemGroup>
-  <ItemGroup>
     <Content Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <!-- A developer's local overrides must never ship in a publish. -->
     <Content Update="usersettings.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
-  <Target Name="PrepublishScript" BeforeTargets="PrepareForPublish">
-  </Target>
 </Project>

@@ -50,8 +50,7 @@ Email addresses match case-insensitively everywhere; invitation emails are store
 The API uses the same ASP.NET Identity cookie as the web app.
 
 1. Sign in: `POST /api/v1/auth/login` with `{ "email", "password", "rememberMe" }`
-   (JSON, anti-forgery token required — see below). The legacy MVC form post
-   `POST /Account/Login` still works until the legacy UI is removed; don't build on it.
+   (JSON, anti-forgery token required — see below).
 2. The Identity session cookie authenticates subsequent `/api/v1` requests — no
    `Authorization` header needed for a same-origin client.
 

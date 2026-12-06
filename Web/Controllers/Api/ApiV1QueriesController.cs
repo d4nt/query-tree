@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using QueryTree.Managers;
 using QueryTree.Models;
-using QueryTree.ViewModels;
 
 namespace QueryTree.Api
 {

@@ -12,7 +12,7 @@ namespace QueryTree.Api
 {
     /// <summary>
     /// Current organisation, its members and invitations.
-    /// Mirrors the rules of the legacy TeamController: organisation membership implies
+    /// Organisation membership implies
     /// admin rights; per-database access is granted via UserDatabaseConnection rows.
     /// </summary>
     public sealed class ApiV1OrganisationController : ApiV1Controller

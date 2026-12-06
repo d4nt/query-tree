@@ -1,12 +1,12 @@
 ---
 title: When to remove the legacy jQuery/Razor UI
-status: decided
+status: implemented
 initiative: release
 tags: [cleanup]
 tasks: [remove-legacy-ui]
 created: 2026-11-30
 decided: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-06
 ---
 
 ## Context
@@ -42,3 +42,5 @@ engine work rather than keeping it until 1.0.
   a filter condition that the legacy builder rewired, and return URLs that point at `/legacy` paths.
   They can be left to this removal instead of being fixed separately.
 - The `security-review` gets smaller: one API and one UI to check.
+
+- Implemented by remove-legacy-ui: views, scripts, styles, legacy controllers and /legacy route are gone.

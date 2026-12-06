@@ -9,8 +9,8 @@ using QueryTree.Models;
 namespace QueryTree.Managers
 {
     /// <summary>
-    /// Hangfire job management for scheduled reports, shared by the legacy MVC API and
-    /// the versioned /api/v1 surface. Keeps the cron-building and validation logic in one place.
+    /// Hangfire job management for scheduled reports, used by the /api/v1 schedule endpoints.
+    /// Keeps the cron-building and validation logic in one place.
     /// </summary>
     public sealed class ScheduleManager
     {
@@ -88,7 +88,7 @@ namespace QueryTree.Managers
         }
 
         /// <summary>
-        /// Accepts 24-hour "HH:mm" (API convention) as well as the legacy 12-hour "h:mm tt" form.
+        /// Accepts 24-hour "HH:mm" (API convention) as well as the older 12-hour "h:mm tt" form.
         /// </summary>
         public static bool TryParseTime(string? value, out TimeSpan timeOfDay)
         {

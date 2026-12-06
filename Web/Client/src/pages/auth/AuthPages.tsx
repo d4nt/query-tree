@@ -26,9 +26,6 @@ function AuthLayout({ children, foot, wide }: { children: ReactNode; foot?: Reac
         </div>
         <div className="card auth-card">{children}</div>
         {foot && <p className="auth-foot">{foot}</p>}
-        <p className="auth-links">
-          <a href={appUrl('/legacy/Privacy')}>Privacy policy</a>
-        </p>
       </main>
     </div>
   );

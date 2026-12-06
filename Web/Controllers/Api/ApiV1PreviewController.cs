@@ -15,7 +15,6 @@ namespace QueryTree.Api
     /// <summary>
     /// Live preview for the report builders: runs an unsaved node graph against a
     /// connection and returns a page of results plus the SQL the engine generated.
-    /// Replaces the legacy /api/cache round-trip (store graph, then fetch by node).
     /// </summary>
     public sealed class ApiV1PreviewController : ApiV1Controller
     {

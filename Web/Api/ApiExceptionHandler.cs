@@ -10,7 +10,7 @@ namespace QueryTree.Api
 {
     /// <summary>
     /// Formats unhandled exceptions as the standard API error JSON for /api requests.
-    /// Non-API requests fall through to the legacy behaviour.
+    /// Other requests fall through to a plain-text 500 (see Program.cs).
     /// </summary>
     public sealed class ApiExceptionHandler : IExceptionHandler
     {

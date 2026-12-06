@@ -3,7 +3,7 @@
 // <base href="/reports/"> (Web/Api/SpaIndex.cs); the Vite dev server has no <base>, so "".
 //
 // Router paths stay root-relative ("/databases/42", via the router's basename); anything
-// that leaves the router (fetch, downloads, the legacy UI, configured asset URLs) goes
+// that leaves the router (fetch, downloads, configured asset URLs) goes
 // through appUrl().
 
 function readBasePath(): string {

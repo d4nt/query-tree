@@ -57,9 +57,8 @@ namespace QueryTree.Managers
             PendingDatabaseInvitesQuery(user).Include(uc => uc.DatabaseConnection).ToList();
 
         /// <summary>
-        /// Moves <paramref name="user"/> into the inviting organisation, then saves. Mirrors the
-        /// legacy flow: if they were the only member of their current organisation its databases
-        /// move with them; otherwise they leave them behind (and lose their roles on them).
+        /// Moves <paramref name="user"/> into the inviting organisation, then saves. If they
+        /// were the only member of their current organisation its databases move with them; otherwise they leave them behind (and lose their roles on them).
         /// Their other pending organisation invitations are declined. False when there is no
         /// such pending invitation for them.
         /// </summary>

@@ -142,7 +142,7 @@ namespace QueryTree.Api
         List<IList<object>> Rows,
         long RowCount)
     {
-        public static QueryResultsDto From(ViewModels.QueryResponse data) =>
+        public static QueryResultsDto From(Models.QueryResponse data) =>
             new(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount);
     }
 
@@ -261,7 +261,7 @@ namespace QueryTree.Api
         string? Sql,
         long ElapsedMs)
     {
-        public static PreviewResultsDto From(ViewModels.QueryResponse data, string sql, long elapsedMs) =>
+        public static PreviewResultsDto From(Models.QueryResponse data, string sql, long elapsedMs) =>
             new(data.Status, data.Columns.ToList(), data.ColumnTypes.ToList(), data.Rows.ToList(), data.RowCount, sql, elapsedMs);
     }
 }

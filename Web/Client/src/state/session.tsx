@@ -97,7 +97,7 @@ export function useSession() {
 
 /**
  * Applies white-label settings globally. `Customization:ExtraCSS` is the URL of a stylesheet
- * (as in the legacy UI and docs/customizing.md), loaded after the app's own CSS.
+ * (see docs/customizing.md), loaded after the app's own CSS.
  */
 export function useBranding() {
   const { settings } = useApp();

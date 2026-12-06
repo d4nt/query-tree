@@ -61,10 +61,32 @@ namespace QueryTree.Engine
                 colNum += 1;
             }
 
+            if (IsUnionFullOuterJoin)
+            {
+                // MySQL has no FULL OUTER JOIN: emulate it as a LEFT join UNION ALL the right
+                // rows that matched nothing on the left, each half with its own select list.
+                // UNION ALL (not UNION) so duplicate rows survive, as they do in a native
+                // FULL OUTER JOIN; the IS NULL keeps the matched rows (already in the left
+                // half) out of the right half. The left ON column of a right row is NULL only
+                // when it had no match, because NULL never satisfies the ON equality.
+                var columns = sql.Substring("SELECT ".Length);
+                return sql + BuildTableFrom(JoinType.LeftOuter)
+                    + " UNION ALL SELECT " + columns + BuildTableFrom(JoinType.RightOuter)
+                    + " WHERE " + Table1JoinColumnSql() + " IS NULL";
+            }
+
             // Get the FROM xxx JOIN yyy ON xxx.col = yyy.col bit
             sql += GetTableFrom();
             return sql;
         }
+
+        /// <summary>
+        /// A MySQL full join is a UNION of two queries, so it can't be collapsed into a
+        /// downstream query: <see cref="GetTableFrom"/> and <see cref="GetRawColumnName"/>
+        /// then refer to this node's own result instead.
+        /// </summary>
+        private bool IsUnionFullOuterJoin =>
+            JoinType == JoinType.FullOuter && DatabaseType == DatabaseType.MySQL;
 
         public override bool IsConfigured()
         {
@@ -140,6 +162,11 @@ namespace QueryTree.Engine
 		/// <param name="colNumber">Col number.</param>
 		public string GetRawColumnName(int colNumber)
         {
+            if (IsUnionFullOuterJoin)
+            {
+                return GetColumnName(colNumber);
+            }
+
 			var input1 = InputDict[Inputs[0]];
 			var input2 = InputDict[Inputs[1]];
 
@@ -177,6 +204,30 @@ namespace QueryTree.Engine
         /// <returns>The table from.</returns>
 		public string GetTableFrom()
         {
+            if (IsUnionFullOuterJoin)
+            {
+                return string.Format(" FROM {0} ", GetDependencySql());
+            }
+
+            return BuildTableFrom(JoinType);
+        }
+
+        /// <summary>
+        /// The left-hand (first input's) column of the ON clause, as it appears in the
+        /// collapsed FROM clause: already quoted by the input's own column helpers.
+        /// </summary>
+        private string Table1JoinColumnSql()
+        {
+            var table1 = InputDict[Inputs[0]];
+            var x = table1.GetColumns().IndexOf(Table1Column);
+
+            return table1 is ICollapsibleQueryNode collapsible
+                ? collapsible.GetRawColumnName(x)
+                : table1.GetColumnName(x);
+        }
+
+        private string BuildTableFrom(JoinType joinType)
+        {
             string sql;
             string joiningCol;
             string table2FromClause;
@@ -184,19 +235,26 @@ namespace QueryTree.Engine
 			var table1 = InputDict[Inputs[0]];
             var table2 = InputDict[Inputs[1]];
 
-			var x = table1.GetColumns().IndexOf(Table1Column);
 			var y = table2.GetColumns().IndexOf(Table2Column);
 
             if (table1 is ICollapsibleQueryNode)
             {
                 sql = (table1 as ICollapsibleQueryNode).GetTableFrom();
-                joiningCol = string.Format("ON {0} = ", (table1 as ICollapsibleQueryNode).GetRawColumnName(x));
+
+                // A collapsed join's FROM clause ends with its ON column (or CROSS JOIN table)
+                // with no trailing space: without one the next keyword would be glued to it
+                // ("table_dINNER JOIN").
+                if (!sql.EndsWith(" "))
+                {
+                    sql += " ";
+                }
             }
             else
             {
                 sql = string.Format(" FROM {0} ", table1.GetDependencySql());
-                joiningCol = string.Format("ON {0} = ", table1.GetColumnName(x));
             }
+
+            joiningCol = string.Format("ON {0} = ", Table1JoinColumnSql());
 
             if (table2 is DatabaseTableNode)
             {
@@ -209,7 +267,7 @@ namespace QueryTree.Engine
                 table2FromClause = table2.GetDependencySql();
             }
 
-            switch (JoinType)
+            switch (joinType)
             {
                 case JoinType.Inner:
                     sql += string.Format("INNER JOIN {0} {1}", table2FromClause, joiningCol);
@@ -221,10 +279,10 @@ namespace QueryTree.Engine
                     sql += string.Format("RIGHT OUTER JOIN {0} {1}", table2FromClause, joiningCol);
                     break;
                 case JoinType.FullOuter:
-                    var leftJoin = (sql + string.Format("LEFT OUTER JOIN {0} {1}", table2FromClause, joiningCol));
-                    var rightJoin = (sql + string.Format("RIGHT OUTER JOIN {0} {1}", table2FromClause, joiningCol));
-
-                    sql = (leftJoin + " UNION " + rightJoin);
+                    // SQL Server and PostgreSQL only: MySQL full joins are built by GetQuerySql
+                    // (previously a "... UNION FROM ..." with no second select list was emitted
+                    // here for every dialect, which isn't valid SQL).
+                    sql += string.Format("FULL OUTER JOIN {0} {1}", table2FromClause, joiningCol);
                     break;
                 case JoinType.Cross:
                     sql += string.Format("CROSS JOIN {0}", table2FromClause);

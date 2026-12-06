@@ -49,8 +49,9 @@ namespace QueryTree.Engine
 
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
         {
-            // Query JSON stores enums as numeric strings; preserve that format.
-            writer.WriteStringValue(value.ToString("F0"));
+            // Query JSON stores enums as numeric strings; preserve that format. ("D" is the
+            // enum format for the underlying number: "F0" isn't a valid enum format and threw.)
+            writer.WriteStringValue(value.ToString("D"));
         }
     }
 }

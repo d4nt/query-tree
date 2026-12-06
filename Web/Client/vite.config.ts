@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 // so it stays same-origin with the real backend (cookie auth + anti-forgery).
 // Start the backend first: `dotnet run --project ../` (http://localhost:54182).
 const backend = process.env.QUERYTREE_BACKEND ?? 'http://localhost:54182';
-const proxied = ['/api', '/Account', '/legacy', '/images', '/favicon.ico', '/css', '/js', '/fonts', '/lib'];
+const proxied = ['/api', '/images', '/favicon.ico'];
 
 export default defineConfig({
   plugins: [react()],

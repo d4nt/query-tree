@@ -652,7 +652,13 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
         const fn = AGG_FUNCTIONS.find((f) => f.value === a.fn);
         return (
           <div className="agg-row" key={`a${i}`}>
-            <Select aria-label={`Calculation ${i + 1}`} value={a.fn} onChange={(e) => update((s) => ({ ...s, aggs: s.aggs.map((x, j) => (j === i ? { ...x, fn: e.target.value } : x)) }))}>
+            <Select aria-label={`Calculation ${i + 1}`} value={a.fn} onChange={(e) => {
+                const next = e.target.value;
+                // Switching to a number-only calculation clears a column that isn't a number,
+                // so the column picker asks for one instead of keeping a hidden choice.
+                const keep = (col: ColRef | null) => (!aggNeedsNumber(next) || isNumericType(typeOf(col)) ? col : null);
+                update((s) => ({ ...s, aggs: s.aggs.map((x, j) => (j === i ? { ...x, fn: next, col: keep(x.col) } : x)) }));
+              }}>
               {AGG_FUNCTIONS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}

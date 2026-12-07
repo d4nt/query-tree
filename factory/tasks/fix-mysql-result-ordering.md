@@ -8,7 +8,7 @@ depends_on: [real-database-test-matrix]  # wontfix: split into real-database-mat
 created: 2026-12-06
 updated: 2026-12-07
 branch: task/fix-mysql-result-ordering
-pr: PRNUM
+pr: 40
 ---
 
 ## Context

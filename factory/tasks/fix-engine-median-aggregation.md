@@ -1,11 +1,13 @@
 ---
 title: "Fix Engine Median aggregation"
-status: todo
+status: in-progress
 priority: p2
 initiative: engine-review
 phase: 4
 decisions: [what-should-the-median-aggregation-do]
 created: 2026-12-06
+branch: task/fix-engine-median-aggregation
+updated: 2026-12-07
 ---
 
 ## Context
@@ -24,3 +26,4 @@ compute a true median on each dialect.
 
 - 2026-12-06: created by splitting the engine SQL problems task.
 - 2026-12-07: maintainer decided on a true median per dialect; acceptance criteria updated to match.
+- 2026-12-07: started.

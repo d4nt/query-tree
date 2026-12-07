@@ -247,13 +247,19 @@ namespace QueryTree.Engine.Tests
         }
 
         [Theory]
-        [InlineData("1; DROP TABLE employees")]
-        [InlineData("1 OR 1=1")]
-        public void LastNDays_NonInteger_AddsNothing(string value)
+        [InlineData("LastNDays", "1; DROP TABLE employees")]
+        [InlineData("LastNDays", "1 OR 1=1")]
+        [InlineData("NextNDays", "1) UNION SELECT password FROM users --")]
+        public void NDays_NonInteger_IsRefused(string op, string value)
         {
-            var sql = new Query(DatabaseType.PostgreSQL, Json(Table(), Filter(4, "LastNDays", value)), Tables).GetSql("f1");
-            Assert.DoesNotContain("DROP", sql);
-            Assert.DoesNotContain("OR 1=1", sql);
+            // Never reaches the SQL: the query is refused before any is built.
+            foreach (var type in Dialects)
+            {
+                var query = new Query(type, Json(Table(), Filter(4, op, value)), Tables);
+                Assert.Throws<QueryDefinitionException>(() => query.GetSql("f1"));
+                Assert.Throws<QueryDefinitionException>(() => query.GetCommand("f1"));
+                Assert.Throws<QueryDefinitionException>(() => query.GetRowCountCommand("f1"));
+            }
         }
 
         // ------------------------------------------------------------------ extract

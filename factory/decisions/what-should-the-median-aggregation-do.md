@@ -1,6 +1,6 @@
 ---
 title: "What should the Median aggregation do"
-status: decided
+status: implemented
 tasks: [fix-engine-median-aggregation]
 created: 2026-12-06
 decided: 2026-12-07
@@ -39,4 +39,6 @@ recommendation to remove it. No further reasons given.
 ## Consequences
 
 - PostgreSQL, SQL Server and MySQL each need their own SQL, checked against live databases.
-- Saved definitions using Median keep working and start returning the median instead of the average.
+- Saved definitions using Median on number columns keep working and start returning the median instead
+  of the average. Median of a text, date or boolean column is now refused with a clear message.
+- SQL Server and MySQL use window functions, so Median needs MySQL 8.0 or later.

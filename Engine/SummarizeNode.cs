@@ -118,9 +118,12 @@ namespace QueryTree.Engine
                     return string.Format("MIN(Column_{0:D})", columnIndex);
                 case AggregationFunction.Maximum:
                     return string.Format("MAX(Column_{0:D})", columnIndex);
-                case AggregationFunction.Median:
                 case AggregationFunction.Average:
                     return string.Format("AVG(Column_{0:D})", columnIndex);
+                case AggregationFunction.Median:
+                    // Not a plain aggregate on SQL Server or MySQL: it needs window columns
+                    // over the input, so GetQuerySql writes it.
+                    throw new InvalidOperationException("Median is written by GetQuerySql, not GetAggStr.");
                 default:
                     return string.Format("Column_{0:D}", columnIndex);
             }
@@ -228,9 +231,53 @@ namespace QueryTree.Engine
             return colTypes;
         }
 
+        /// <summary>
+        /// Median is a number-only calculation. A column whose type is known not to hold numbers
+        /// (text, dates, booleans) is refused with a clear message instead of a database error
+        /// (PostgreSQL has no percentile_cont over text; MySQL would silently average converted
+        /// strings). Unknown types are left to the database.
+        /// </summary>
+        private void EnsureMedianColumnIsNumeric(string columnName, string columnType)
+        {
+            if (columnType == null || IsNumberType(columnType)) return;
+
+            if (IsTextType(columnType) || IsDateType(columnType) || IsBoolType(columnType))
+            {
+                throw new QueryDefinitionException(string.Format(
+                    "Median needs a column of numbers, but '{0}' is {1}. Choose a number column, or use Count, Minimum or Maximum.",
+                    columnName, columnType));
+            }
+        }
+
+        /// <summary>
+        /// The value a median is taken over, as a floating-point number so an even count averages
+        /// the two middle values without integer truncation or overflow (PostgreSQL's
+        /// percentile_cont works in double precision; the other dialects match it).
+        /// </summary>
+        private string GetMedianValueSql(int columnIndex, string columnType)
+        {
+            var column = string.Format("Column_{0:D}", columnIndex);
+            switch (DatabaseType)
+            {
+                case DatabaseType.PostgreSQL:
+                    // money has no direct cast to double precision
+                    return string.Equals(columnType, "money", StringComparison.OrdinalIgnoreCase)
+                        ? string.Format("CAST(CAST({0} AS NUMERIC) AS DOUBLE PRECISION)", column)
+                        : string.Format("CAST({0} AS DOUBLE PRECISION)", column);
+                case DatabaseType.SQLServer:
+                    return string.Format("CAST({0} AS FLOAT)", column);
+                default:
+                    // MySQL's AVG never truncates (integers and decimals average to an exact
+                    // DECIMAL, floats to DOUBLE), and CAST(... AS DOUBLE) needs 8.0.17.
+                    return column;
+            }
+        }
+
         public override string GetQuerySql()
         {
             var input1 = InputDict[Inputs[0]];
+            var inputColumns = input1.GetColumns();
+            var inputColumnTypes = input1.GetColumnTypes();
             var selectCols = new List<string>();
             var groupByCols = new List<string>();
 
@@ -250,23 +297,67 @@ namespace QueryTree.Engine
                 groupByCols.Add(groupByStr);
             }
 
+            // SQL Server and MySQL have no median aggregate. Each median there gets two window
+            // columns over the input: the value's position among the group's non-NULL values
+            // (NULLs sort last) and how many non-NULL values the group has. The median is then
+            // the average of the value(s) whose position p satisfies n <= 2p <= n + 2: the middle
+            // one for an odd n, the two middle ones for an even n, none (NULL) for n = 0.
+            var windowCols = new List<string>();
+            var partition = groupByCols.Count > 0
+                ? "PARTITION BY " + String.Join(",", groupByCols)
+                : "";
+
             for (var i = 0; i < AggFunctions.Count; i++)
             {
-                AggregationFunction aggFunction = AggregationFunction.Count;
+                AggregationFunction aggFunction = AggFunctions[i];
+                var columnIndex = aggFunction != AggregationFunction.Count ? AggColumnIndexes[i] : 0;
+                string aggStr;
 
-                if (i < AggFunctions.Count)
+                if (aggFunction == AggregationFunction.Median)
                 {
-                    aggFunction = AggFunctions[i];
-                }
+                    var columnType = columnIndex >= 0 && columnIndex < inputColumnTypes.Count ? inputColumnTypes[columnIndex] : null;
+                    var columnName = columnIndex >= 0 && columnIndex < inputColumns.Count ? inputColumns[columnIndex] : null;
+                    EnsureMedianColumnIsNumeric(columnName, columnType);
 
-                var aggStr = GetAggStr(
-                    aggFunction != AggregationFunction.Count ? AggColumnIndexes[i] : 0, 
-                    aggFunction);
+                    var value = GetMedianValueSql(columnIndex, columnType);
+
+                    if (DatabaseType == DatabaseType.PostgreSQL)
+                    {
+                        aggStr = string.Format("percentile_cont(0.5) WITHIN GROUP (ORDER BY {0})", value);
+                    }
+                    else
+                    {
+                        var m = windowCols.Count / 2;
+                        windowCols.Add(string.Format(
+                            "ROW_NUMBER() OVER ({0}ORDER BY CASE WHEN Column_{1:D} IS NULL THEN 1 ELSE 0 END,Column_{1:D}) AS median_row_{2:D}",
+                            partition.Length > 0 ? partition + " " : "", columnIndex, m));
+                        windowCols.Add(string.Format(
+                            "COUNT(Column_{0:D}) OVER ({1}) AS median_count_{2:D}",
+                            columnIndex, partition, m));
+                        aggStr = string.Format(
+                            "AVG(CASE WHEN median_row_{0:D} * 2 BETWEEN median_count_{0:D} AND median_count_{0:D} + 2 THEN {1} END)",
+                            m, value);
+                    }
+                }
+                else
+                {
+                    aggStr = GetAggStr(columnIndex, aggFunction);
+                }
 
                 selectCols.Add(string.Format("{0} AS Column_{1:D}", aggStr, selectCols.Count));
             }
 
-            var sql = string.Format("SELECT {0} FROM {1}", String.Join(",", selectCols), input1.GetDependencySql());
+            var from = input1.GetDependencySql();
+            if (windowCols.Count > 0)
+            {
+                // The input's columns pass through unchanged (so the group-by expressions and
+                // other aggregates still apply), plus the median window columns. The input SQL,
+                // and so any bind parameter in it, appears once.
+                from = string.Format("(SELECT {0}.*,{1} FROM {2}) AS {3}",
+                    input1.GetNodeAlias(), String.Join(",", windowCols), from, GetTableAlias());
+            }
+
+            var sql = string.Format("SELECT {0} FROM {1}", String.Join(",", selectCols), from);
 
             if (GroupByColumnIndexes.Count > 0)
             {

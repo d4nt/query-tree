@@ -15,6 +15,8 @@
 // exactly as the Engine does.
 
 import type { NodeDef, NodeType, QueryDefinition, Table } from './types';
+// '.ts' so the node:test unit tests (type stripping, no bundler) can load it too.
+import { isNumericType } from './util.ts';
 
 // ------------------------------------------------------------------ ids
 
@@ -127,7 +129,7 @@ export function operatorMeta(op: string | undefined): OperatorMeta {
 }
 
 /** Engine `AggregationFunction` values (the Engine stores enums as numeric strings). */
-export const AGG = { Count: '1', Total: '2', Minimum: '3', Maximum: '4', Average: '5' } as const;
+export const AGG = { Count: '1', Total: '2', Minimum: '3', Maximum: '4', Average: '5', Median: '6' } as const;
 /** Engine `GroupByFunction` values: group on the exact value, or on its month / year. */
 export const GROUP_BY = { Value: '1', Month: '2', Year: '3' } as const;
 
@@ -135,12 +137,13 @@ export const AGG_FUNCTIONS = [
   { value: AGG.Count, label: 'Count of rows', short: 'Count', needsColumn: false },
   { value: AGG.Total, label: 'Total (sum)', short: 'Total', needsColumn: true },
   { value: AGG.Average, label: 'Average', short: 'Average', needsColumn: true },
+  { value: AGG.Median, label: 'Median (middle value)', short: 'Median', needsColumn: true },
   { value: AGG.Minimum, label: 'Minimum', short: 'Minimum', needsColumn: true },
   { value: AGG.Maximum, label: 'Maximum', short: 'Maximum', needsColumn: true },
 ] as const;
 
-/** Total and average only make sense on numbers; count, minimum and maximum work on anything. */
-export const aggNeedsNumber = (fn: string) => fn === AGG.Total || fn === AGG.Average;
+/** Total, average and median only make sense on numbers; count, minimum and maximum work on anything. */
+export const aggNeedsNumber = (fn: string) => fn === AGG.Total || fn === AGG.Average || fn === AGG.Median;
 
 export const GROUP_FUNCTIONS = [
   { value: GROUP_BY.Value, label: 'exact value' },
@@ -613,7 +616,10 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
         if ((n.AggFunctions ?? []).length === 0) add(n, 'Add at least one calculation.');
         if ((n.GroupByColumnIndexes ?? []).some((i) => i >= input.length)) add(n, 'A group-by column no longer exists.');
         (n.AggFunctions ?? []).forEach((f, i) => {
-          if (f !== AGG.Count && (n.AggColumnIndexes?.[i] ?? input.length) >= input.length) add(n, 'Choose a column for each calculation.');
+          const col = n.AggColumnIndexes?.[i] ?? input.length;
+          if (f !== AGG.Count && col >= input.length) add(n, 'Choose a column for each calculation.');
+          // The Engine refuses a median of text, dates or booleans: say so before running it.
+          else if (f === AGG.Median && !isNumericType(input[col]?.type)) add(n, 'Median needs a column of numbers.');
         });
         break;
       case 'Extract':

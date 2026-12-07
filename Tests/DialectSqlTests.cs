@@ -449,10 +449,24 @@ namespace QueryTree.Engine.Tests
         {
             var sql = Sql(d, "m", SummarizeNodes);
 
-            // Median is computed as an average (there's no portable MEDIAN aggregate).
-            var body = $"SELECT {month} AS Column_0,{year} AS Column_1,Column_1 AS Column_2,COUNT(*) AS Column_3," +
-                       "SUM(Column_2) AS Column_4,MIN(Column_2) AS Column_5,MAX(Column_2) AS Column_6,AVG(Column_2) AS Column_7,AVG(Column_2) AS Column_8" +
-                       $" FROM {Dep(d, "e", EmpBody(d))} GROUP BY {month},{year},Column_1";
+            var groupBy = $"{month},{year},Column_1";
+            var others = $"SELECT {month} AS Column_0,{year} AS Column_1,Column_1 AS Column_2,COUNT(*) AS Column_3," +
+                         "SUM(Column_2) AS Column_4,MIN(Column_2) AS Column_5,MAX(Column_2) AS Column_6,AVG(Column_2) AS Column_7,";
+            string body;
+            if (d == PG)
+            {
+                // A true median: PostgreSQL's ordered-set aggregate.
+                body = others + "percentile_cont(0.5) WITHIN GROUP (ORDER BY CAST(Column_2 AS DOUBLE PRECISION)) AS Column_8" +
+                       $" FROM {Dep(d, "e", EmpBody(d))} GROUP BY {groupBy}";
+            }
+            else
+            {
+                // SQL Server and MySQL: the middle value(s) found with window columns over the input.
+                var value = d == SS ? "CAST(Column_2 AS FLOAT)" : "Column_2";
+                body = others + $"AVG(CASE WHEN median_row_0 * 2 BETWEEN median_count_0 AND median_count_0 + 2 THEN {value} END) AS Column_8" +
+                       $" FROM (SELECT node_e.*,ROW_NUMBER() OVER (PARTITION BY {groupBy} ORDER BY CASE WHEN Column_2 IS NULL THEN 1 ELSE 0 END,Column_2) AS median_row_0," +
+                       $"COUNT(Column_2) OVER (PARTITION BY {groupBy}) AS median_count_0 FROM {Dep(d, "e", EmpBody(d))}) AS table_m GROUP BY {groupBy}";
+            }
             Assert.Contains(Def(d, "m", body), sql);
             Assert.Contains(OutputColumns(d, "Hired Month", "Hired Year", "Name", "Count",
                 "Total DeptID", "Minimum DeptID", "Maximum DeptID", "Average DeptID", "Median DeptID"), sql);
@@ -507,7 +521,8 @@ namespace QueryTree.Engine.Tests
             Assert.Equal("MIN(Column_4)", summarize.GetAggStr(4, AggregationFunction.Minimum));
             Assert.Equal("MAX(Column_4)", summarize.GetAggStr(4, AggregationFunction.Maximum));
             Assert.Equal("AVG(Column_4)", summarize.GetAggStr(4, AggregationFunction.Average));
-            Assert.Equal("AVG(Column_4)", summarize.GetAggStr(4, AggregationFunction.Median));
+            // Median needs window columns on SQL Server / MySQL, so only GetQuerySql writes it.
+            Assert.Throws<InvalidOperationException>(() => summarize.GetAggStr(4, AggregationFunction.Median));
             Assert.Equal("Column_4", summarize.GetAggStr(4, (AggregationFunction)99));
         }
 

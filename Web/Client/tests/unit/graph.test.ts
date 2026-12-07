@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AGG,
+  AGG_FUNCTIONS,
   GROUP_BY,
   OPERATORS,
   computeColumns,
@@ -25,6 +26,7 @@ import {
   toEngineNodes,
   upstreamOf,
   validateNodes,
+  aggNeedsNumber,
   wouldCycle,
 } from '../../src/lib/graph.ts';
 import type { CanvasNode } from '../../src/lib/graph.ts';
@@ -291,6 +293,50 @@ test('summarise output names follow the engine: month / year groups, aggregate l
     computeColumns(nodes, tables).get('m')!.map((c) => c.name),
     ['order_date Month', 'order_date Year', 'status', 'Count', 'Total total_amount', 'Average total_amount']
   );
+});
+
+test('median is offered, is the Engine enum value 6, needs a number column and is named like the engine', () => {
+  assert.equal(AGG.Median, '6');
+  const median = AGG_FUNCTIONS.find((a) => a.value === AGG.Median);
+  assert.ok(median, 'Median is in the calculation list');
+  assert.equal(median.short, 'Median');
+  assert.equal(median.needsColumn, true);
+  assert.ok(aggNeedsNumber(AGG.Median));
+  assert.ok(aggNeedsNumber(AGG.Total) && aggNeedsNumber(AGG.Average));
+  assert.ok(!aggNeedsNumber(AGG.Count) && !aggNeedsNumber(AGG.Minimum) && !aggNeedsNumber(AGG.Maximum));
+
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    {
+      ...createNode('Summarize', { x: 0, y: 0 }),
+      Id: 'm',
+      Inputs: ['o'],
+      GroupByColumnIndexes: [3],
+      GroupByFunctions: [GROUP_BY.Value],
+      AggFunctions: [AGG.Median, AGG.Count, AGG.Median],
+      AggColumnIndexes: [4, 0, 2],
+    },
+  ];
+  const cols = computeColumns(nodes, tables).get('m')!;
+  // Engine: SummarizeNode.GetAggFunctionUIText ("Median " + column), type double.
+  assert.deepEqual(cols.map((c) => c.name), ['status', 'Median total_amount', 'Count', 'Median order_id']);
+  assert.deepEqual(cols.map((c) => c.type), ['text', 'double', 'double', 'double']);
+  assert.deepEqual(validateNodes(nodes, tables), []);
+  assert.deepEqual(toEngineNodes(nodes).find((n) => n.Id === 'm')!.AggFunctions, ['6', '1', '6']);
+});
+
+test('a median of a non-number column is flagged (the Engine refuses it)', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Summarize', { x: 0, y: 0 }), Id: 'm', Inputs: ['o'], GroupByColumnIndexes: [], GroupByFunctions: [], AggFunctions: [AGG.Median], AggColumnIndexes: [3] },
+  ];
+  assert.deepEqual(validateNodes(nodes, tables), [{ nodeId: 'm', message: 'Median needs a column of numbers.' }]);
+
+  const dates = nodes.map((n) => (n.Id === 'm' ? { ...n, AggColumnIndexes: [1] } : n));
+  assert.deepEqual(validateNodes(dates, tables).map((i) => i.message), ['Median needs a column of numbers.']);
+
+  const minimum = nodes.map((n) => (n.Id === 'm' ? { ...n, AggFunctions: [AGG.Minimum] } : n));
+  assert.deepEqual(validateNodes(minimum, tables), [], 'minimum of text is fine');
 });
 
 test('legacy numeric Extract enum values are mapped to names', () => {

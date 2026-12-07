@@ -39,8 +39,10 @@ Choose the columns to include, from the starting table and from each related tab
   column type: equals, greater/less than, empty / not empty, and for dates relative ranges such as
   *in the last 7 days*, *this month* or *in the next N days*.
 - **Summarise (group by)**: turns many rows into one row per group. Add a grouping and one or
-  more calculations: count, total, average, minimum or maximum. Total and average need a number
-  column. A date can be grouped by its exact value, its year, or its month. The month is the month
+  more calculations: count, total, average, median, minimum or maximum. Total, average and median
+  need a number column. The median is the middle value of each group, ignoring empty values; with
+  an even number of values it is the average of the two middle ones. Median on MySQL needs
+  MySQL 8.0 or later. A date can be grouped by its exact value, its year, or its month. The month is the month
   number (1–12), with no year, so group by year as well when the data covers more than one year.
   If you group without a calculation, a row count is added for you.
 - **Sort results** by one or more columns, ascending or descending.

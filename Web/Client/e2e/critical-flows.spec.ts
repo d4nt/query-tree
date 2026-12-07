@@ -179,6 +179,28 @@ test('build a chart report in the visual node builder', async ({ page }) => {
   await expect(page.locator('.chart-wrap canvas')).toBeVisible();
 });
 
+test('a median in the visual node builder is the middle value of each group', async ({ page }) => {
+  await signIn(page);
+  await page.goto(connectionUrl);
+  await page.getByRole('link', { name: /Visual node builder/ }).click();
+
+  await page.getByLabel('Start from table').selectOption('orders');
+  await page.getByRole('button', { name: 'Summarise', exact: true }).click();
+  await page.getByRole('button', { name: 'Add grouping' }).click();
+  await page.getByLabel('Group column 1', { exact: true }).selectOption({ label: 'status' });
+  await page.getByLabel('Calculation 1', { exact: true }).selectOption({ label: 'Median (middle value)' });
+  await page.getByLabel('Column for calculation 1', { exact: true }).selectOption({ label: 'total_amount' });
+
+  await page.getByRole('complementary', { name: 'Node settings' }).getByRole('button', { name: 'Preview' }).click();
+  const preview = page.getByRole('region', { name: 'Preview results' });
+  await expect(preview).toContainText('Median total_amount');
+  // percentile_cont(0.5) per status over the seeded orders (Cancelled 21 rows, Pending 44, Shipped 175).
+  for (const [status, median] of [['Cancelled', '259.75'], ['Pending', '276'], ['Shipped', '268']]) {
+    await expect(preview.getByRole('row', { name: new RegExp(`${status}\\s+${median}\\b`) })).toBeVisible();
+  }
+  await expect(page.getByLabel('Generated SQL')).toContainText('percentile_cont(0.5)');
+});
+
 test('reports are listed on the database and the session survives a fresh login', async ({ page }) => {
   await signIn(page);
   await page.goto(connectionUrl);

@@ -332,6 +332,43 @@ namespace QueryTree.Engine.Tests
             Assert.EndsWith(page, sql);
         }
 
+        [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void SortSkipsAColumnThatNoLongerExists(DatabaseType d)
+        {
+            // "Gone" was renamed or removed upstream: it used to give "ORDER BY Column_-1".
+            // The remaining columns keep their own directions.
+            var query = BuildQuery(d, Employees,
+                Node("s", "Sort", "Inputs", new[] { "e" }, "SortColumns", new[] { "Gone", "Name", "ID" }, "SortDirections", new[] { true, false, true }));
+
+            foreach (var sql in new[] { query.GetSql("s"), query.GetSql("s", 0, 25), query.GetCommand("s", 0, 25).Sql })
+            {
+                Assert.DoesNotContain("Column_-1", sql);
+                Assert.Contains("ORDER BY Column_1 DESC,Column_0 ASC", sql);
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void SortOnlyOnMissingColumnsUsesTheDefaultOrder(DatabaseType d)
+        {
+            var query = BuildQuery(d, Employees,
+                Node("s", "Sort", "Inputs", new[] { "e" }, "SortColumns", new[] { "Gone" }, "SortDirections", new[] { false }),
+                Node("none", "Sort", "Inputs", new[] { "e" }, "SortColumns", new string[0], "SortDirections", new bool[0]));
+
+            foreach (var id in new[] { "s", "none" })
+            {
+                var sql = query.GetSql(id, 0, 25);
+                Assert.DoesNotContain("Column_-1", sql);
+                Assert.DoesNotContain("ORDER BY )", sql);
+                Assert.Contains("ORDER BY Column_0 ASC", sql);
+                if (d != MY)
+                {
+                    Assert.EndsWith("ORDER BY Column_0 ASC", sql);
+                }
+            }
+        }
+
         [Fact]
         public void SortMetadata()
         {

@@ -49,9 +49,19 @@ namespace QueryTree.Engine
 
 		}
 
+        /// <summary>
+        /// The ORDER BY terms. A sort column that no longer exists (index -1: renamed or removed
+        /// upstream) is skipped rather than written as "Column_-1"; if none remain, the default
+        /// order (first column ascending) keeps the ORDER BY, and ROW_NUMBER() paging, valid.
+        /// </summary>
         protected string GetSortColumns()
         {
-            return String.Join(",", Enumerable.Range(0, SortColumnIndexes.Count).Select(i => string.Format("Column_{0:D} {1}", SortColumnIndexes[i], GetSortDirection(i))));
+            var terms = Enumerable.Range(0, SortColumnIndexes.Count)
+                .Where(i => SortColumnIndexes[i] >= 0)
+                .Select(i => string.Format("Column_{0:D} {1}", SortColumnIndexes[i], GetSortDirection(i)))
+                .ToList();
+
+            return terms.Count > 0 ? String.Join(",", terms) : "Column_0 ASC";
         }
 
         protected string QuoteName(string name)

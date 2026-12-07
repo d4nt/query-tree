@@ -373,6 +373,107 @@ namespace QueryTree.Engine.Tests
         }
 
         [Theory]
+        [InlineData(SS, "LastNDays", "abc")]
+        [InlineData(PG, "LastNDays", "1.5")]
+        [InlineData(MY, "LastNDays", "")]
+        [InlineData(SS, "NextNDays", "ten")]
+        [InlineData(PG, "NextNDays", "99999999999")]
+        [InlineData(MY, "NextNDays", null)]
+        public void NDaysWithANonIntegerValueIsRefused(DatabaseType dialect, string op, string days)
+        {
+            // Used to give "WHERE " with nothing after it.
+            var query = BuildQuery(dialect, Employees, Filter("f", "e", 3, op, days));
+
+            var error = Assert.Throws<QueryDefinitionException>(() => query.GetSql("f"));
+            Assert.Contains("whole number", error.Message);
+            Assert.Throws<QueryDefinitionException>(() => query.GetCommand("f", 0, 10));
+            Assert.Throws<QueryDefinitionException>(() => query.GetRowCountSql("f"));
+            Assert.False(Node(query, "f").IsConfigured());
+        }
+
+        [Theory]
+        [InlineData(" 5 ")]
+        [InlineData("+5")]
+        public void NDaysAcceptsAnIntegerWithSignOrSpaces(string days)
+        {
+            var query = BuildQuery(PG, Employees, Filter("f", "e", 3, "LastNDays", days));
+
+            Assert.Equal(Date + "::date - NOW()::date BETWEEN -5 AND -1", Where(query.GetSql("f")));
+            Assert.True(Node(query, "f").IsConfigured());
+        }
+
+        // ------------------------------------------------------------------ LIKE on non-text columns
+
+        private const string Number = "node_e.Column_0 ";
+
+        [Theory]
+        [InlineData(SS, FilterOperator.StartsWith, Number + "LIKE N'4%'")]
+        [InlineData(PG, FilterOperator.StartsWith, "CAST(node_e.Column_0 AS text) ILIKE '4%'")]
+        [InlineData(MY, FilterOperator.StartsWith, Number + "LIKE '4%'")]
+        [InlineData(SS, FilterOperator.EndsWith, Number + "LIKE N'%4'")]
+        [InlineData(PG, FilterOperator.EndsWith, "CAST(node_e.Column_0 AS text) ILIKE '%4'")]
+        [InlineData(MY, FilterOperator.EndsWith, Number + "LIKE '%4'")]
+        [InlineData(SS, FilterOperator.Contains, Number + "LIKE N'%4%'")]
+        [InlineData(PG, FilterOperator.Contains, "CAST(node_e.Column_0 AS text) ILIKE '%4%'")]
+        [InlineData(MY, FilterOperator.Contains, Number + "LIKE '%4%'")]
+        [InlineData(SS, FilterOperator.DoesNotContain, Number + "NOT LIKE N'%4%'")]
+        [InlineData(PG, FilterOperator.DoesNotContain, "CAST(node_e.Column_0 AS text) NOT ILIKE '%4%'")]
+        [InlineData(MY, FilterOperator.DoesNotContain, Number + "NOT LIKE '%4%'")]
+        public void LikeOnANumberColumn(DatabaseType dialect, FilterOperator op, string where)
+        {
+            // PostgreSQL has no LIKE for numbers ("operator does not exist: integer ~~* unknown"):
+            // the column is cast to text. SQL Server and MySQL convert implicitly.
+            var query = BuildQuery(dialect, Employees, Filter("f", "e", 0, op.ToString(), "4"));
+
+            Assert.Equal(where, Where(query.GetSql("f")));
+
+            var command = query.GetCommand("f");
+            Assert.Equal(where.Replace(SqlDialect.StringLiteral(dialect, Assert.Single(command.Parameters).Value), "@qtp0"), Where(command.Sql));
+        }
+
+        [Theory]
+        [InlineData(FilterOperator.StartsWith, "CAST(node_e.Column_0 AS text) LIKE '4%'")]
+        [InlineData(FilterOperator.DoesNotContain, "CAST(node_e.Column_0 AS text) NOT LIKE '%4%'")]
+        public void PostgresCaseSensitiveLikeOnANumberColumn(FilterOperator op, string where)
+        {
+            var sql = Sql(PG, "f", Employees, Filter("f", "e", 0, op.ToString(), "4", caseSensitive: true));
+
+            Assert.Equal(where, Where(sql));
+        }
+
+        [Theory]
+        [InlineData(3, "CAST(node_e.Column_3 AS text) ILIKE '%2024%'")]   // datetime
+        [InlineData(4, "CAST(node_e.Column_4 AS text) ILIKE '%2024%'")]   // bit
+        [InlineData(5, "CAST(node_e.Column_5 AS text) ILIKE '%2024%'")]   // xml
+        [InlineData(1, Text + "ILIKE '%2024%'")]                          // varchar: no cast
+        public void PostgresLikeCastsEveryNonTextColumn(int column, string where)
+        {
+            var sql = Sql(PG, "f", Employees, Filter("f", "e", column, "Contains", "2024"));
+
+            Assert.Equal(where, Where(sql));
+        }
+
+        [Fact]
+        public void PostgresLikeOnANumberColumnAgainstAnotherColumn()
+        {
+            var sql = Sql(PG, "f", Employees,
+                Node("f", "Filter", "Inputs", new[] { "e" }, "FilterColumnIndex", 0, "Operator", "Contains", "FilterCompareColumnIndex", 2));
+
+            Assert.Equal("CAST(node_e.Column_0 AS text) ILIKE CONCAT('%',node_e.Column_2,'%')", Where(sql));
+        }
+
+        [Theory]
+        [InlineData(FilterOperator.EqualTo, Number + "= 4")]
+        [InlineData(FilterOperator.GreaterThan, Number + "> 4")]
+        [InlineData(FilterOperator.IsEmpty, Number + "IS NULL")]
+        public void PostgresNonLikeOperatorsOnANumberColumnAreNotCast(FilterOperator op, string where)
+        {
+            var sql = Sql(PG, "f", Employees, Filter("f", "e", 0, op.ToString(), "4"));
+
+            Assert.Equal(where, Where(sql));
+        }
+
+        [Theory]
         [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
         public void FilterWithoutInputsSelectsNull(DatabaseType dialect)
         {

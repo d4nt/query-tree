@@ -70,8 +70,37 @@ namespace QueryTree.Engine
                Inputs.Count > 0 &&
                (FilterCompareColumnIndex.HasValue ||
                 FilterValue1 != null) &&
+               (!IsNDaysOperator || TryGetDays(out _)) &&
                columns.Count > 0;
         }
+
+        private bool IsNDaysOperator =>
+            Operator == FilterOperator.LastNDays || Operator == FilterOperator.NextNDays;
+
+        private bool TryGetDays(out int days) =>
+            int.TryParse(FilterValue1, NumberStyles.Integer, CultureInfo.InvariantCulture, out days);
+
+        /// <summary>
+        /// The number of days for <see cref="FilterOperator.LastNDays"/> /
+        /// <see cref="FilterOperator.NextNDays"/>. A value that isn't a whole number is refused
+        /// (it used to leave the SQL as "WHERE " with nothing after it).
+        /// </summary>
+        private int Days()
+        {
+            if (!TryGetDays(out var days))
+            {
+                throw new QueryDefinitionException("The number of days in a \"last/next N days\" filter must be a whole number.");
+            }
+            return days;
+        }
+
+        /// <summary>
+        /// PostgreSQL has no LIKE/ILIKE for numbers, dates, booleans, enums or XML: the filter
+        /// column is cast to text first. SQL Server and MySQL convert implicitly.
+        /// </summary>
+        private bool CastsToText(string columnType) =>
+            DatabaseType == DatabaseType.PostgreSQL && IsLikeOperator
+            && (!IsTextType(columnType) || IsCaseTyoStringType(columnType));
 
         private bool IsLikeOperator =>
             Operator == FilterOperator.StartsWith || Operator == FilterOperator.EndsWith ||
@@ -302,47 +331,47 @@ namespace QueryTree.Engine
 
                         break;
                     case FilterOperator.LastNDays:
-                        if (int.TryParse(FilterValue1, NumberStyles.Integer, CultureInfo.InvariantCulture, out days))
+                        days = Days();
+                        // Computed as a long and rendered invariantly: "-{days}" with a negative
+                        // days would have produced "--5", which starts a SQL comment.
+                        var from = SqlDialect.Integer(-(long)days);
+                        switch (DatabaseType)
                         {
-                            // Computed as a long and rendered invariantly: "-{days}" with a negative
-                            // days would have produced "--5", which starts a SQL comment.
-                            var from = SqlDialect.Integer(-(long)days);
-                            switch (DatabaseType)
-                            {
-                                case DatabaseType.SQLServer:
-                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN {from} AND -1";
-                                    break;
-                                case DatabaseType.PostgreSQL:
-                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN {from} AND -1";
-                                    break;
-                                case DatabaseType.MySQL:
-                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN {from} AND -1";
-                                    break;
-                            }
+                            case DatabaseType.SQLServer:
+                                sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN {from} AND -1";
+                                break;
+                            case DatabaseType.PostgreSQL:
+                                sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN {from} AND -1";
+                                break;
+                            case DatabaseType.MySQL:
+                                sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN {from} AND -1";
+                                break;
                         }
                         break;
                     case FilterOperator.NextNDays:
-                        if (int.TryParse(FilterValue1, NumberStyles.Integer, CultureInfo.InvariantCulture, out days))
+                        days = Days();
+                        var to = SqlDialect.Integer((long)days - 1);
+                        switch (DatabaseType)
                         {
-                            var to = SqlDialect.Integer((long)days - 1);
-                            switch (DatabaseType)
-                            {
-                                case DatabaseType.SQLServer:
-                                    sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN 0 AND {to}";
-                                    break;
-                                case DatabaseType.PostgreSQL:
-                                    sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN 0 AND {to}";
-                                    break;
-                                case DatabaseType.MySQL:
-                                    sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN 0 AND {to}";
-                                    break;
-                            }
+                            case DatabaseType.SQLServer:
+                                sql += $"DATEDIFF(d, GETDATE(), {filterColumnSpecifier}) BETWEEN 0 AND {to}";
+                                break;
+                            case DatabaseType.PostgreSQL:
+                                sql += $"{filterColumnSpecifier}::date - NOW()::date BETWEEN 0 AND {to}";
+                                break;
+                            case DatabaseType.MySQL:
+                                sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN 0 AND {to}";
+                                break;
                         }
                         break;
                     default:
                         if (LowersBothSides(columnTypes[FilterColumnIndex.Value]))
                         {
                             sql += string.Format("LOWER({0})", filterColumnSpecifier);
+                        }
+                        else if (CastsToText(columnTypes[FilterColumnIndex.Value]))
+                        {
+                            sql += string.Format("CAST({0} AS text) ", filterColumnSpecifier.TrimEnd());
                         }
                         else
                         {

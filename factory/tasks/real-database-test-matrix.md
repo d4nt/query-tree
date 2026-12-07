@@ -1,12 +1,13 @@
 ---
 title: Test against real MSSQL, PostgreSQL and MySQL, plain and over SSH
-status: todo
+status: wontfix
 priority: p2
 initiative: engine-review
 phase: 4
 use_case: Connect a database
 tags: [engine, tests, ssh]
 created: 2026-11-30
+updated: 2026-12-07
 ---
 
 ## Context
@@ -29,3 +30,4 @@ PostgreSQL and MySQL.
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4, plus the Phase 1 live checks that were
   deferred to Phase 4).
+- 2026-12-07: split into `ssh-bastion-test-fixture`, `real-database-matrix-plain`, `real-database-matrix-ssh` and `real-database-matrix-ci` (one PR each); this task is `wontfix` as a superseded umbrella. Its acceptance criteria are carried by those tasks.

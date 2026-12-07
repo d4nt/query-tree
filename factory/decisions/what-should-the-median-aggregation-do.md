@@ -1,8 +1,9 @@
 ---
 title: "What should the Median aggregation do"
-status: open
+status: decided
 tasks: [fix-engine-median-aggregation]
 created: 2026-12-06
+decided: 2026-12-07
 ---
 
 ## Context
@@ -13,6 +14,9 @@ the `engine-test-coverage` work. A true median needs dialect-specific SQL: Postg
 `percentile_cont(0.5) WITHIN GROUP (ORDER BY ...)`, MSSQL `PERCENTILE_CONT ... OVER (PARTITION BY ...)`
 (a window function, not a plain aggregate, so it doesn't fit a GROUP BY), MySQL has no built-in
 median at all.
+
+The SPA does not offer Median (`AGG_FUNCTIONS` in `Web/Client/src/lib/graph.ts`), so today only saved
+definitions and direct API calls can use it.
 
 ## Options
 
@@ -29,4 +33,10 @@ task for option 2 if users ask for it.
 
 ## Decision
 
-(open)
+**Option 2: implement a true median per dialect.** Chosen by the maintainer on 2026-12-07, over the
+recommendation to remove it. No further reasons given.
+
+## Consequences
+
+- PostgreSQL, SQL Server and MySQL each need their own SQL, checked against live databases.
+- Saved definitions using Median keep working and start returning the median instead of the average.

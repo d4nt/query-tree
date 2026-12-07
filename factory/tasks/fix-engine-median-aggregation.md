@@ -11,14 +11,16 @@ created: 2026-12-06
 ## Context
 
 Split from `fix-engine-sql-problems-found-by-the-coverage-tests`. "Median" is computed as `AVG`
-(`Engine/SummarizeNode.cs` `GetAggStr`). What to do instead is the open decision
-`what-should-the-median-aggregation-do`.
+(`Engine/SummarizeNode.cs` `GetAggStr`). Decision `what-should-the-median-aggregation-do`:
+compute a true median on each dialect.
 
 ## Acceptance criteria
 
-- [ ] Median no longer computed as `AVG` (removed, renamed or really computed, per the decision), with tests
-- [ ] SPA (`Web/Client/src/lib/graph.ts` and the Summarize UI) matches the engine
+- [ ] Median is a true median on PostgreSQL, SQL Server and MySQL (not `AVG`), with and without group-by, with tests
+- [ ] Results checked against live PostgreSQL, SQL Server and MySQL (odd and even row counts, NULLs)
+- [ ] SPA (`Web/Client/src/lib/graph.ts`, Summarize UI and wizard) offers Median, matching the engine
 
 ## Notes
 
 - 2026-12-06: created by splitting the engine SQL problems task.
+- 2026-12-07: maintainer decided on a true median per dialect; acceptance criteria updated to match.

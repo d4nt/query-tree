@@ -136,6 +136,28 @@ namespace QueryTree.Engine
             }
 		}
 
+        /// <summary>
+        /// The first input's order (its columns come first, at the same positions), else the
+        /// second input's, shifted past the first input's columns. Ties keep no particular order.
+        /// </summary>
+        internal override IList<SortKey> GetRowOrder()
+        {
+            var left = InputRowOrder(0);
+            if (left != null)
+            {
+                return left;
+            }
+
+            var right = InputRowOrder(1);
+            if (right == null)
+            {
+                return null;
+            }
+
+            var offset = InputDict[Inputs[0]].GetColumns().Count;
+            return right.Select(k => new SortKey(k.ColumnIndex + offset, k.Ascending)).ToList();
+        }
+
         public override IList<string> GetColumnTypes()
         {
             if (Inputs.All(i => InputDict.ContainsKey(i)))

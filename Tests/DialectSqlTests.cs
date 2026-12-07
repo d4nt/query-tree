@@ -26,9 +26,9 @@ namespace QueryTree.Engine.Tests
             d == MY ? "(" + body + ") AS node_" + id : "node_" + id;
 
         /// <summary>The query defining the fetched node <paramref name="id"/>, as it appears in its fetch
-        /// SQL: its CTE, or (MySQL) the inline view the outer select sorts.</summary>
+        /// SQL: its CTE, or (MySQL) the inline view the outer select reads and sorts.</summary>
         private static string Def(DatabaseType d, string id, string body) =>
-            d == MY ? "(" + body + " ORDER BY " : Cte(id, body);
+            d == MY ? "(" + body + ") AS results ORDER BY " : Cte(id, body);
 
         private static string DeptBody(DatabaseType d) =>
             $"SELECT table_d.{Q(d, "ID")} AS Column_0,table_d.{Q(d, "Name")} AS Column_1 FROM {Q(d, "departments")} AS table_d";
@@ -58,7 +58,7 @@ namespace QueryTree.Engine.Tests
             var sql = Sql(d, "d", Departments);
 
             var expected = d == MY
-                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)} ORDER BY Column_0 ASC) AS results"
+                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)}) AS results ORDER BY results.Column_0 ASC"
                 : $"WITH {Cte("d", DeptBody(d))}SELECT {OutputColumns(d, "ID", "Name")} FROM node_d ORDER BY Column_0 ASC";
             Assert.Equal(expected, sql);
         }
@@ -70,7 +70,7 @@ namespace QueryTree.Engine.Tests
             var sql = BuildQuery(d, Departments).GetSql("d", 20, 10);
 
             var expected = d == MY
-                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)} ORDER BY Column_0 ASC) AS results LIMIT 20, 10"
+                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)}) AS results ORDER BY results.Column_0 ASC LIMIT 20, 10"
                 : $"WITH {Cte("d", DeptBody(d))},node_d_with_row_num AS (SELECT *, ROW_NUMBER() OVER (ORDER BY Column_0 ASC) AS ROW_NUM FROM node_d)" +
                   $"SELECT {OutputColumns(d, "ID", "Name")} FROM node_d_with_row_num WHERE row_num BETWEEN 21 AND 30 ORDER BY Column_0 ASC";
             Assert.Equal(expected, sql);
@@ -176,7 +176,7 @@ namespace QueryTree.Engine.Tests
             var select = $"SELECT {EmpColumns(MY)},{DeptColumnsAfterEmp(MY)} FROM `employees` AS table_e ";
             var on = " `departments` AS table_d ON table_e.`DeptID` = table_d.`ID`";
             Assert.Contains("(" + select + "LEFT OUTER JOIN" + on + " UNION ALL " + select + "RIGHT OUTER JOIN" + on +
-                            " WHERE table_e.`DeptID` IS NULL ORDER BY Column_0 ASC) AS results", sql);
+                            " WHERE table_e.`DeptID` IS NULL) AS results ORDER BY results.Column_0 ASC", sql);
             Assert.DoesNotContain(" UNION SELECT ", sql);
         }
 
@@ -315,7 +315,7 @@ namespace QueryTree.Engine.Tests
 
             var columns = OutputColumns(d, "ID", "Name", "DeptID", "Hired", "Active", "Notes");
             var expected = d == MY
-                ? $"SELECT {columns} FROM (SELECT * FROM ({EmpBody(d)}) AS node_e ORDER BY Column_1 DESC,Column_0 ASC) AS results"
+                ? $"SELECT {columns} FROM (SELECT * FROM ({EmpBody(d)}) AS node_e) AS results ORDER BY results.Column_1 DESC,results.Column_0 ASC"
                 : $"WITH {Cte("e", EmpBody(d))},{Cte("s", "SELECT * FROM node_e")}SELECT {columns} FROM node_s ORDER BY Column_1 DESC,Column_0 ASC";
             Assert.Equal(expected, sql);
         }
@@ -323,7 +323,7 @@ namespace QueryTree.Engine.Tests
         [Theory]
         [InlineData(SS, "ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC) AS ROW_NUM FROM node_s)", "WHERE row_num BETWEEN 1 AND 25 ORDER BY Column_1 DESC,Column_0 ASC")]
         [InlineData(PG, "ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC) AS ROW_NUM FROM node_s)", "WHERE row_num BETWEEN 1 AND 25 ORDER BY Column_1 DESC,Column_0 ASC")]
-        [InlineData(MY, "ORDER BY Column_1 DESC,Column_0 ASC) AS results", "LIMIT 0, 25")]
+        [InlineData(MY, ") AS results ORDER BY results.Column_1 DESC,results.Column_0 ASC LIMIT 0, 25", "LIMIT 0, 25")]
         public void SortedPage(DatabaseType d, string order, string page)
         {
             var sql = BuildQuery(d, SortNodes).GetSql("s", 0, 25);
@@ -344,7 +344,7 @@ namespace QueryTree.Engine.Tests
             foreach (var sql in new[] { query.GetSql("s"), query.GetSql("s", 0, 25), query.GetCommand("s", 0, 25).Sql })
             {
                 Assert.DoesNotContain("Column_-1", sql);
-                Assert.Contains("ORDER BY Column_1 DESC,Column_0 ASC", sql);
+                Assert.Contains("ORDER BY Column_1 DESC,Column_0 ASC", sql.Replace("results.", ""));
             }
         }
 
@@ -361,7 +361,7 @@ namespace QueryTree.Engine.Tests
                 var sql = query.GetSql(id, 0, 25);
                 Assert.DoesNotContain("Column_-1", sql);
                 Assert.DoesNotContain("ORDER BY )", sql);
-                Assert.Contains("ORDER BY Column_0 ASC", sql);
+                Assert.Contains("ORDER BY Column_0 ASC", sql.Replace("results.", ""));
                 if (d != MY)
                 {
                     Assert.EndsWith("ORDER BY Column_0 ASC", sql);

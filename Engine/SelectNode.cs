@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json;
 using System.Collections.Generic;
 
@@ -54,6 +55,36 @@ namespace QueryTree.Engine
                 }
             }
             return newCols;
+        }
+
+        /// <summary>
+        /// The input's order, mapped onto the selected columns. It stops at the first sort
+        /// column that isn't selected (later keys only break ties within it): with that column
+        /// gone the order can't be written on this node's output, so the default applies.
+        /// </summary>
+        internal override IList<SortKey> GetRowOrder()
+        {
+            var order = InputRowOrder();
+            if (order == null)
+            {
+                return null;
+            }
+
+            var inputCount = InputDict[Inputs[0]].GetColumns().Count;
+            var included = IncludedColumnIndexes.Where(i => i < inputCount).ToList();
+            var keys = new List<SortKey>();
+
+            foreach (var key in order)
+            {
+                var position = included.IndexOf(key.ColumnIndex);
+                if (position < 0)
+                {
+                    break;
+                }
+                keys.Add(new SortKey(position, key.Ascending));
+            }
+
+            return keys.Count > 0 ? keys : null;
         }
 
         public override IList<string> GetColumnTypes()

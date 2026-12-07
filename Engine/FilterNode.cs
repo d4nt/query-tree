@@ -63,6 +63,12 @@ namespace QueryTree.Engine
                 CaseSensitive = false;
         }
 
+        /// <summary>Filtering keeps the rows' order and columns.</summary>
+        internal override IList<SortKey> GetRowOrder()
+        {
+            return InputRowOrder();
+        }
+
         public override bool IsConfigured()
         {
             var columns = GetColumns();

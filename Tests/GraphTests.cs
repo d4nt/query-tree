@@ -29,7 +29,7 @@ namespace QueryTree.Engine.Tests
 
             Assert.Contains(definition, sql);
             Assert.Contains("Column_0 AS " + axis + ",", sql);
-            Assert.EndsWith(d == DatabaseType.MySQL ? "ORDER BY Column_0 ASC) AS results" : "ORDER BY Column_0 ASC", sql);
+            Assert.EndsWith(d == DatabaseType.MySQL ? "ORDER BY results.Column_0 ASC" : "ORDER BY Column_0 ASC", sql);
         }
 
         [Theory]

@@ -57,7 +57,7 @@ namespace QueryTree.Engine.Tests
 
             var sql = query.GetSql("2");
 
-            Assert.True(sql.Contains("ORDER BY Column_1 DESC,Column_0 ASC"), "SQL Value was: " + sql);
+            Assert.True(sql.Contains("ORDER BY results.Column_1 DESC,results.Column_0 ASC"), "SQL Value was: " + sql);
         }
 
         [Fact]

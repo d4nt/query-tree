@@ -31,6 +31,14 @@ namespace QueryTree.Engine
             }
         }
 
+        /// <summary>The row order carried by input <paramref name="input"/> (see <see cref="NodeBase.GetRowOrder"/>).</summary>
+        private protected IList<SortKey> InputRowOrder(int input = 0)
+        {
+            return Inputs != null && InputDict != null && Inputs.Count > input && InputDict.TryGetValue(Inputs[input], out var node)
+                ? node.GetRowOrder()
+                : null;
+        }
+
 		/// <summary>
 		/// Based on this node's inputs and settings, what columns will it 
         /// return, default implementation returns all the columns from its 

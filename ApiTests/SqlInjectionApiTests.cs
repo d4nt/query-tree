@@ -395,6 +395,62 @@ namespace QueryTree.ApiTests
             AssertDataIntact();
         }
 
+        // ------------------------------------------------------------------ Median
+
+        private static JsonObject Median(int column, string input) =>
+            new JsonObject
+            {
+                ["Id"] = "m1", ["Type"] = "Summarize", ["Inputs"] = new JsonArray(input),
+                ["GroupByColumnIndexes"] = new JsonArray(), ["GroupByFunctions"] = new JsonArray(),
+                ["AggColumnIndexes"] = new JsonArray(column, 0), ["AggFunctions"] = new JsonArray("6", "1")
+            };
+
+        [Theory]
+        [InlineData("mysql", 1, "DoesNotEqual", "Alice")]
+        [InlineData("sqlserver", 0, "GreaterThan", "1")]
+        public async Task Median_AfterAFilter_IsTheMiddleOfTheRemainingRows(string type, int column, string op, string value)
+        {
+            // SQLite runs the SQL Server / MySQL form (window columns over the input). Both filters
+            // leave IDs 2 and 3 (the MySQL one through a bind parameter; SQL Server's text compare
+            // uses a collation SQLite lacks): an even count, so the two middle values are averaged.
+            int connectionId = await SignInWithConnectionAsync(type);
+            var nodes = Nodes(Table(), Filter(column, op, value), Median(0, "f1"));
+
+            using var preview = await Preview(connectionId, nodes, "m1");
+            var row = Assert.Single(await Rows(preview));
+            Assert.Equal(2.5, row![0]!.GetValue<double>());
+            Assert.Equal(2, row[1]!.GetValue<long>());
+            AssertDataIntact();
+        }
+
+        [Theory]
+        [InlineData("mysql")]
+        [InlineData("postgresql")]
+        [InlineData("sqlserver")]
+        public async Task Median_OnATextColumn_IsRefusedWithAClearMessage(string type)
+        {
+            // The SPA only offers number columns; a crafted definition gets a validation error
+            // (preview) or invalid_definition (stored report), not a database error.
+            int connectionId = await SignInWithConnectionAsync(type);
+            var nodes = Nodes(Table(), Median(1, "t1"));
+
+            using (var preview = await Preview(connectionId, nodes, "m1"))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
+                var error = (await preview.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error");
+                Assert.Equal("validation", error.GetValue<string>("code"));
+                Assert.StartsWith("Median needs a column of numbers, but 'Name' is varchar.", error.GetValue<string>("message"));
+            }
+
+            int queryId = StoreQuery(connectionId, Definition(nodes, "m1"));
+            using (var results = await _client.GetAsync($"/api/v1/queries/{queryId}/results"))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, results.StatusCode);
+                Assert.Equal("invalid_definition", await ErrorCode(results));
+            }
+            AssertDataIntact();
+        }
+
         // ------------------------------------------------------------------ connection strings
 
         [Fact]

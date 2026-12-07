@@ -58,7 +58,11 @@ When it's on:
   get *or* logic.
 - **Select columns** chooses which columns to keep, in what order, and what to call them. When you
   tick or untick a column, the nodes after it keep pointing at the same columns.
-- **Sort** orders rows by one or more columns.
+- **Sort** orders rows by one or more columns. The order carries on through any Filter, Select
+  columns, Join (the first input's order, else the second's) or Extract value after it. A
+  Summarise or Append sets its own order, and a Select columns that leaves out a sort column
+  keeps only the sort columns before it (none if it leaves out the first), so put the Sort after
+  those nodes.
 - **Summarise** groups rows and calculates counts, totals, averages, minimums and maximums (dates
   can be grouped by month number or year).
 - **Extract value** pulls part of a text value into a new column, for example from the beginning,

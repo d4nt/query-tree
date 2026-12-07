@@ -95,6 +95,12 @@ namespace QueryTree.Engine
             }
         }
  
+        /// <summary>The extracted column is added after the input's, which keep their order.</summary>
+        internal override IList<SortKey> GetRowOrder()
+        {
+            return InputRowOrder();
+        }
+
         public override IList<string> GetColumns()
         {
             var baseCols = new List<string>();

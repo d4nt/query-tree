@@ -12,6 +12,9 @@ namespace QueryTree.Engine
         SQLServer = 1
     }
     
+    /// <summary>One ORDER BY term: a column of the node (Column_n) and its direction.</summary>
+    internal readonly record struct SortKey(int ColumnIndex, bool Ascending);
+
     public abstract class NodeBase
     {
         public DatabaseType DatabaseType = DatabaseType.MySQL;
@@ -50,18 +53,42 @@ namespace QueryTree.Engine
 		}
 
         /// <summary>
-        /// The ORDER BY terms. A sort column that no longer exists (index -1: renamed or removed
-        /// upstream) is skipped rather than written as "Column_-1"; if none remain, the default
-        /// order (first column ascending) keeps the ORDER BY, and ROW_NUMBER() paging, valid.
+        /// The order a Sort node gave this node's rows, as keys over this node's own columns, or
+        /// null when no Sort applies. The order can't be left to an inner query: SQL treats a
+        /// derived table or CTE as unordered, and MySQL really does drop its ORDER BY once the
+        /// enclosing query filters, joins or selects from it. So each row-preserving node
+        /// (Filter, Select, Join, Extract) carries its input's order forward and the fetch query
+        /// writes it once, on the outermost SELECT.
         /// </summary>
-        protected string GetSortColumns()
+        internal virtual IList<SortKey> GetRowOrder()
         {
-            var terms = Enumerable.Range(0, SortColumnIndexes.Count)
-                .Where(i => SortColumnIndexes[i] >= 0)
-                .Select(i => string.Format("Column_{0:D} {1}", SortColumnIndexes[i], GetSortDirection(i)))
+            return null;
+        }
+
+        /// <summary>
+        /// The ORDER BY terms: the Sort order carried to this node (<see cref="GetRowOrder"/>),
+        /// else the node's default. A sort column that no longer exists (index -1: renamed or
+        /// removed upstream) is skipped rather than written as "Column_-1"; if none remain, the
+        /// default order (first column ascending) keeps the ORDER BY, and ROW_NUMBER() paging, valid.
+        /// </summary>
+        /// <param name="qualifier">Table alias to qualify the columns with (so that an output
+        /// column named like "Column_1" can't capture the term), or null.</param>
+        protected string GetSortColumns(string qualifier = null)
+        {
+            var prefix = qualifier == null ? "" : qualifier + ".";
+            var order = GetRowOrder();
+            var keys = order != null && order.Count > 0
+                ? order
+                : Enumerable.Range(0, SortColumnIndexes.Count)
+                    .Where(i => SortColumnIndexes[i] >= 0)
+                    .Select(i => new SortKey(SortColumnIndexes[i], GetSortDirection(i) == "ASC"))
+                    .ToList();
+
+            var terms = keys
+                .Select(k => string.Format("{0}Column_{1:D} {2}", prefix, k.ColumnIndex, k.Ascending ? "ASC" : "DESC"))
                 .ToList();
 
-            return terms.Count > 0 ? String.Join(",", terms) : "Column_0 ASC";
+            return terms.Count > 0 ? String.Join(",", terms) : prefix + "Column_0 ASC";
         }
 
         protected string QuoteName(string name)
@@ -238,10 +265,14 @@ namespace QueryTree.Engine
 
             if (DatabaseType == DatabaseType.MySQL)
             {
-                query.AppendFormat("SELECT {0} FROM ({1} ORDER BY {2}) AS results",
-                    GetSelectColumns(),
-                    GetQuerySql(), 
-                    GetSortColumns());
+                // The ORDER BY goes on the outer query: inside the derived table MySQL may
+                // ignore it. GetQuerySql runs first, as some nodes set their sort columns there.
+                var columns = GetSelectColumns();
+                var body = GetQuerySql();
+                query.AppendFormat("SELECT {0} FROM ({1}) AS results ORDER BY {2}",
+                    columns,
+                    body,
+                    GetSortColumns("results"));
 
                 if (startRow.HasValue && rowCount.HasValue)
                 {

@@ -136,7 +136,7 @@ namespace QueryTree.Engine.Tests
             Assert.True(start >= 0, "No WHERE in: " + sql);
             start += "WHERE ".Length;
             var end = sql.IndexOf(")SELECT ", start, StringComparison.Ordinal);
-            if (end < 0) end = sql.IndexOf(" ORDER BY ", start, StringComparison.Ordinal);
+            if (end < 0) end = sql.IndexOf(") AS results ORDER BY ", start, StringComparison.Ordinal);
             Assert.True(end >= 0, "Unterminated WHERE in: " + sql);
             return sql.Substring(start, end - start);
         }

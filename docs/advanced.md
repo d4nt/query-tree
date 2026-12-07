@@ -63,8 +63,11 @@ When it's on:
   Summarise or Append sets its own order, and a Select columns that leaves out a sort column
   keeps only the sort columns before it (none if it leaves out the first), so put the Sort after
   those nodes.
-- **Summarise** groups rows and calculates counts, totals, averages, minimums and maximums (dates
-  can be grouped by month number or year).
+- **Summarise** groups rows and calculates counts, totals, averages, medians, minimums and
+  maximums (dates can be grouped by month number or year). The median ignores empty values and
+  averages the two middle values when a group has an even number of them (PostgreSQL's
+  `percentile_cont(0.5)`; SQL Server and MySQL compute the same with window functions, so MySQL
+  needs 8.0 or later).
 - **Extract value** pulls part of a text value into a new column, for example from the beginning,
   a character position or the first occurrence of some text, up to the end, a length or the next
   occurrence of some text.

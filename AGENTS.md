@@ -31,7 +31,9 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   anti-forgery on every mutating route (AntiforgeryApiTests) and the
                        #   endpoint x persona authorisation matrix (AuthorisationMatrixApiTests;
                        #   personas + route discovery in SecurityHarness.cs), no stored secret in any
-                       #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests)
+                       #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests),
+                       #   live MSSQL/PostgreSQL/MySQL matrix (RealDatabaseMatrixApiTests; skipped
+                       #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -90,7 +92,9 @@ docs/                  # Guides (index: docs/readme.md): reports, builder (advan
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
-docker/seed/postgres/  # sample sales schema loaded into the compose PostgreSQL (E2E + demos)
+docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + demos), MySQL and
+                       #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
+docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs, runs RealDatabaseMatrixApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```

@@ -6,7 +6,7 @@ initiative: engine-review
 use_case: "Connect a database"
 phase: 4
 branch: task/real-database-matrix-plain
-pr: PRNUM
+pr: 43
 created: 2026-12-07
 updated: 2026-12-08
 ---
@@ -26,4 +26,4 @@ Part of `real-database-test-matrix`. `Microsoft.Data.SqlClient` 8 and `MySql.Dat
 ## Notes
 
 - 2026-12-07: created by splitting `real-database-test-matrix` (too big for one PR; the scheduled run had no Docker daemon to verify it).
-- 2026-12-08: done on PR #PRNUM. `ApiTests/RealDatabaseMatrixApiTests.cs` + `docker/live-db-tests.sh` ran 14/14 live tests on MSSQL 2022, PostgreSQL 16, MySQL 8.4. Bug fixed: primary-key lookup matched constraint names across schemas (502 on /tables). Follow-up filed: `tables-introspection-error-message`.
+- 2026-12-08: done on PR #43. `ApiTests/RealDatabaseMatrixApiTests.cs` + `docker/live-db-tests.sh` ran 14/14 live tests on MSSQL 2022, PostgreSQL 16, MySQL 8.4. Bug fixed: primary-key lookup matched constraint names across schemas (502 on /tables). Follow-up filed: `tables-introspection-error-message`.

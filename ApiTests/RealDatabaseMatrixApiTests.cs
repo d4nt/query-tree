@@ -289,9 +289,12 @@ namespace QueryTree.ApiTests
             Assert.Contains(amountType, new[] { "numeric", "decimal" });
         }
 
-        /// <summary>The databases with schemas inside one database (MySQL's schema is the database).</summary>
-        public static IEnumerable<object[]> SchemaDatabases() =>
-            Databases().Where(d => (string)d[0] != "mysql");
+        /// <summary>
+        /// Every selected database. MySQL has no schemas inside a database, so its row is a no-op in
+        /// the schema test; keeping it means the theory always has data (xUnit fails a theory with
+        /// none, e.g. when only mysql is selected).
+        /// </summary>
+        public static IEnumerable<object[]> SchemaDatabases() => Databases();
 
         /// <summary>Runs SQL on a live database directly (test setup, not through QueryTree).</summary>
         private static void Execute(string type, params string[] statements)
@@ -319,6 +322,7 @@ namespace QueryTree.ApiTests
         [MemberData(nameof(SchemaDatabases))]
         public async Task Tables_WithAConstraintNameReusedInAnotherSchema_LoadAndQuery(string type)
         {
+            if (type == "mysql") return; // no schemas within a database
             await SignInAsync();
             const string schema = "qt_matrix";
             string main = type == "sqlserver" ? "dbo" : "public";

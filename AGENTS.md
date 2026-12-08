@@ -94,6 +94,7 @@ Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.
 docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + demos), MySQL and
                        #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
+docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md
 docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs, runs RealDatabaseMatrixApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker

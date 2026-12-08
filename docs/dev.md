@@ -130,21 +130,25 @@ Check MailHog for invitation, password-reset and scheduled-report emails
 
 ### SSH bastion (testing SSH tunnels)
 
-`docker compose up -d ssh-bastion` starts a throwaway sshd on `localhost:2222` that can reach
-the `postgres` and `mysql` services on the compose network. **Test fixture only: it has a
-well-known password and a throwaway key. Never use it, or the keys, in production.**
+`docker compose up -d ssh-bastion` starts a throwaway sshd on `localhost:2222` (this machine
+only) that forwards to the `postgres`, `mysql` and `mssql` services on the compose network, and
+nowhere else. **Test fixture only: it has a well-known password and a throwaway key. Never use
+it, or the keys, in production.**
 
 - Password user: `tunnelpw` / `tunnelpw`.
 - Key user: `tunnelkey`. Run `docker/ssh-bastion/gen-keys.sh` first; it creates
   `docker/ssh-bastion/keys/bastion_test_key` (private, git-ignored) and the `.pub` the container
-  installs. Restart the service after generating the keys.
+  installs. If the service is already running, `docker compose restart ssh-bastion` afterwards.
+- The host key changes when the image is rebuilt; if `ssh` then refuses to connect, run
+  `ssh-keygen -R '[localhost]:2222'`.
 
 Check the tunnel (database host/port are the compose service names, as seen from the bastion):
 
 ```sh
 ssh -p 2222 -i docker/ssh-bastion/keys/bastion_test_key -N -L 15432:postgres:5432 tunnelkey@localhost &
 psql -h localhost -p 15432 -U querytree querytree -c 'select 1'   # password: querytree
-ssh -p 2222 -N -L 13306:mysql:3306 tunnelpw@localhost &            # password: tunnelpw
+# password user (prompts for tunnelpw; run it in a second terminal)
+ssh -p 2222 -N -L 13306:mysql:3306 tunnelpw@localhost
 ```
 
 ## Local settings overrides

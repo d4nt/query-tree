@@ -1,5 +1,5 @@
 # Throwaway SSH bastion for testing QueryTree's SSH tunnelling. NEVER use in production.
-FROM alpine:3.20
+FROM alpine:3.23
 RUN apk add --no-cache openssh-server \
  && ssh-keygen -A \
  && adduser -D -s /bin/sh tunnelpw \
@@ -10,6 +10,8 @@ RUN apk add --no-cache openssh-server \
  && chown -R tunnelkey:tunnelkey /home/tunnelkey/.ssh && chmod 700 /home/tunnelkey/.ssh
 COPY sshd_config /etc/ssh/sshd_config.d/bastion.conf
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && echo 'Include /etc/ssh/sshd_config.d/*.conf' | cat - /etc/ssh/sshd_config > /etc/ssh/sshd_config.new && mv /etc/ssh/sshd_config.new /etc/ssh/sshd_config
+# Alpine's sshd_config includes sshd_config.d/ first, so bastion.conf wins over its defaults
+# (which turn TCP forwarding off).
+RUN chmod +x /entrypoint.sh
 EXPOSE 22
 ENTRYPOINT ["/entrypoint.sh"]

@@ -1,7 +1,8 @@
-# Password user (tunnelpw) and key user (tunnelkey); forwarding only to the compose network.
+# Password user (tunnelpw) and key user (tunnelkey); forwarding only to the compose databases.
 PasswordAuthentication yes
 PubkeyAuthentication yes
 PermitRootLogin no
 AllowUsers tunnelpw tunnelkey
-AllowTcpForwarding yes
+AllowTcpForwarding local
+PermitOpen postgres:5432 mysql:3306 mssql:1433
 GatewayPorts no

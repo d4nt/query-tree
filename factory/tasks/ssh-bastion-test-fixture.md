@@ -2,6 +2,7 @@
 title: "SSH bastion container in docker-compose for database tests"
 status: in-progress
 branch: task/ssh-bastion-test-fixture
+pr: 44
 updated: 2026-12-08
 priority: p2
 initiative: engine-review

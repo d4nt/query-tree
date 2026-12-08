@@ -30,3 +30,4 @@ Web/wwwroot/robots.txt
 # Python bytecode (factory scripts)
 __pycache__/
 *.pyc
+docker/ssh-bastion/keys/

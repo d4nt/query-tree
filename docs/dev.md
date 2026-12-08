@@ -128,6 +128,25 @@ servers with the same credentials and seed. CI does not run them (yet).
 Check MailHog for invitation, password-reset and scheduled-report emails
 (the report page's "Send test email to me" sends one immediately).
 
+### SSH bastion (testing SSH tunnels)
+
+`docker compose up -d ssh-bastion` starts a throwaway sshd on `localhost:2222` that can reach
+the `postgres` and `mysql` services on the compose network. **Test fixture only: it has a
+well-known password and a throwaway key. Never use it, or the keys, in production.**
+
+- Password user: `tunnelpw` / `tunnelpw`.
+- Key user: `tunnelkey`. Run `docker/ssh-bastion/gen-keys.sh` first; it creates
+  `docker/ssh-bastion/keys/bastion_test_key` (private, git-ignored) and the `.pub` the container
+  installs. Restart the service after generating the keys.
+
+Check the tunnel (database host/port are the compose service names, as seen from the bastion):
+
+```sh
+ssh -p 2222 -i docker/ssh-bastion/keys/bastion_test_key -N -L 15432:postgres:5432 tunnelkey@localhost &
+psql -h localhost -p 15432 -U querytree querytree -c 'select 1'   # password: querytree
+ssh -p 2222 -N -L 13306:mysql:3306 tunnelpw@localhost &            # password: tunnelpw
+```
+
 ## Local settings overrides
 
 Put local overrides in `Web/usersettings.json` (git-ignored). It's read after

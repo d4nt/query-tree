@@ -1,0 +1,7 @@
+# Password user (tunnelpw) and key user (tunnelkey); forwarding only to the compose network.
+PasswordAuthentication yes
+PubkeyAuthentication yes
+PermitRootLogin no
+AllowUsers tunnelpw tunnelkey
+AllowTcpForwarding yes
+GatewayPorts no

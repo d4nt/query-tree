@@ -187,7 +187,14 @@ namespace QueryTree.Managers
                             + "            FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS TC "
                             + "            INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS KU "
                             + "                ON TC.CONSTRAINT_TYPE = 'PRIMARY KEY' "
+                            // Constraint names are only unique within a schema: without the
+                            // schema and table, a name reused in another schema (PostgreSQL's
+                            // default "<table>_pkey" for two tables called "customers") doubled
+                            // the key's columns and the whole schema failed to load.
+                            + "                    AND TC.CONSTRAINT_SCHEMA = KU.CONSTRAINT_SCHEMA "
                             + "                    AND TC.CONSTRAINT_NAME = KU.CONSTRAINT_NAME "
+                            + "                    AND TC.TABLE_SCHEMA = KU.TABLE_SCHEMA "
+                            + "                    AND TC.TABLE_NAME = KU.TABLE_NAME "
                             + "         )  AS PK "
                             + "         ON C.TABLE_CATALOG = PK.TABLE_CATALOG "
                             + "            AND C.TABLE_SCHEMA = PK.TABLE_SCHEMA "
@@ -207,7 +214,14 @@ namespace QueryTree.Managers
                             + "            FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS TC "
                             + "            INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS KU "
                             + "                ON TC.CONSTRAINT_TYPE = 'PRIMARY KEY' "
+                            // Constraint names are only unique within a schema: without the
+                            // schema and table, a name reused in another schema (PostgreSQL's
+                            // default "<table>_pkey" for two tables called "customers") doubled
+                            // the key's columns and the whole schema failed to load.
+                            + "                    AND TC.CONSTRAINT_SCHEMA = KU.CONSTRAINT_SCHEMA "
                             + "                    AND TC.CONSTRAINT_NAME = KU.CONSTRAINT_NAME "
+                            + "                    AND TC.TABLE_SCHEMA = KU.TABLE_SCHEMA "
+                            + "                    AND TC.TABLE_NAME = KU.TABLE_NAME "
                             + "         )  AS PK "
                             + "         ON C.TABLE_CATALOG = PK.TABLE_CATALOG "
                             + "            AND C.TABLE_SCHEMA = PK.TABLE_SCHEMA "

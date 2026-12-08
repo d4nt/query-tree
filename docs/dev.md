@@ -65,6 +65,9 @@ npm test
 docker compose up -d postgres        # seeded sample schema, see below
 npm run e2e:install                  # once: downloads Chromium
 npm run e2e                          # starts its own backend (temp DB) + Vite on 54190/5190
+
+# Real databases (SQL Server, PostgreSQL, MySQL from docker-compose.yml), see below
+docker/live-db-tests.sh
 ```
 
 Coverage: add `--collect:"XPlat Code Coverage"` to the `dotnet test` commands
@@ -84,13 +87,43 @@ docker compose up -d --build
 | MailHog UI   | http://localhost:8025  | — (SMTP: `localhost:1025`) |
 | SQL Server   | localhost:1433   | `sa` / `QueryTree!dev`    |
 | PostgreSQL   | localhost:5432   | `querytree` / `querytree` (database `querytree`) |
-| MySQL        | localhost:3306   | `querytree` / `querytree` |
+| MySQL        | localhost:3306   | `querytree` / `querytree` (database `querytree`) |
 
-The PostgreSQL container loads a small **sample sales schema** on first start
-(`docker/seed/postgres/01-sample-sales.sql`: `customers`, `products`, `orders`,
-`order_items` with foreign keys and deterministic data). It's what the E2E tests
-build reports on and a quick way to try the builders. The seed only runs when the
-`postgres-data` volume is created — `docker compose down -v` to re-seed.
+Each database gets the same small **sample sales schema** (`customers`, `products`,
+`orders`, `order_items` with foreign keys and deterministic data) from `docker/seed/`.
+It's what the E2E tests build reports on and a quick way to try the builders.
+
+- PostgreSQL (`docker/seed/postgres/`) and MySQL (`docker/seed/mysql/`) load it on first
+  start, only when their data volume is created — `docker compose down -v` to re-seed.
+- SQL Server has no init-script hook: run the seed once the server is up (it creates the
+  `querytree` database; safe to re-run). `docker/live-db-tests.sh` does this for you.
+
+  ```sh
+  docker compose exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa \
+    -P 'QueryTree!dev' -b -i /seed/01-sample-sales.sql
+  ```
+
+### Real-database tests
+
+`ApiTests/RealDatabaseMatrixApiTests.cs` runs through the real `/api/v1` API against each
+of the three databases: the connection test (right and wrong password) and status, table
+introspection with primary and foreign keys (including a table in a second schema on
+SQL Server and PostgreSQL), and join + filter + summarise reports (saved and previewed)
+whose rows are checked against values computed from the seed. They are **skipped** unless
+`QUERYTREE_LIVE_DB_TESTS` is set, so a plain `dotnet test` needs no database.
+
+```sh
+docker/live-db-tests.sh                  # start + seed the three databases, run the tests
+docker/live-db-tests.sh mysql,postgresql # only some (sqlserver, postgresql, mysql)
+docker/live-db-tests.sh all --down       # remove the database containers afterwards
+
+# or by hand, with the databases already up and seeded
+QUERYTREE_LIVE_DB_TESTS=1 dotnet test ./ApiTests/ApiTests.csproj --filter Category=LiveDatabase
+```
+
+`QUERYTREE_LIVE_DB_HOST` (default `localhost`) and `QUERYTREE_LIVE_MSSQL_PORT` /
+`QUERYTREE_LIVE_POSTGRES_PORT` / `QUERYTREE_LIVE_MYSQL_PORT` point the tests at other
+servers with the same credentials and seed. CI does not run them (yet).
 
 Check MailHog for invitation, password-reset and scheduled-report emails
 (the report page's "Send test email to me" sends one immediately).

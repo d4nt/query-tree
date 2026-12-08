@@ -49,6 +49,9 @@ services:
       - "1433:1433"
     volumes:
       - mssql-data:/var/opt/mssql
+      # Same sample sales schema. SQL Server has no init-script hook: docker/live-db-tests.sh
+      # (or the sqlcmd line in docs/dev.md) applies it; safe to re-run.
+      - ./docker/seed/mssql:/seed:ro
 
   postgres:
     image: postgres:16
@@ -75,6 +78,8 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+      # Same sample sales schema, loaded into the `querytree` database on first start.
+      - ./docker/seed/mysql:/docker-entrypoint-initdb.d:ro
 
 volumes:
   querytree-data:

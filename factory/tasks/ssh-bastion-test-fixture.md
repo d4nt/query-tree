@@ -26,3 +26,4 @@ Part of `real-database-test-matrix`. SSH tunnelling (SSH.NET 2026) has never bee
 - 2026-12-07: created by splitting `real-database-test-matrix` (too big for one PR; the scheduled run had no Docker daemon to verify it).
 - 2026-12-08: added `docker/ssh-bastion/` (alpine sshd, `gen-keys.sh`), compose service `ssh-bastion` on :2222, docs/dev.md section. NOT verified: the cloud sandbox's containers have no network (`apk add` fails), so the image was never built and the `ssh -L` criterion is unticked. Needs a run with a working Docker network.
 - 2026-12-08: built and exercised locally: password and key users both tunnel to `postgres` and `mysql`. Bound port 2222 to loopback, limited forwarding to the compose databases, moved to Alpine 3.23. App-level SSH tests are `real-database-matrix-ssh`.
+- 2026-12-08: answered review round 1: the bastion is opt-in (compose profile `ssh`) and allows port forwarding only, no shell, command or sftp.

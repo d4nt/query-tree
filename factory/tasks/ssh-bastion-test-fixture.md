@@ -1,6 +1,6 @@
 ---
 title: "SSH bastion container in docker-compose for database tests"
-status: in-progress
+status: done
 branch: task/ssh-bastion-test-fixture
 pr: 44
 updated: 2026-12-08
@@ -18,10 +18,11 @@ Part of `real-database-test-matrix`. SSH tunnelling (SSH.NET 2026) has never bee
 ## Acceptance criteria
 
 - [x] `docker-compose.yml` has an `ssh-bastion` service on its own port, with a password user and a key-auth user
-- [ ] The bastion can reach `postgres` and `mysql` on the compose network (checked with `ssh -L`)
+- [x] The bastion can reach `postgres` and `mysql` on the compose network (checked with `ssh -L`)
 - [x] Test key generation or the throwaway key is documented in `docs/dev.md`, with a clear 'never use in production' note
 
 ## Notes
 
 - 2026-12-07: created by splitting `real-database-test-matrix` (too big for one PR; the scheduled run had no Docker daemon to verify it).
 - 2026-12-08: added `docker/ssh-bastion/` (alpine sshd, `gen-keys.sh`), compose service `ssh-bastion` on :2222, docs/dev.md section. NOT verified: the cloud sandbox's containers have no network (`apk add` fails), so the image was never built and the `ssh -L` criterion is unticked. Needs a run with a working Docker network.
+- 2026-12-08: built and exercised locally: password and key users both tunnel to `postgres` and `mysql`. Bound port 2222 to loopback, limited forwarding to the compose databases, moved to Alpine 3.23. App-level SSH tests are `real-database-matrix-ssh`.

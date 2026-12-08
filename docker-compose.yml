@@ -87,6 +87,8 @@ services:
   # Test fixture only: known password, throwaway key. Never use in production.
   ssh-bastion:
     build: ./docker/ssh-bastion
+    # Opt-in: a plain `docker compose up` leaves it out; `docker compose up -d ssh-bastion` starts it.
+    profiles: ["ssh"]
     ports:
       # Loopback only: the password is public, so don't offer it to the network.
       - "127.0.0.1:2222:22"

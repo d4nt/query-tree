@@ -2,9 +2,9 @@
 FROM alpine:3.23
 RUN apk add --no-cache openssh-server \
  && ssh-keygen -A \
- && adduser -D -s /bin/sh tunnelpw \
+ && adduser -D -s /sbin/nologin tunnelpw \
  && echo 'tunnelpw:tunnelpw' | chpasswd \
- && adduser -D -s /bin/sh tunnelkey \
+ && adduser -D -s /sbin/nologin tunnelkey \
  && echo "tunnelkey:$(head -c 24 /dev/urandom | base64)" | chpasswd \
  && mkdir -p /home/tunnelkey/.ssh \
  && chown -R tunnelkey:tunnelkey /home/tunnelkey/.ssh && chmod 700 /home/tunnelkey/.ssh

@@ -108,6 +108,16 @@ namespace QueryTree.Engine
                     return "SelectedNodeId must be a string.";
                 }
 
+                // JsonDocument tolerates a repeated property name; the upgrade (and so a save) doesn't.
+                try
+                {
+                    QuerySchema.Upgrade(definitionJson);
+                }
+                catch (QueryDefinitionException ex)
+                {
+                    return ex.Message;
+                }
+
                 return null;
             }
             catch (JsonException)

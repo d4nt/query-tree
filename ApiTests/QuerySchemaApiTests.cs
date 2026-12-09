@@ -136,6 +136,27 @@ namespace QueryTree.ApiTests
         }
 
         [Fact]
+        public async Task DuplicateKeyDefinition_IsRefusedOnSave_AndStoredRowIsServedRaw()
+        {
+            int connectionId = await SignInWithConnectionAsync();
+            const string duplicate = "{\"Nodes\":[],\"Nodes\":[]}";
+
+            using var create = await Send(HttpMethod.Post, "/api/v1/queries",
+                new JsonObject { ["connectionId"] = connectionId, ["name"] = "r", ["queryDefinition"] = duplicate });
+            Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+            Assert.Equal("validation", await ErrorCode(create));
+
+            int queryId = StoreQuery(connectionId, duplicate);
+            using var list = await _client.GetAsync($"/api/v1/connections/{connectionId}/queries");
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var detail = await _client.GetAsync($"/api/v1/queries/{queryId}");
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+            Assert.Equal(duplicate, (await detail.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("queryDefinition"));
+            using var results = await _client.GetAsync($"/api/v1/queries/{queryId}/results");
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, results.StatusCode);
+        }
+
+        [Fact]
         public async Task StoredReportFromANewerQueryTree_Returns422_AndIsServedUnchanged()
         {
             int connectionId = await SignInWithConnectionAsync();

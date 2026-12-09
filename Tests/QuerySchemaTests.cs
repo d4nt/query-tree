@@ -263,6 +263,7 @@ namespace QueryTree.Engine.Tests
         [InlineData("not json")]
         [InlineData("[1,2,3]")]
         [InlineData(@"{""SchemaVersion"":99,""Nodes"":[]}")]
+        [InlineData(@"{""Nodes"":[],""Nodes"":[]}")]
         public void TryUpgradeToJson_LeavesUnreadableDefinitionsAlone(string json)
         {
             Assert.Null(QuerySchema.TryUpgradeToJson(json));

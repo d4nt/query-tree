@@ -32,3 +32,4 @@ upgrade them. Decided approach (`factory/decisions/query-json-versioning.md`): a
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).
 - 2026-11-30: decision `query-json-versioning` decided (option 1); task unblocked.
 - 2026-12-09: implemented on `task/versioned-query-schema` (PR #46): `Engine/QuerySchema.cs`, wrapper `{SchemaVersion, Builder, Wizard, Nodes, SelectedNodeId}`; API upgrades on save and on read. No real upgrade step yet (`CurrentVersion` = 1).
+- 2026-12-09: Defence round 1 (D1): a definition with a repeated property name now fails as `QueryDefinitionException` (400 on save, raw text served on read, 422 on run) instead of a 500; tests added.

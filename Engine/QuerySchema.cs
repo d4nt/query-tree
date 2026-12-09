@@ -66,6 +66,10 @@ namespace QueryTree.Engine
             {
                 throw new QueryDefinitionException("The report definition must be valid JSON.");
             }
+            catch (ArgumentException)
+            {
+                throw new QueryDefinitionException("The report definition must not repeat a property name.");
+            }
             return Upgrade(root);
         }
 
@@ -74,11 +78,35 @@ namespace QueryTree.Engine
 
         internal static JsonObject Upgrade(JsonNode definition, IReadOnlyList<QuerySchemaUpgrade> steps)
         {
+            try
+            {
+                return UpgradeCore(definition, steps);
+            }
+            catch (ArgumentException)
+            {
+                // System.Text.Json builds a JsonObject's property table lazily and rejects a
+                // repeated property name then (JsonDocument accepts it).
+                throw new QueryDefinitionException("The report definition must not repeat a property name.");
+            }
+        }
+
+        private static JsonObject UpgradeCore(JsonNode definition, IReadOnlyList<QuerySchemaUpgrade> steps)
+        {
             JsonObject wrapper;
             if (definition is JsonArray nodes)
                 wrapper = new JsonObject { [NodesKey] = nodes.DeepClone() };
             else if (definition is JsonObject obj)
-                wrapper = (JsonObject)obj.DeepClone();
+            {
+                try
+                {
+                    wrapper = (JsonObject)obj.DeepClone();
+                }
+                catch (ArgumentException)
+                {
+                    // DeepClone rejects a repeated property name (JsonDocument accepts it).
+                    throw new QueryDefinitionException("The report definition must not repeat a property name.");
+                }
+            }
             else
                 throw new QueryDefinitionException("The report definition must be a JSON object or a list of nodes.");
 
@@ -120,6 +148,10 @@ namespace QueryTree.Engine
                 return JsonNode.Parse(definitionJson) is JsonObject obj ? Upgrade(obj).ToJsonString(WriteOptions) : null;
             }
             catch (JsonException)
+            {
+                return null;
+            }
+            catch (ArgumentException)
             {
                 return null;
             }

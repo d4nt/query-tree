@@ -1,13 +1,15 @@
 ---
 title: Version the saved query JSON so old reports survive engine changes
-status: todo
+status: done
+branch: task/versioned-query-schema
+pr: 46
 priority: p2
 initiative: engine-review
 phase: 4
 tags: [engine, compatibility]
 decisions: [query-json-versioning]
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-09
 ---
 
 ## Context
@@ -20,12 +22,13 @@ upgrade them. Decided approach (`factory/decisions/query-json-versioning.md`): a
 
 ## Acceptance criteria
 
-- [ ] Implements the approach chosen in `factory/decisions/query-json-versioning.md`
-- [ ] Unversioned definitions are treated as version 1 and still load and run unchanged
-- [ ] Upgrade path tested with fixtures of real legacy-UI, builder and wizard reports
-- [ ] Documented in `docs/api.md` (query definition section)
+- [x] Implements the approach chosen in `factory/decisions/query-json-versioning.md`
+- [x] Unversioned definitions are treated as version 1 and still load and run unchanged
+- [x] Upgrade path tested with fixtures of real legacy-UI, builder and wizard reports
+- [x] Documented in `docs/api.md` (query definition section)
 
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).
 - 2026-11-30: decision `query-json-versioning` decided (option 1); task unblocked.
+- 2026-12-09: implemented on `task/versioned-query-schema` (PR #46): `Engine/QuerySchema.cs`, wrapper `{SchemaVersion, Builder, Wizard, Nodes, SelectedNodeId}`; API upgrades on save and on read. No real upgrade step yet (`CurrentVersion` = 1).

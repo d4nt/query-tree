@@ -1,11 +1,11 @@
 ---
 title: How to version saved query definitions
-status: decided
+status: implemented
 initiative: engine-review
 tasks: [versioned-query-schema]
 created: 2026-11-30
 decided: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-09
 ---
 
 ## Context
@@ -48,7 +48,7 @@ latest version on save. Keeps the Engine standalone (AGENTS.md) and needs no dat
 
 - The Engine must accept a wrapper object (`{ SchemaVersion, Nodes, ... }`) as well as a bare node list.
   The wrapper's exact shape, including where the SPA extras (`Builder`, `Wizard`) live, is settled in
-  the `versioned-query-schema` PR.
+  the `versioned-query-schema` PR: `{ SchemaVersion, Builder, Wizard, Nodes, SelectedNodeId }`, with `Builder`/`Wizard` staying top-level. The API also serves definitions upgraded on read.
 - Compatibility rules currently in the SPA (`graph.ts`) and `Query.cs` can move into upgrade steps
   over time; each move needs fixtures of real old reports.
 - Unblocks `versioned-query-schema`, and through it `migration-guide`.

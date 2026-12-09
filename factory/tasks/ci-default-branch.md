@@ -9,6 +9,7 @@ decisions: [default-branch-and-releases]
 created: 2026-11-30
 updated: 2026-12-09
 branch: task/ci-default-branch
+pr: 45
 ---
 
 ## Context

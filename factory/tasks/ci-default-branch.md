@@ -1,13 +1,14 @@
 ---
 title: Make CI push builds and the Docker job run on the real default branch
-status: todo
+status: done
 priority: p2
 initiative: release
 phase: 5
 tags: [ci]
 decisions: [default-branch-and-releases]
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-09
+branch: task/ci-default-branch
 ---
 
 ## Context
@@ -24,8 +25,8 @@ The first chance to see that is when PR #1 (`phase-3-react-spa`) merges.
 ## Acceptance criteria
 
 - [x] Push builds and the Docker job target the default branch (`master`, already in `ci.yml`)
-- [ ] `main` removed from the push trigger and from the `docker` job's `if` (only `master` remains)
-- [ ] A merge to `master` is seen to run the full workflow, including `factory` and `docker` (link the run)
+- [x] `main` removed from the push trigger and from the `docker` job's `if` (only `master` remains)
+- [ ] (not done here: can only be observed after this PR merges; the next run should link the push run of this merge and tick it) A merge to `master` is seen to run the full workflow, including `factory` and `docker` (link the run)
 - [x] The `factory` lint job runs on PRs (seen on PR #1)
 
 ## Notes
@@ -34,3 +35,4 @@ The first chance to see that is when PR #1 (`phase-3-react-spa`) merges.
 - 2026-11-30: default branch decided as `master` (maintainer renamed `phase-0-foundation`).
   CI already targets `master`, so this drops to p2: remove the stale `main` trigger, and confirm
   the Docker job on the first push to `master` (expected when PR #1 merges).
+- 2026-12-09: removed `main` from the push trigger and the `docker` job `if` in `ci.yml`. The push-run criterion stays open until this merges.

@@ -27,7 +27,7 @@ The first chance to see that is when PR #1 (`phase-3-react-spa`) merges.
 
 - [x] Push builds and the Docker job target the default branch (`master`, already in `ci.yml`)
 - [x] `main` removed from the push trigger and from the `docker` job's `if` (only `master` remains)
-- [ ] (not done here: can only be observed after this PR merges; the next run should link the push run of this merge and tick it) A merge to `master` is seen to run the full workflow, including `factory` and `docker` (link the run)
+- [x] A merge to `master` is seen to run the full workflow, including `factory` and `docker` (https://github.com/d4nt/query-tree/actions/runs/48196372836, push of #44: all jobs green, `docker` included)
 - [x] The `factory` lint job runs on PRs (seen on PR #1)
 
 ## Notes
@@ -36,4 +36,5 @@ The first chance to see that is when PR #1 (`phase-3-react-spa`) merges.
 - 2026-11-30: default branch decided as `master` (maintainer renamed `phase-0-foundation`).
   CI already targets `master`, so this drops to p2: remove the stale `main` trigger, and confirm
   the Docker job on the first push to `master` (expected when PR #1 merges).
-- 2026-12-09: removed `main` from the push trigger and the `docker` job `if` in `ci.yml`. The push-run criterion stays open until this merges.
+- 2026-12-09: removed `main` from the push trigger and the `docker` job `if` in `ci.yml`. The push-run criterion was confirmed on master push run 48196372836 (push of #44: all seven jobs green, including `factory` and `docker`); the `master` trigger was already in place.
+- 2026-12-09: review round 1 (D1): ticked the push-run criterion with the run link above.

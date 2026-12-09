@@ -1,0 +1,15 @@
+# Password user (tunnelpw) and key user (tunnelkey); forwarding only to the compose databases.
+# No shell, command or sftp session: from inside the container one could connect anywhere.
+PasswordAuthentication yes
+PubkeyAuthentication yes
+PermitRootLogin no
+AllowUsers tunnelpw tunnelkey
+AllowTcpForwarding local
+PermitOpen postgres:5432 mysql:3306 mssql:1433
+GatewayPorts no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitTTY no
+ForceCommand /sbin/nologin

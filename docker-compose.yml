@@ -10,6 +10,8 @@
 #   MSSQL      -> localhost:1433   (sa / QueryTree!dev)
 #   PostgreSQL -> localhost:5432   (querytree / querytree)
 #   MySQL      -> localhost:3306   (querytree / querytree)
+#   SSH bastion-> localhost:2222   (tunnelpw / tunnelpw, or tunnelkey with the key from
+#                                   docker/ssh-bastion/gen-keys.sh); test fixture only
 
 name: querytree-dev
 
@@ -80,6 +82,21 @@ services:
       - mysql-data:/var/lib/mysql
       # Same sample sales schema, loaded into the `querytree` database on first start.
       - ./docker/seed/mysql:/docker-entrypoint-initdb.d:ro
+
+  # Throwaway SSH bastion to test SSH tunnelling to the databases above (docs/dev.md).
+  # Test fixture only: known password, throwaway key. Never use in production.
+  ssh-bastion:
+    build: ./docker/ssh-bastion
+    # Opt-in: a plain `docker compose up` leaves it out; `docker compose up -d ssh-bastion` starts it.
+    profiles: ["ssh"]
+    ports:
+      # Loopback only: the password is public, so don't offer it to the network.
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ./docker/ssh-bastion/keys:/keys:ro
+    depends_on:
+      - postgres
+      - mysql
 
 volumes:
   querytree-data:

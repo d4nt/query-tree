@@ -22,6 +22,7 @@ import {
   operatorMeta,
   parseDefinition,
   serializeDefinition,
+  SCHEMA_VERSION,
   suggestJoin,
   toEngineNodes,
   upstreamOf,
@@ -171,6 +172,22 @@ test('definitions round-trip with extra top-level keys preserved', () => {
   assert.deepEqual(def.Wizard, { table: 'orders' });
   assert.equal(parseDefinition('not json'), null);
   assert.equal(parseDefinition('{"Nodes":[]}'), null);
+});
+
+test('definitions are saved with the current SchemaVersion first, and unversioned ones still parse', () => {
+  const raw = serializeDefinition([table('orders', 'o')], 'o', { Builder: 'visual' });
+  assert.equal(SCHEMA_VERSION, 1);
+  assert.deepEqual(Object.keys(JSON.parse(raw)), ['SchemaVersion', 'Builder', 'Nodes', 'SelectedNodeId']);
+  assert.equal(parseDefinition(raw)!.SchemaVersion, SCHEMA_VERSION);
+  // an extra key can't override the version
+  assert.equal(JSON.parse(serializeDefinition([table('orders', 'o')], 'o', { SchemaVersion: 99 })).SchemaVersion, SCHEMA_VERSION);
+
+  // a report saved by the legacy jQuery builder (no SchemaVersion, legacy snapshot keys)
+  const legacy = parseDefinition(
+    '{"Nodes":[{"Id":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","Type":"Data Table","Table":"orders","Name":"orders","Top":30,"Left":30,"Columns":[],"ColumnTypes":[]}],"SelectedNodeId":"3f2504e0-4f89-11d3-9a0c-0305e82c3301"}',
+  )!;
+  assert.equal(legacy.SchemaVersion, undefined);
+  assert.equal(legacy.Nodes[0].Table, 'orders');
 });
 
 test('SQL helpers: per-node step extraction and clause line breaks', () => {

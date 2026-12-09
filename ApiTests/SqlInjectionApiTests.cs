@@ -160,11 +160,12 @@ namespace QueryTree.ApiTests
             using var ok = await SaveQuery(connectionId, safe);
             Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
             int queryId = (await ok.Content.ReadFromJsonAsync<JsonObject>()).GetValue<int>("id");
+            var stored = _factory.WithDb(db => db.Queries.Single().QueryDefinition); // saved at the current SchemaVersion
 
             using var update = await Send(HttpMethod.Put, $"/api/v1/queries/{queryId}",
                 new JsonObject { ["name"] = "r", ["queryDefinition"] = definition });
             Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
-            Assert.Equal(safe, _factory.WithDb(db => db.Queries.Single().QueryDefinition));
+            Assert.Equal(stored, _factory.WithDb(db => db.Queries.Single().QueryDefinition));
         }
 
         [Theory]

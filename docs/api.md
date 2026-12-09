@@ -182,10 +182,11 @@ pending invitation and a sign-up email. A *new* grant returns `200 { "emailSent"
 
 ```json
 { "nodes": [ { "Id": "a", "Type": "Data Table", "Table": "orders" } ],
-  "nodeId": "a", "start": 0, "length": 100, "sqlOnly": false }
+  "nodeId": "a", "start": 0, "length": 100, "sqlOnly": false, "schemaVersion": 1 }
 ```
 
-`nodes` is the Engine node list (PascalCase, as stored in `queryDefinition`). Returns the
+`nodes` is the Engine node list (PascalCase, as stored in `queryDefinition`), written in
+definition version `schemaVersion` (optional, default 1; see *Query definition*). Returns the
 results shape below plus `sql` (the generated query, without paging) and `elapsedMs`;
 `length` is capped at 1000. With `"sqlOnly": true` only `sql` is computed and nothing runs.
 A graph the engine can't compile is a `400`; an unreachable database or a failing query
@@ -249,6 +250,43 @@ the database error text. A saved definition that can't be read (or has no
 `Nodes` / `SelectedNodeId`) is a `422 invalid_definition` on `results` and `export`, as is one
 the engine refuses (unsafe or clashing node ids, a selected node that doesn't exist, or a selected node
 depending on a Data Table whose table isn't in the database; an orphan node on a dropped table runs normally).
+
+#### Query definition
+
+`queryDefinition` is JSON text: a wrapper object around the Engine node list.
+
+```json
+{
+  "SchemaVersion": 1,
+  "Builder": "wizard",
+  "Wizard": { "table": "orders" },
+  "Nodes": [ { "Id": "a", "Type": "Data Table", "Table": "orders", "Left": 60, "Top": 60 } ],
+  "SelectedNodeId": "a"
+}
+```
+
+- `SchemaVersion` is the definition format version (`QuerySchema.CurrentVersion` in
+  `Engine/QuerySchema.cs`, currently `1`). A definition without it is version 1. That covers
+  every report saved before versioning, including the legacy jQuery UI's reports. A bare node
+  list (`[...]`) counts as the `Nodes` of a version 1 definition.
+- `Nodes` and `SelectedNodeId` are what the Engine runs. Any other top-level keys are kept as
+  they are and ignored by the Engine: the SPA writes `Builder` (`"visual"` or `"wizard"`) and,
+  for wizard reports, `Wizard` (its step state). Canvas positions use the legacy `Name`/`Top`/`Left`
+  node keys.
+- **Upgrade on read.** When it reads a definition, the Engine runs ordered `vN -> vN+1` upgrade
+  steps from that definition's version up to the current one, before it builds the graph. This
+  happens for results, export, scheduled emails and preview. `GET /queries/{id}` and the query list
+  serve the upgraded definition, so clients only ever see the current version. Text that can't be
+  read is served unchanged.
+- **Saves write the current version.** `POST /queries` and `PUT /queries/{id}` upgrade the posted
+  definition (version 1 if it has none) and store it with the current `SchemaVersion` first.
+  Stored reports are never rewritten in bulk: each is upgraded the next time it's saved.
+- A `SchemaVersion` that isn't a whole number from 1 to the current version is refused with
+  `400 validation` on save. A higher number means a newer QueryTree saved it, and this one can't
+  read it. A stored definition with such a version is a `422 invalid_definition` on `results` and `export`.
+- Preview takes an optional `schemaVersion` alongside `nodes` (default 1). The SPA sends its
+  `SCHEMA_VERSION` (`src/lib/graph.ts`), which must equal `QuerySchema.CurrentVersion`. A unit test
+  checks that.
 
 #### Node ids
 

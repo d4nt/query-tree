@@ -34,7 +34,7 @@ namespace QueryTree.Api
         }
 
         /// <summary>
-        /// POST /api/v1/connections/{id}/preview — body: { nodes: [...], nodeId, start?, length? }.
+        /// POST /api/v1/connections/{id}/preview — body: { nodes: [...], nodeId, start?, length?, sqlOnly?, schemaVersion? }.
         /// Only users who can build reports on the connection may run arbitrary graphs.
         /// Graph problems are 400 validation errors; database failures are 502 upstream errors.
         /// </summary>
@@ -54,7 +54,19 @@ namespace QueryTree.Api
             if (QueryTree.Engine.QueryDefinitionValidator.ValidateNodes(request.Nodes) is string nodesError)
                 return Validation(nodesError, "nodes");
 
-            var nodes = request.Nodes.GetRawText();
+            // Run as a definition wrapper so the Engine upgrades nodes written in an older
+            // SchemaVersion (none given = version 1, like any unversioned definition).
+            var definition = new System.Text.Json.Nodes.JsonObject
+            {
+                [QueryTree.Engine.QuerySchema.VersionKey] = request.SchemaVersion ?? 1,
+                [QueryTree.Engine.QuerySchema.NodesKey] = System.Text.Json.Nodes.JsonNode.Parse(request.Nodes.GetRawText()),
+            };
+            if (request.SchemaVersion.HasValue
+                && QueryTree.Engine.QueryDefinitionValidator.ValidateDefinition(definition.ToJsonString()) is string versionError)
+            {
+                return Validation(versionError, "schemaVersion");
+            }
+            var definitionJson = definition.ToJsonString();
             if (request.Nodes.EnumerateArray().Any(n =>
                     n.ValueKind == JsonValueKind.Object &&
                     n.TryGetProperty("Id", out var nid) &&
@@ -78,7 +90,7 @@ namespace QueryTree.Api
             try
             {
                 // Shown to the user, so without the preview's paging clause.
-                sql = _dbManager.GetSql(connection, nodes, request.NodeId, null, null);
+                sql = _dbManager.GetSql(connection, definitionJson, request.NodeId, null, null);
             }
             catch (QueryTree.Engine.QueryDefinitionException ex)
             {
@@ -97,7 +109,7 @@ namespace QueryTree.Api
             }
 
             var stopwatch = Stopwatch.StartNew();
-            var data = _dbManager.GetData(connection, nodes, request.NodeId, start, length);
+            var data = _dbManager.GetData(connection, definitionJson, request.NodeId, start, length);
             stopwatch.Stop();
 
             if (data.Status != "ok") return Upstream(data.ErrorText);

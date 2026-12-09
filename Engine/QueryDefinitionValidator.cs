@@ -89,6 +89,12 @@ namespace QueryTree.Engine
                 if (root.ValueKind != JsonValueKind.Object)
                     return "The report definition must be a JSON object.";
 
+                if (root.TryGetProperty(QuerySchema.VersionKey, out var version)
+                    && QuerySchema.VersionError(version) is string versionError)
+                {
+                    return versionError;
+                }
+
                 if (root.TryGetProperty("Nodes", out var nodes))
                 {
                     var error = ValidateNodes(nodes);

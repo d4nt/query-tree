@@ -589,7 +589,11 @@ namespace QueryTree.Managers
             return re.Replace(databaseType, "");
         }
 
-        public QueryResponse GetData(DatabaseConnection connection, string nodes, string nodeId, int? startRow, int? rowCount)
+        /// <summary>
+        /// Runs <paramref name="definition"/> (a saved definition wrapper or a bare version 1 node
+        /// list; older versions are upgraded by the Engine) for <paramref name="nodeId"/>.
+        /// </summary>
+        public QueryResponse GetData(DatabaseConnection connection, string definition, string nodeId, int? startRow, int? rowCount)
         {
             var data = new QueryResponse() { Status = "ok" };
 
@@ -599,9 +603,6 @@ namespace QueryTree.Managers
             {
                 var dbModel = GetDbModel(connection);
 
-                var tableNames = ExtractTableNamesFromNodes(nodes).ToList();
-                var dbTables = dbModel.Tables.Where(t => tableNames.Contains(t.DisplayName)).Select(t => t as Engine.ITableInfo).ToList();
-
                 bool logQueries = _config.GetValue<bool>("LogQueries", false);
 
                 Engine.EngineCommand fetchCommand, countCommand;
@@ -609,7 +610,7 @@ namespace QueryTree.Managers
                 {
                     // Build both commands before running either: a definition the engine
                     // refuses is the report's fault, not the database's.
-                    var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+                    var engine = new Engine.Query((Engine.DatabaseType)connection.Type, definition, TablesFor(dbModel, definition));
                     fetchCommand = engine.GetCommand(nodeId, startRow, rowCount);
                     countCommand = engine.GetRowCountCommand(nodeId);
                 }
@@ -682,7 +683,7 @@ namespace QueryTree.Managers
         /// with user-typed values shown as escaped literals where the executed query binds parameters.
         /// Used by the SPA builder to show the generated query. Throws if the graph can't be built.
         /// </summary>
-        public string GetSql(DatabaseConnection connection, string nodes, string nodeId, int? startRow, int? rowCount)
+        public string GetSql(DatabaseConnection connection, string definition, string nodeId, int? startRow, int? rowCount)
         {
             var dbModel = GetDbModel(connection);
             if (dbModel == null)
@@ -690,16 +691,22 @@ namespace QueryTree.Managers
                 throw new InvalidOperationException("The database model could not be loaded.");
             }
 
-            var tableNames = ExtractTableNamesFromNodes(nodes).ToList();
-            var dbTables = dbModel.Tables.Where(t => tableNames.Contains(t.DisplayName)).Select(t => t as Engine.ITableInfo).ToList();
-            var engine = new Engine.Query((Engine.DatabaseType)connection.Type, nodes, dbTables);
+            var engine = new Engine.Query((Engine.DatabaseType)connection.Type, definition, TablesFor(dbModel, definition));
             return engine.GetSql(nodeId, startRow, rowCount);
         }
 
-        private static List<string> ExtractTableNamesFromNodes(string nodeJson)
+        /// <summary>The tables of <paramref name="dbModel"/> that the definition's Data Table nodes name.</summary>
+        private static List<Engine.ITableInfo> TablesFor(DbModel dbModel, string definition)
+        {
+            var tableNames = ExtractTableNamesFromNodes(definition);
+            return dbModel.Tables.Where(t => tableNames.Contains(t.DisplayName)).Select(t => t as Engine.ITableInfo).ToList();
+        }
+
+        private static List<string> ExtractTableNamesFromNodes(string definition)
         {
             List<string> results = new List<string>();
-            if (System.Text.Json.Nodes.JsonNode.Parse(nodeJson) is System.Text.Json.Nodes.JsonArray nodes)
+            // Read the nodes as the Engine will: upgraded to the current definition version.
+            if (Engine.QuerySchema.Upgrade(definition)[Engine.QuerySchema.NodesKey] is System.Text.Json.Nodes.JsonArray nodes)
             {
                 foreach (var node in nodes.OfType<System.Text.Json.Nodes.JsonObject>())
                 {

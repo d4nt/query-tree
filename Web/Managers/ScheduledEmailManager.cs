@@ -67,11 +67,11 @@ namespace QueryTree.Managers
                 
             if (query != null && query.QueryDefinition != null)
             {
-                var queryDefinition = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
-                var nodes = queryDefinition["Nodes"].ToJsonString();
+                // Upgraded to the current SchemaVersion, as the Engine reads it (no version = 1).
+                var queryDefinition = QueryTree.Engine.QuerySchema.Upgrade(query.QueryDefinition);
                 var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
 
-                var data = _dbMgr.GetData(query.DatabaseConnection, nodes, selectedNodeId, null, null);
+                var data = _dbMgr.GetData(query.DatabaseConnection, queryDefinition.ToJsonString(), selectedNodeId, null, null);
 
                 var attachment = _convertManager.ToExcel(data);
 

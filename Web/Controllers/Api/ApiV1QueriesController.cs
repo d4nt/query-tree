@@ -68,7 +68,7 @@ namespace QueryTree.Api
                 DatabaseConnectionID = connection.DatabaseConnectionID,
                 Name = request.Name,
                 Description = request.Description,
-                QueryDefinition = request.QueryDefinition,
+                QueryDefinition = Latest(request.QueryDefinition),
                 CreatedBy = Me,
                 LastEditedBy = Me,
                 CreatedOn = DateTime.Now,
@@ -111,7 +111,7 @@ namespace QueryTree.Api
             query.Description = request.Description;
             if (request.QueryDefinition != null)
             {
-                query.QueryDefinition = request.QueryDefinition;
+                query.QueryDefinition = Latest(request.QueryDefinition);
             }
             query.LastEditedBy = Me;
             query.LastEditedOn = DateTime.Now;
@@ -174,6 +174,13 @@ namespace QueryTree.Api
             => string.IsNullOrWhiteSpace(definition) ? null : Engine.QueryDefinitionValidator.ValidateDefinition(definition);
 
         /// <summary>
+        /// A definition that passed <see cref="DefinitionError"/>, upgraded to the current
+        /// <c>SchemaVersion</c> for storing: saves always write the latest version.
+        /// </summary>
+        private static string? Latest(string? definition)
+            => string.IsNullOrWhiteSpace(definition) ? definition : Engine.QuerySchema.UpgradeToJson(definition);
+
+        /// <summary>
         /// Runs a saved query. On failure <paramref name="failure"/> is the error response:
         /// 422 <c>invalid_definition</c> when the saved definition can't be run at all (a
         /// stored-data problem), 502 <c>upstream_error</c> when the database rejected the query.
@@ -183,22 +190,44 @@ namespace QueryTree.Api
             data = null!;
             failure = null!;
 
+            // Upgraded to the current SchemaVersion first (a definition without one is version 1),
+            // exactly as the Engine will read it.
+            JsonObject? definition = null;
             string? nodes = null, selectedNodeId = null;
             if (!string.IsNullOrWhiteSpace(query.QueryDefinition))
             {
+                JsonNode? parsed = null;
                 try
                 {
-                    var definition = JsonNode.Parse(query.QueryDefinition);
-                    nodes = definition?["Nodes"]?.ToJsonString();
-                    selectedNodeId = definition?["SelectedNodeId"]?.ToString();
+                    parsed = JsonNode.Parse(query.QueryDefinition);
                 }
                 catch (System.Text.Json.JsonException)
                 {
                     // Not JSON: reported below like any other unusable definition.
                 }
-                catch (InvalidOperationException)
+
+                if (parsed != null)
                 {
-                    // JSON, but not an object with those keys.
+                    try
+                    {
+                        definition = Engine.QuerySchema.Upgrade(parsed);
+                    }
+                    catch (Engine.QueryDefinitionException ex)
+                    {
+                        // e.g. saved by a newer QueryTree than this one
+                        failure = InvalidDefinition("This report's saved definition can't be run: " + ex.Message);
+                        return false;
+                    }
+
+                    try
+                    {
+                        nodes = definition["Nodes"]?.ToJsonString();
+                        selectedNodeId = definition["SelectedNodeId"]?.ToString();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Keys present, but not of the expected kinds.
+                    }
                 }
             }
 
@@ -216,7 +245,7 @@ namespace QueryTree.Api
                 return false;
             }
 
-            data = _dbManager.GetData(query.DatabaseConnection, nodes, selectedNodeId, start, length);
+            data = _dbManager.GetData(query.DatabaseConnection, definition!.ToJsonString(), selectedNodeId, start, length);
             if (data.DefinitionRejected)
             {
                 failure = InvalidDefinition("This report's saved definition can't be run: " + data.ErrorText);

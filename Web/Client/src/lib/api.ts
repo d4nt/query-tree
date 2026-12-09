@@ -5,6 +5,7 @@
 // signed-in identity, so the cached token is dropped whenever that identity changes
 // (login, logout, register).
 import { appUrl } from './basePath';
+import { SCHEMA_VERSION } from './graph';
 import type {
   Account,
   AppSettings,
@@ -179,10 +180,10 @@ export const endpoints = {
 
   // builder live preview (unsaved graph)
   preview: (connectionId: number, nodes: NodeDef[], nodeId: string, start = 0, length = 100) =>
-    api<PreviewResults>(`/api/v1/connections/${connectionId}/preview`, json('POST', { nodes, nodeId, start, length })),
+    api<PreviewResults>(`/api/v1/connections/${connectionId}/preview`, json('POST', { nodes, nodeId, start, length, schemaVersion: SCHEMA_VERSION })),
   previewSql: (connectionId: number, nodes: NodeDef[], nodeId: string, init?: { signal?: AbortSignal }) =>
     api<PreviewResults>(`/api/v1/connections/${connectionId}/preview`, {
-      ...json('POST', { nodes, nodeId, sqlOnly: true }),
+      ...json('POST', { nodes, nodeId, sqlOnly: true, schemaVersion: SCHEMA_VERSION }),
       signal: init?.signal,
     }).then((r) => r.sql ?? ''),
 

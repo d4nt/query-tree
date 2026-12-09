@@ -8,5 +8,6 @@
     <Folder Include="Interfaces\" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Tests" />
   </ItemGroup>
 </Project>

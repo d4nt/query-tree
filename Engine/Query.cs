@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Linq;
 
 namespace QueryTree.Engine
@@ -9,9 +10,17 @@ namespace QueryTree.Engine
     {
         private List<NodeBase> Nodes;
         
+        /// <param name="queryJson">
+        /// A saved definition (<c>{ "SchemaVersion": n, "Nodes": [...], … }</c>; no version = 1) or a
+        /// bare version 1 node list. Older versions are upgraded first (<see cref="QuerySchema"/>).
+        /// </param>
         public Query(DatabaseType type, string queryJson, IList<ITableInfo> tables)
         {
-            var nodeSettings = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(queryJson)
+            var definition = QuerySchema.Upgrade(queryJson);
+            if (!(definition[QuerySchema.NodesKey] is JsonArray nodes))
+                throw new QueryDefinitionException("The report definition has no list of nodes.");
+
+            var nodeSettings = nodes.Deserialize<List<Dictionary<string, object>>>()
                 .Select(ns => ns.ToDictionary(kv => kv.Key, kv => NormalizeValue(kv.Value)))
                 .ToList();
 

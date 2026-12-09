@@ -114,7 +114,9 @@ namespace QueryTree.Api
             q.Name,
             q.Description,
             q.DatabaseConnectionID,
-            q.QueryDefinition,
+            // Served at the current SchemaVersion (stored reports are upgraded on read, never in
+            // bulk), so the SPA only needs to understand the latest shape. Unreadable text as is.
+            Engine.QuerySchema.TryUpgradeToJson(q.QueryDefinition) ?? q.QueryDefinition,
             q.CreatedBy?.Email,
             q.CreatedOn,
             q.LastEditedBy?.Email,
@@ -250,7 +252,9 @@ namespace QueryTree.Api
         int? Start,
         int? Length,
         // Only compile the SQL (for the builder's "Generated SQL" box); don't run it.
-        bool SqlOnly = false);
+        bool SqlOnly = false,
+        // The definition version the nodes are written in (missing = 1); older ones are upgraded.
+        int? SchemaVersion = null);
 
     public sealed record PreviewResultsDto(
         string Status,

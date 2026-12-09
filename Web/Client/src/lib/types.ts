@@ -219,7 +219,7 @@ export interface SshKey {
 
 // ------------------------------------------------------------------ engine
 // Node-graph definition (Engine JSON). The backend parses a flat list of
-// node objects plus a SelectedNodeId; see Engine/Query.cs.
+// node objects plus a SelectedNodeId and SchemaVersion; see Engine/QuerySchema.cs.
 
 export type NodeType =
   | 'Data Table'
@@ -284,6 +284,8 @@ export interface NodeDef {
 }
 
 export interface QueryDefinition {
+  /** Definition version (missing = 1); the API serves the current one. See Engine/QuerySchema.cs. */
+  SchemaVersion?: number;
   Nodes: NodeDef[];
   SelectedNodeId: string;
 }

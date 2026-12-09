@@ -432,8 +432,16 @@ export function parseDefinition(raw: string | null | undefined): (QueryDefinitio
   }
 }
 
+/**
+ * The saved-definition version this SPA reads and writes (`SchemaVersion`, Engine/QuerySchema.cs).
+ * The API serves every report upgraded to the server's current version and upgrades older
+ * ones on save, so the SPA only handles this one; keep it equal to `QuerySchema.CurrentVersion`.
+ */
+export const SCHEMA_VERSION = 1;
+
 export function serializeDefinition(nodes: CanvasNode[], selectedNodeId: string, extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({ ...extra, Nodes: toEngineNodes(nodes), SelectedNodeId: selectedNodeId });
+  const { SchemaVersion: _version, ...rest } = extra; // nodes are always written in this version
+  return JSON.stringify({ SchemaVersion: SCHEMA_VERSION, ...rest, Nodes: toEngineNodes(nodes), SelectedNodeId: selectedNodeId });
 }
 
 // ------------------------------------------------------------------ column flow

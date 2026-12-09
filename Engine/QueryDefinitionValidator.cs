@@ -89,6 +89,12 @@ namespace QueryTree.Engine
                 if (root.ValueKind != JsonValueKind.Object)
                     return "The report definition must be a JSON object.";
 
+                if (root.TryGetProperty(QuerySchema.VersionKey, out var version)
+                    && QuerySchema.VersionError(version) is string versionError)
+                {
+                    return versionError;
+                }
+
                 if (root.TryGetProperty("Nodes", out var nodes))
                 {
                     var error = ValidateNodes(nodes);
@@ -100,6 +106,16 @@ namespace QueryTree.Engine
                     && selected.ValueKind != JsonValueKind.Null)
                 {
                     return "SelectedNodeId must be a string.";
+                }
+
+                // JsonDocument tolerates a repeated property name; the upgrade (and so a save) doesn't.
+                try
+                {
+                    QuerySchema.Upgrade(definitionJson);
+                }
+                catch (QueryDefinitionException ex)
+                {
+                    return ex.Message;
                 }
 
                 return null;

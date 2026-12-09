@@ -8,6 +8,7 @@ use_case: Existing users upgrade
 tags: [docs, compatibility]
 depends_on: [versioned-query-schema]
 branch: claude/epic-newton-aljqsw
+pr: 47
 created: 2026-11-30
 updated: 2026-12-09
 ---

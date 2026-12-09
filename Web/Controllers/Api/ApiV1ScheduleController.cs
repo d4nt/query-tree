@@ -55,7 +55,7 @@ namespace QueryTree.Api
 
             try
             {
-                _emailManager.BuildScheduledEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), Me.Email!, query.QueryID);
+                _emailManager.SendTestEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), Me.Email!, query.QueryID);
             }
             catch (Exception ex)
             {

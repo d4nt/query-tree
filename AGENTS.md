@@ -34,7 +34,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   personas + route discovery in SecurityHarness.cs), no stored secret in any
                        #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests),
                        #   live MSSQL/PostgreSQL/MySQL matrix (RealDatabaseMatrixApiTests; skipped
-                       #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md)
+                       #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md), upgrading a legacy
+                       #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -78,6 +79,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...;
+                       #   LegacySchemaUpgrade (startup bridge for pre-2026 databases, docs/upgrading.md);
                        #   plus DbModel/DbTable/DbColumn (introspected schema) and QueryResponse
   Migrations/          # EF Core migrations (single Initial migration)
   Services/            # Email sending (MailKit) services
@@ -88,7 +90,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
-                       #   scheduling, sharing, teams, mail, customizing, docker, password-manager, security,
+                       #   scheduling, sharing, teams, mail, customizing, docker, upgrading, password-manager, security,
                        #   dev, api; screenshots in docs/images/
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0

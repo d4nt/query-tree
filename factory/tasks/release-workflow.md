@@ -27,3 +27,4 @@ GitHub release with notes.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
+- 2026-12-09: the release notes should link `docs/upgrading.md` (criterion of `migration-guide`).

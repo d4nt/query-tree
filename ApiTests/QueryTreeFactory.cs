@@ -198,7 +198,7 @@ namespace QueryTree.ApiTests
         /// Cookie header so every subsequent request carries them, like a browser.
         /// Returns the anti-forgery token to send in the X-XSRF-TOKEN header on mutations.
         /// </summary>
-        public static async Task<string> LoginAsync(HttpClient client, QueryTreeFactory factory, ApplicationUser user)
+        public static async Task<string> LoginAsync(HttpClient client, QueryTreeFactory factory, ApplicationUser user, string password = Password)
         {
             // 1) anonymous token pair, needed for the login POST
             using var af0 = await client.GetAsync("/api/v1/antiforgery");
@@ -210,7 +210,7 @@ namespace QueryTree.ApiTests
             // 2) real login POST
             var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
             {
-                Content = JsonContent.Create(new { email = user.Email, password = Password, rememberMe = true })
+                Content = JsonContent.Create(new { email = user.Email, password, rememberMe = true })
             };
             request.Headers.Add("X-XSRF-TOKEN", token0);
             request.Headers.Add("Cookie", cookie0);

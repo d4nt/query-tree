@@ -15,7 +15,15 @@ namespace QueryTree.Managers
 {
     public interface IScheduledEmailManager
     {
+        /// <summary>
+        /// The scheduled job (Hangfire stores calls to this signature: don't change it). Skips the
+        /// email if this query's report was emailed in the last minute, which happens when several
+        /// Hangfire workers pick up the same job.
+        /// </summary>
         void BuildScheduledEmail(string queryName, string editUrl, string recipients, int queryId);
+
+        /// <summary>The same email sent once, now (the schedule dialog's test email).</summary>
+        void SendTestEmail(string queryName, string editUrl, string recipient, int queryId);
     }
 
 
@@ -61,6 +69,21 @@ namespace QueryTree.Managers
 				return;
 			}
 
+			SendReportEmail(queryName, editUrl, recipients, queryId);
+		}
+
+		public void SendTestEmail(string queryName, string editUrl, string recipient, int queryId)
+		{
+			if (string.IsNullOrEmpty(recipient))
+			{
+				return;
+			}
+
+			SendReportEmail(queryName, editUrl, recipient, queryId);
+		}
+
+		private void SendReportEmail(string queryName, string editUrl, string recipients, int queryId)
+		{
 			var query = _db.Queries
                 .Include(q => q.DatabaseConnection)
                 .FirstOrDefault(q => q.QueryID == queryId);
@@ -91,7 +114,8 @@ namespace QueryTree.Managers
                 var replacements = new Dictionary<string, string>
                 {
                     { "{reportname}", queryName },
-                    { "{editurl}", editUrl }
+                    // Schedules saved by the legacy UI still carry its report link.
+                    { "{editurl}", QueryTree.Api.SpaLinks.UpgradeLegacyLink(editUrl) }
                 };
 
                 // do replacement

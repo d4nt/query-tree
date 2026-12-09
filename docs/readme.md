@@ -12,6 +12,7 @@
 **Running QueryTree**
 
 - [Running with Docker](docker.md)
+- [Upgrading from an older QueryTree](upgrading.md): keeping your database, key file and settings
 - [Configuring email](mail.md)
 - [Customizing QueryTree](customizing.md)
 - [Building a password manager](password-manager.md)

@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace QueryTree.ApiTests
@@ -23,6 +24,18 @@ namespace QueryTree.ApiTests
         }
 
         public void Dispose() => _factory.Dispose();
+
+        [Fact]
+        public void ScheduledEmailGuard_IsShared_SoAJobSeveralWorkersPickUpSendsOnce()
+        {
+            // Hangfire.SQLite can hand one job to several workers; each resolves its own
+            // ScheduledEmailManager, so the "just sent" guard must be one instance per process.
+            var first = _factory.Services.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            using var scope = _factory.Services.CreateScope();
+            var second = scope.ServiceProvider.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            Assert.True(first.TrySetDelivered(42));
+            Assert.False(second.TrySetDelivered(42));
+        }
 
         private async Task SeedAsync()
         {

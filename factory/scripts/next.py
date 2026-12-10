@@ -14,7 +14,8 @@ that, so a stale checkout can't pick an action that was already done.
 
      0. sync             the working tree can't be made the latest default branch without losing or
                          moving work (uncommitted changes on another branch, local commits on the
-                         default branch, or git refused the fast-forward): sort it out by hand first
+                         default branch, a detached HEAD with commits on no branch, or git refused
+                         the fast-forward): sort it out by hand first
      1. fix-factory      lint.py reports errors in factory/ files
      2. reconcile        a task's PR was merged/closed but the task wasn't updated, or a decided
                          decision's tasks are all done (mark it implemented)
@@ -347,8 +348,8 @@ def _sync_default_branch(default_branch: str | None, offline: bool) -> dict:
 
     Fetches origin, then: on the default branch, fast-forwards it to origin; on another branch with a
     clean tree, switches to the default branch and fast-forwards. Never discards work: with
-    uncommitted changes off the default branch, a diverged default branch, or a fast-forward git
-    refuses, it changes nothing and reports `blocked` (the decision then becomes `sync`)."""
+    uncommitted changes off the default branch, a detached HEAD with commits on no branch, a diverged
+    default branch, or a fast-forward git refuses, it changes nothing and reports `blocked` (the decision then becomes `sync`)."""
     out = {"status": "skipped", "detail": None, "default_branch": default_branch}
     try:
         if not offline:
@@ -371,6 +372,14 @@ def _sync_default_branch(default_branch: str | None, offline: bool) -> dict:
         current = run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).strip()
         dirty = [l for l in run(["git", "status", "--porcelain"]).splitlines() if l.strip()]
         if current != default_branch:
+            if current == "HEAD":  # detached: switching away would strand commits no ref contains
+                held = run(["git", "for-each-ref", "--count=1", "--contains", "HEAD",
+                            "refs/heads", "refs/remotes"], check=False).strip()
+                if not held:
+                    sha = run(["git", "rev-parse", "--short", "HEAD"]).strip()
+                    out.update(status="blocked", detail=(
+                        f"detached HEAD at {sha} has commits on no branch: can't switch to {default_branch}"))
+                    return out
             if dirty:
                 out.update(status="blocked", detail=(
                     f"on {current} with {len(dirty)} uncommitted change(s): can't switch to {default_branch}"))

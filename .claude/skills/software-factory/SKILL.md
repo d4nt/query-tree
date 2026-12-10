@@ -178,7 +178,7 @@ Tear down what you started (servers, containers you brought up).
 ### sync
 `next.py` couldn't make the working tree the latest default branch without moving someone's work
 (its `why:` says which: uncommitted changes on another branch, local commits on the default branch,
-or a fast-forward git refused). Don't act on any factory file: report the state and ask the user
+a detached HEAD with commits on no branch, or a fast-forward git refused). Don't act on any factory file: report the state and ask the user
 what to do with that work. Never stash, reset or discard it yourself.
 
 ### fix-factory

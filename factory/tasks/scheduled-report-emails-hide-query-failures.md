@@ -30,8 +30,10 @@ Found while writing the authorisation matrix (`security-csrf-authz-tests`).
 - [ ] A report that fails to run sends no email with an empty spreadsheet; the test-email endpoint returns
       the failure (`502 upstream_error` / `422 invalid_definition`, like `results`) and the Hangfire job
       logs it (and fails the job so the schedule shows the last run as failed)
-- [ ] The delivery dedupe is either a working singleton or removed, with an API test either way
+- [x] The delivery dedupe is either a working singleton or removed, with an API test either way
+      (done in PR #47: singleton, failed sends clear the mark; tests in `ScheduleApiTests`)
 
 ## Notes
 
 - 2026-12-03: created.
+- 2026-12-10: third criterion done by PR #47 (`migration-guide`); the other two remain, so the task stays todo.

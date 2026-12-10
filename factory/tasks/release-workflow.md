@@ -22,8 +22,10 @@ GitHub release with notes.
 - [ ] Runs the same tests as CI before publishing
 - [ ] Pushes multi-arch Docker images (needs registry secrets: ask the maintainer to add them)
 - [ ] Creates a GitHub release with generated notes and the `dotnet publish` zip attached
+- [ ] The release notes link `docs/upgrading.md`
 - [ ] A dry run on a pre-release tag documented in the PR
 
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
+- 2026-12-09: the release notes should link `docs/upgrading.md` (criterion of `migration-guide`).

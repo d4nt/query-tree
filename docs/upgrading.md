@@ -1,0 +1,216 @@
+# Upgrading from an older QueryTree
+
+This guide is for installs of the **legacy QueryTree**: the version with server-rendered pages
+(jQuery UI) that ran on .NET Core 2 to .NET 6, up to the last release of February 2024. The
+current version (React UI, .NET 10) keeps all of your data: users, teams, database connections and
+their stored passwords, reports, schedules and invitations.
+
+What happens when the new version starts on your old database:
+
+- **The database is upgraded automatically.** The legacy app built its tables with its own
+  migrations (2017 and 2018). They were replaced by a single new migration that creates the same
+  tables, so on the first start QueryTree recognises a legacy database, adds anything an older
+  legacy release didn't create (the `Secrets` table, the `DatabaseConnections.SshServer` column),
+  and records the new migration as applied. Nothing is deleted or rewritten. The log shows one
+  warning when it happens:
+
+  ```
+  warn: QueryTree.LegacySchemaUpgrade[0]
+        Upgrading a legacy QueryTree database (migrations 20170906223136_Initial Version, ...) to the 20261128193854_Initial schema.
+  ```
+
+- **Users sign in with their existing email and password.** Passwords are re-hashed with the
+  current settings the first time each user signs in. Expect everyone to have to sign in again
+  after the upgrade.
+- **Stored database passwords and SSH keys still decrypt**, as long as QueryTree finds the same
+  key file (see [Keep the key file](#keep-the-key-file)). Secrets saved after the upgrade use
+  AES-GCM; the old AES-CBC ones keep working beside them.
+- **Reports open and run as before.** The node graphs saved by the old builder and wizard are read
+  as they are (nothing is converted in the database); a report is stored in the current format the
+  next time you save it.
+- **Schedules keep their settings and are sent by the new version** (see
+  [Scheduled reports](#scheduled-reports) for what to expect on the first start).
+
+## Before you start
+
+1. **Stop QueryTree.** Don't run the old and the new version against the same database.
+2. **Back up the database and the key file together** (see below). The upgrade can't be undone in
+   place: going back means restoring this backup.
+3. Install the [ASP.NET Core 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if
+   you run QueryTree from binaries (not needed for Docker).
+
+### Back up
+
+**SQLite** (the default data store): the database is the file named in
+`ConnectionStrings:DefaultConnection` (`querytree.db` in the folder QueryTree runs from, unless
+you changed it). With QueryTree stopped, copy it, any `querytree.db-wal` / `querytree.db-shm`
+files next to it, and the key file (`querytree.key` in the app folder, or the path in
+`Passwords:Keyfile`):
+
+```sh
+mkdir -p ~/querytree-backup
+cp -p querytree.db* querytree.key ~/querytree-backup/
+```
+
+**SQL Server** (`Customization:DataStore` set to `MSSqlServer`): take a full backup of the
+QueryTree database, for example in `sqlcmd` or SQL Server Management Studio:
+
+```sql
+BACKUP DATABASE [QueryTree] TO DISK = N'/var/opt/mssql/backup/querytree-before-upgrade.bak' WITH COPY_ONLY, INIT;
+```
+
+and copy the key file as above.
+
+**Docker:** the database and key file are on the volume mounted at `/var/lib/querytree`. With the
+container stopped, archive the volume (here called `querytree-data`; `docker inspect querytree`
+shows the name under `Mounts`):
+
+```sh
+docker stop querytree
+docker run --rm -v querytree-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/querytree-data-before-upgrade.tgz -C /data .
+```
+
+## Keep the key file
+
+The key file (`Passwords:Keyfile`, default `querytree.key`) encrypts the database passwords, SSH
+passwords and SSH keys stored in QueryTree. **The new version must use the same file.** If it
+can't find one, it creates a new key file the first time it needs a key, and the old passwords can
+no longer be decrypted: each database connection then needs its password (and SSH password or key)
+entered again.
+
+- A relative path is resolved against the app folder (the folder QueryTree runs from), as before.
+  If you deploy the new version to a new folder, copy `querytree.key` into it, or set
+  `Passwords:Keyfile` to an absolute path.
+- The old version wrote a 128-bit key; the new version keeps using it (it only creates 256-bit
+  keys for new installs). There is nothing to convert.
+- On Linux, restrict the file to the account QueryTree runs as: `chmod 600 querytree.key`. The new
+  version logs a warning if other users can read it. See [Security settings](security.md#stored-secrets).
+- Load-balanced installs share one key file between servers, as before.
+
+## Upgrade
+
+### From binaries
+
+1. Build or download the new version (see *Build a release* in the [README](../README.md#build-a-release)).
+2. Put it in the app folder, or a new one. Bring across:
+   - your database file (SQLite) and `querytree.key`, if they lived in the old app folder;
+   - your settings: anything you changed in the old `appsettings.json` goes in a
+     `usersettings.json` next to the new `appsettings.json` (see [Configuration changes](#configuration-changes)),
+     so it isn't lost on the next upgrade;
+   - the `EmailTemplates` folder from the source (`Web/EmailTemplates`), next to `QueryTree.dll`:
+     scheduled report and invitation emails are built from it.
+3. Start it from the app folder, so the key file, `wwwroot` and `EmailTemplates` are found:
+
+   ```sh
+   cd /path/to/querytree
+   dotnet QueryTree.dll
+   ```
+
+4. Check the log for the `LegacySchemaUpgrade` warning above, then sign in.
+
+### With Docker
+
+The image keeps its data in the same place as the old one: the volume at `/var/lib/querytree`,
+with `ConnectionStrings__DefaultConnection` and `Passwords__Keyfile` pointing at it. Build the new
+image (see [Running with Docker](docker.md#build-the-image)), remove the old container and start a
+new one **on the same volume**:
+
+```sh
+docker build -t querytree .
+docker rm querytree
+docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree querytree
+```
+
+- **The port changed:** the old image listened on port 80 in the container (`-p 8080:80`); the new
+  one listens on **8080** (`-p 8080:8080`). Update your reverse proxy or port mapping.
+- Pass the same environment variables (`-e ...`) you used before. The image name changed too: the
+  old `d4software/querytree` image on Docker Hub is the legacy version.
+- If you ran the old image without `-v`, Docker put the data in an anonymous volume
+  (`docker inspect querytree` lists it under `Mounts`). Copy it out before removing the old
+  container: `docker cp querytree:/var/lib/querytree ./querytree-data`, then mount that folder
+  (`-v "$PWD/querytree-data":/var/lib/querytree`).
+
+### SQL Server data store
+
+The same automatic upgrade runs on SQL Server. Hangfire upgrades its own tables in the database
+when it starts. One thing to check first: the legacy schema spells one column
+`UserDatabaseConnections.CreatedById` and the new code reads `CreatedByID`. That's fine with SQL
+Server's default case-insensitive collations; if your QueryTree database uses a case-sensitive
+collation, rename the column before upgrading:
+
+```sql
+EXEC sp_rename 'dbo.UserDatabaseConnections.CreatedById', 'CreatedByID', 'COLUMN';
+```
+
+After the first start, `SELECT MigrationId FROM __EFMigrationsHistory` lists the three legacy
+migrations and `20261128193854_Initial`.
+
+> The SQL Server upgrade has not been tested against a real legacy SQL Server database: the
+> automated tests cover SQLite (`ApiTests/LegacyUpgradeApiTests.cs`). If you upgrade a SQL Server
+> install, keep the backup until you've checked that users can sign in, reports run and schedules
+> are sent, and please report any problem.
+
+## Configuration changes
+
+Settings keep their names (`Email`, `ConnectionStrings`, `Passwords`, `Customization`); these
+behave differently:
+
+- **`usersettings.json` now loads in every environment.** It sits next to `appsettings.json`,
+  overrides it, and is itself overridden by environment variables and the command line. Older
+  versions loaded it only in the Development environment, and the .NET 6 release not at all. If an
+  old `usersettings.json` is lying in the app folder (for example from development), check it:
+  it now applies in production. See [Where settings live](customizing.md#where-settings-live).
+- **`RunHangfire` now defaults to on.** The background job server that sends scheduled reports
+  runs unless `RunHangfire` is `false`. In the last legacy release (.NET 6) it ran only when
+  `RunHangfire` was `true`, so on an install that never set it, **schedules weren't being sent**,
+  and they start being sent after the upgrade. Set `RunHangfire=false` on any instance that
+  shouldn't send them.
+- **`RunHangfire` must be `true` or `false`.** Any other value (for example `yes` or `1`) stops
+  QueryTree at startup with an error naming the setting. Empty or unset means on.
+- **The `/hangfire` dashboard is gone.** It showed and controlled every organisation's jobs, and
+  there is no installation-wide administrator to give it to. Each report's page shows its
+  schedule's next run, last run and last result instead. Remove any links or proxy rules for
+  `/hangfire`.
+- **`Customization:AuthenticationMode` is ignored.** Windows sign-in (`"Windows"`, under IIS) is
+  no longer supported; everyone signs in with email and password. Accounts that Windows sign-in
+  created automatically have a made-up `user@DOMAIN.local` email and a random password, so those
+  users can't sign in or reset their password by email. They can register again with their real
+  email address, and an admin of each database connection can then give the new account access.
+- New settings you may want: `RateLimiting` (sign-in attempt limits, see
+  [Security settings](security.md#rate-limits)) and `Customization:AllowAdvancedQuery` for the
+  [visual node builder](advanced.md).
+
+## Scheduled reports
+
+- Schedules, their recipients and times are kept, and so are the background jobs the old version
+  created for them. On its first start the new version sends **one catch-up run** of any
+  schedule whose time passed while QueryTree was stopped (or while no job server was running, see
+  `RunHangfire` above). To review schedules before anything is sent, start the new version with
+  `RunHangfire=false`, remove the schedules you no longer want (frequency *None* in the schedule
+  dialog), then restart without it.
+- Emails from schedules made in the old version link to the new report page (`/reports/5`). Links
+  in emails sent *before* the upgrade point at the old pages (`/Queries/Details/5`), which no
+  longer exist.
+- Times are still UTC, as before. See [Scheduling reports](scheduling.md).
+
+## Rolling back
+
+Restore the backup you took and run the old version:
+
+- **SQLite / Docker:** stop the new version, put the backed-up `querytree.db` (and its `-wal` /
+  `-shm` files, if any) and `querytree.key` back in place, or restore the volume:
+
+  ```sh
+  docker stop querytree && docker rm querytree
+  docker run --rm -v querytree-data:/data -v "$PWD":/backup alpine \
+    sh -c 'rm -rf /data/* && tar xzf /backup/querytree-data-before-upgrade.tgz -C /data'
+  ```
+
+  then start the old image (port 80 in the container) on that volume.
+- **SQL Server:** `RESTORE DATABASE [QueryTree] FROM DISK = N'...' WITH REPLACE`.
+
+Changes made in the new version after the upgrade (new reports, users, passwords) are lost when
+you restore. Don't point the old version at the upgraded database instead: passwords saved by the
+new version are encrypted in a format the old one can't read, and reports and background jobs
+saved by the new version aren't guaranteed to load in it.

@@ -71,6 +71,8 @@ In production, run QueryTree behind a reverse proxy such as
 [IIS](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/). For scheduled emails,
 configure a mail server (see [Scheduling reports](docs/scheduling.md)).
 To run it in a container, see [Docker](docs/docker.md).
+Upgrading an install of the older QueryTree (the jQuery UI on .NET Core / .NET 6)? See
+[Upgrading](docs/upgrading.md): your database upgrades itself, but keep your key file.
 
 ## A quick tour
 
@@ -126,6 +128,7 @@ email from the database's **Users** tab or from **My team**.
 - [Configuring email](docs/mail.md)
 - [Customizing QueryTree](docs/customizing.md)
 - [Running with Docker](docs/docker.md)
+- [Upgrading from an older QueryTree](docs/upgrading.md)
 - [Building a password manager](docs/password-manager.md)
 - [Development guide](docs/dev.md) and [JSON API](docs/api.md)
 

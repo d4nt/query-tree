@@ -18,3 +18,4 @@ Scheduled emails created in the legacy UI hold `/legacy/Queries/Details/{id}` (o
 ## Notes
 
 - 2026-12-06: created.
+- 2026-12-09: partly covered by `migration-guide`: scheduled emails sent from legacy Hangfire jobs now rewrite `/Queries/Details/{id}` to `/reports/{id}` at send time (`SpaLinks.UpgradeLegacyLink`). Links in emails sent before the upgrade (and `/legacy/...` links) still need the SPA redirect.

@@ -132,7 +132,9 @@ builder.Services.AddAuthRateLimiting(builder.Configuration);
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 // Add application services.
-builder.Services.AddTransient<IEmailSenderService, EmailSenderService>();
+// A singleton: it remembers which reports were just emailed, so a scheduled job that several
+// Hangfire workers pick up at once (Hangfire.SQLite does that) sends one email, not one per worker.
+builder.Services.AddSingleton<IEmailSenderService, EmailSenderService>();
 builder.Services.AddTransient<IEmailSender, EmailSender>();
 builder.Services.AddTransient<IPasswordManager, PasswordManager>(); // Allows controllers to set/get/delete database credentials
 builder.Services.AddTransient<IScheduledEmailManager, ScheduledEmailManager>();
@@ -157,6 +159,9 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetService<ApplicationDbContext>();
+    // A database from the legacy QueryTree (own 2017-2018 migrations) is first brought in
+    // line with the current Initial migration; see docs/upgrading.md.
+    LegacySchemaUpgrade.BridgeIfLegacy(context, scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("QueryTree.LegacySchemaUpgrade"));
     context.Database.Migrate();
 }
 // Configure the HTTP request pipeline.

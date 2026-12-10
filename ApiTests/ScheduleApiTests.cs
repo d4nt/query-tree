@@ -1,9 +1,11 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace QueryTree.ApiTests
@@ -23,6 +25,40 @@ namespace QueryTree.ApiTests
         }
 
         public void Dispose() => _factory.Dispose();
+
+        [Fact]
+        public void ScheduledEmailGuard_IsShared_SoAJobSeveralWorkersPickUpSendsOnce()
+        {
+            // Hangfire.SQLite can hand one job to several workers; each resolves its own
+            // ScheduledEmailManager, so the "just sent" guard must be one instance per process.
+            var first = _factory.Services.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            using var scope = _factory.Services.CreateScope();
+            var second = scope.ServiceProvider.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            Assert.True(first.TrySetDelivered(42));
+            Assert.False(second.TrySetDelivered(42));
+        }
+
+        [Fact]
+        public async Task ScheduledEmailGuard_FailedSend_DoesNotSuppressTheRetry()
+        {
+            await SeedAsync();
+            using (var scope = _factory.Services.CreateScope())
+            {
+                // A definition the engine can't read: the send throws.
+                var db = scope.ServiceProvider.GetRequiredService<QueryTree.Models.ApplicationDbContext>();
+                var q = db.Queries.Single(x => x.QueryID == _queryId);
+                q.QueryDefinition = new JsonObject { ["Nodes"] = new JsonArray() }.ToJsonString();
+                db.SaveChanges();
+            }
+
+            using var run = _factory.Services.CreateScope();
+            var mgr = run.ServiceProvider.GetRequiredService<QueryTree.Managers.IScheduledEmailManager>();
+            Assert.ThrowsAny<Exception>(() => mgr.BuildScheduledEmail("q", "http://x/reports/1", "a@example.com", _queryId));
+
+            // Hangfire's retry seconds later must be attempted, not skipped as "already sent".
+            var guard = _factory.Services.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            Assert.True(guard.TrySetDelivered(_queryId));
+        }
 
         private async Task SeedAsync()
         {

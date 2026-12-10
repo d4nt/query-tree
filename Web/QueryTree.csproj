@@ -55,5 +55,8 @@
     </Content>
     <!-- A developer's local overrides must never ship in a publish. -->
     <Content Update="usersettings.json" CopyToPublishDirectory="Never" />
+    <!-- Scheduled report and invitation emails are built from these; they are read at runtime from
+         <app root>/EmailTemplates, so they must ship in the build and publish output. -->
+    <Content Include="EmailTemplates\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

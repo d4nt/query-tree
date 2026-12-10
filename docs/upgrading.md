@@ -97,9 +97,10 @@ entered again.
    - your database file (SQLite) and `querytree.key`, if they lived in the old app folder;
    - your settings: anything you changed in the old `appsettings.json` goes in a
      `usersettings.json` next to the new `appsettings.json` (see [Configuration changes](#configuration-changes)),
-     so it isn't lost on the next upgrade;
-   - the `EmailTemplates` folder from the source (`Web/EmailTemplates`), next to `QueryTree.dll`:
-     scheduled report and invitation emails are built from it.
+     so it isn't lost on the next upgrade.
+
+   The `EmailTemplates` folder (scheduled report and invitation emails) is part of the published
+   output, next to `QueryTree.dll`; it needs no separate copy.
 3. Start it from the app folder, so the key file, `wwwroot` and `EmailTemplates` are found:
 
    ```sh

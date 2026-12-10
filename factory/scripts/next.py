@@ -336,6 +336,13 @@ def pr_final_state(number: int):
 # --- git state -----------------------------------------------------------------------------
 
 def sync_default_branch(default_branch: str | None, offline: bool) -> dict:
+    out = _sync_default_branch(default_branch, offline)
+    if out["detail"]:
+        out["detail"] = " ".join(out["detail"].split())  # git's multi-line messages on one line
+    return out
+
+
+def _sync_default_branch(default_branch: str | None, offline: bool) -> dict:
     """Make the working tree the latest default branch, so the factory files read below are current.
 
     Fetches origin, then: on the default branch, fast-forwards it to origin; on another branch with a
@@ -395,8 +402,6 @@ def sync_default_branch(default_branch: str | None, offline: bool) -> dict:
                 out["status"] = "switched"
     except Exception as e:
         out.update(status="blocked", detail=str(e))
-    if out["detail"]:
-        out["detail"] = " ".join(out["detail"].split())  # git's multi-line messages on one line
     return out
 
 

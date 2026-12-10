@@ -7,7 +7,7 @@ phase: 5
 created: 2026-12-10
 updated: 2026-12-10
 branch: task/publish-includes-email-templates
-pr: PRNUM
+pr: 49
 ---
 
 ## Context
@@ -22,4 +22,4 @@ Found by `migration-guide`: `dotnet publish -c Release ./Web/QueryTree.csproj -o
 ## Notes
 
 - 2026-12-10: created.
-- 2026-12-10: done on PR #PRNUM: `Content Include="EmailTemplates\**"` in `Web/QueryTree.csproj`, Dockerfile copy removed, docs/AGENTS updated. ApiTests 233 passed.
+- 2026-12-10: done on PR #49: `Content Include="EmailTemplates\**"` in `Web/QueryTree.csproj`, Dockerfile copy removed, docs/AGENTS updated. ApiTests 233 passed.

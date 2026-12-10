@@ -69,7 +69,16 @@ namespace QueryTree.Managers
 				return;
 			}
 
-			SendReportEmail(queryName, editUrl, recipients, queryId);
+			try
+			{
+				SendReportEmail(queryName, editUrl, recipients, queryId);
+			}
+			catch
+			{
+				// A failed send must not suppress Hangfire's retry (it falls inside the window).
+				_emailSenderService.ClearDelivered(queryId);
+				throw;
+			}
 		}
 
 		public void SendTestEmail(string queryName, string editUrl, string recipient, int queryId)

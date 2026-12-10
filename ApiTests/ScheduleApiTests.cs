@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -35,6 +36,28 @@ namespace QueryTree.ApiTests
             var second = scope.ServiceProvider.GetRequiredService<QueryTree.Services.IEmailSenderService>();
             Assert.True(first.TrySetDelivered(42));
             Assert.False(second.TrySetDelivered(42));
+        }
+
+        [Fact]
+        public async Task ScheduledEmailGuard_FailedSend_DoesNotSuppressTheRetry()
+        {
+            await SeedAsync();
+            using (var scope = _factory.Services.CreateScope())
+            {
+                // A definition the engine can't read: the send throws.
+                var db = scope.ServiceProvider.GetRequiredService<QueryTree.Models.ApplicationDbContext>();
+                var q = db.Queries.Single(x => x.QueryID == _queryId);
+                q.QueryDefinition = new JsonObject { ["Nodes"] = new JsonArray() }.ToJsonString();
+                db.SaveChanges();
+            }
+
+            using var run = _factory.Services.CreateScope();
+            var mgr = run.ServiceProvider.GetRequiredService<QueryTree.Managers.IScheduledEmailManager>();
+            Assert.ThrowsAny<Exception>(() => mgr.BuildScheduledEmail("q", "http://x/reports/1", "a@example.com", _queryId));
+
+            // Hangfire's retry seconds later must be attempted, not skipped as "already sent".
+            var guard = _factory.Services.GetRequiredService<QueryTree.Services.IEmailSenderService>();
+            Assert.True(guard.TrySetDelivered(_queryId));
         }
 
         private async Task SeedAsync()

@@ -10,7 +10,7 @@ depends_on: [versioned-query-schema]
 branch: claude/epic-newton-aljqsw
 pr: 47
 created: 2026-11-30
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 ## Context
@@ -22,13 +22,13 @@ and a keyfile. They need a tested, documented path.
 
 ## Acceptance criteria
 
-- [x] Tested on a database created by the last legacy release (SQLite and SQL Server):
-      schema upgrade, saved reports open and run, schedules still fire, secrets still decrypt
-      (partly: SQLite only, see Notes; SQL Server not verified)
+- [x] Tested on a database created by the last legacy release (SQLite): schema upgrade, saved
+      reports open and run, schedules still fire, secrets still decrypt
+- [ ] Same on SQL Server: moved to `legacy-upgrade-sql-server-check`
 - [x] If the schema can't be migrated automatically, a script or startup step that bridges it
 - [x] `docs/upgrading.md`: backup, keyfile, config changes (`usersettings.json`), Docker volume, rollback
-- [x] Linked from the README and the release notes (partly: README and docs/readme.md; there are no
-      release notes yet, see `release-workflow`)
+- [x] Linked from the README and docs/readme.md
+- [ ] Linked from the release notes: now a criterion of `release-workflow`
 
 ## Notes
 
@@ -65,3 +65,9 @@ and a keyfile. They need a tested, documented path.
   scheduled or invite emails (docs/upgrading.md says to copy it; the Docker image copies it);
   Hangfire.SQLite 1.4.2 still hands each job to every worker (now harmless for emails, but worth
   replacing the storage).
+- 2026-12-10: answered the Defence (round 1). D1: `EmailSenderService` is lock-only (no unlocked read);
+  `BuildScheduledEmail` clears the mark (`ClearDelivered`) and rethrows when the send fails, so
+  Hangfire's retry runs (test `ScheduledEmailGuard_FailedSend_DoesNotSuppressTheRetry`). D2: criteria
+  reworded; SQL Server -> `legacy-upgrade-sql-server-check`; release notes -> `release-workflow`.
+  D3: follow-ups `publish-includes-email-templates`, `replace-hangfire-sqlite-storage`. D4: see
+  `scheduled-report-emails-hide-query-failures`.

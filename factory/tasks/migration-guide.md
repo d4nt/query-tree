@@ -71,3 +71,7 @@ and a keyfile. They need a tested, documented path.
   reworded; SQL Server -> `legacy-upgrade-sql-server-check`; release notes -> `release-workflow`.
   D3: follow-ups `publish-includes-email-templates`, `replace-hangfire-sqlite-storage`. D4: see
   `scheduled-report-emails-hide-query-failures`.
+- 2026-12-10: CI's dependency scan failed on a new High advisory (CVE-2026-128145,
+  GHSA-jhxf-6qff-p2jg) against `Microsoft.Bcl.Cryptography` 10.0.15, pulled in by
+  `Microsoft.Data.SqlClient` 8.0.0. It has nothing to do with this change, but it blocks the merge: the
+  Microsoft 10.0.15 packages move to 10.0.16, and `Microsoft.Bcl.Cryptography` 10.0.16 is pinned directly.

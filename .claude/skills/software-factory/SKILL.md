@@ -63,7 +63,8 @@ python factory/scripts/next.py            # state + the chosen action (add --jso
 python factory/scripts/summarize.py       # if you need the wider picture
 ```
 
-`next.py` fetches from origin, lints the factory files, reads open PRs (CI, mergeability, evidence
+`next.py` fetches from origin and brings the working tree to the latest default branch (switching to
+it when the tree is clean, fast-forwarding it; its `Sync:` line says what it did), lints the factory files, reads open PRs (CI, mergeability, evidence
 and verdict markers, human reviews), works out whose turn each PR is, and
 applies the priority rules ("pull from the right": finish what's in flight before starting anything
 new). Its `NEXT:` line is the action for this run; `turn:` says which side plays it. For a scoped
@@ -132,7 +133,7 @@ work, and pass `model` explicitly:
 
 | Work | Who | Model |
 | --- | --- | --- |
-| reconcile, merge, fix-factory, wait-ci, ask/action-decision, idle | do it yourself | — |
+| sync, reconcile, merge, fix-factory, wait-ci, ask/action-decision, idle | do it yourself | — |
 | **review** (Defence, always) | fresh `general-purpose` subagent | `opus` |
 | **start-task**, **finish**, **fix** with real code changes (more than a few lines, or touching engine / API / builder logic) | `general-purpose` subagent | `opus` |
 | small, mechanical fixes (a typo, one failing assertion, a docs link, a merge with trivial conflicts) | do it yourself | — |
@@ -173,6 +174,12 @@ After the last push of the turn, on the PR's head commit:
    - **Manual checks**: steps and what you observed (request/response excerpts, what the page showed).
    - **Not tested**: what, and why.
 Tear down what you started (servers, containers you brought up).
+
+### sync
+`next.py` couldn't make the working tree the latest default branch without moving someone's work
+(its `why:` says which: uncommitted changes on another branch, local commits on the default branch,
+a detached HEAD with commits on no branch, or a fast-forward git refused). Don't act on any factory file: report the state and ask the user
+what to do with that work. Never stash, reset or discard it yourself.
 
 ### fix-factory
 Fix every lint error `next.py` listed (fix the file, never weaken the linter to pass). Bookkeeping commit.

@@ -161,6 +161,7 @@ flight before starting new work):
 
 | # | Action | Turn | When |
 |---|--------|------|------|
+| 0 | `sync` | — | the working tree can't be brought to the latest default branch without moving work (uncommitted changes on another branch, local commits on the default branch, a detached HEAD with commits on no branch, a refused fast-forward). Otherwise `next.py` itself fetches, switches to the default branch and fast-forwards it before reading any factory file |
 | 1 | `fix-factory` | — | lint errors in factory files |
 | 2 | `reconcile` | — | a task is still `in-progress`/`in-review` on the default branch but its PR was merged or closed (a PR that didn't carry its own files); a decision's tasks are all done |
 | 3 | `merge` | Defence | the Defence passed the head commit and CI is green (normally done in the passing run itself) |

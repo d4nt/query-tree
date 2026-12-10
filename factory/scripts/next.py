@@ -6,8 +6,16 @@
     python factory/scripts/next.py --offline # skip GitHub (factory files + local git only)
 
 Actions, in priority order ("pull from the right": finish work in flight before starting more).
-The first rule that matches wins:
+The first rule that matches wins.
 
+Before anything is read, the working tree is brought to the latest default branch: fetch origin,
+switch to the default branch if the tree is clean, fast-forward it. Factory files are read only after
+that, so a stale checkout can't pick an action that was already done.
+
+     0. sync             the working tree can't be made the latest default branch without losing or
+                         moving work (uncommitted changes on another branch, local commits on the
+                         default branch, a detached HEAD with commits on no branch, or git refused
+                         the fast-forward): sort it out by hand first
      1. fix-factory      lint.py reports errors in factory/ files
      2. reconcile        a task's PR was merged/closed but the task wasn't updated, or a decided
                          decision's tasks are all done (mark it implemented)
@@ -328,6 +336,84 @@ def pr_final_state(number: int):
 
 # --- git state -----------------------------------------------------------------------------
 
+def sync_default_branch(default_branch: str | None, offline: bool) -> dict:
+    out = _sync_default_branch(default_branch, offline)
+    if out["detail"]:
+        out["detail"] = " ".join(out["detail"].split())  # git's multi-line messages on one line
+    return out
+
+
+def _sync_default_branch(default_branch: str | None, offline: bool) -> dict:
+    """Make the working tree the latest default branch, so the factory files read below are current.
+
+    Fetches origin, then: on the default branch, fast-forwards it to origin; on another branch with a
+    clean tree, switches to the default branch and fast-forwards. Never discards work: with
+    uncommitted changes off the default branch, a detached HEAD with commits on no branch, a diverged
+    default branch, or a fast-forward git refuses, it changes nothing and reports `blocked` (the decision then becomes `sync`)."""
+    out = {"status": "skipped", "detail": None, "default_branch": default_branch}
+    try:
+        if not offline:
+            fetched = subprocess.run(["git", "fetch", "--prune", "--quiet", "origin"], cwd=REPO_ROOT,
+                                     capture_output=True, text=True, encoding="utf-8")
+            if fetched.returncode != 0:
+                out["detail"] = f"git fetch failed: {fetched.stderr.strip()}"
+        if not default_branch:  # GitHub unreachable: fall back to origin/HEAD
+            ref = run(["git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], check=False).strip()
+            default_branch = ref.removeprefix("origin/") or None
+            out["default_branch"] = default_branch
+        if not default_branch:
+            out["detail"] = "default branch unknown (GitHub unreachable and no origin/HEAD)"
+            return out
+        remote = f"origin/{default_branch}"
+        if run(["git", "rev-parse", "--verify", "--quiet", remote], check=False).strip() == "":
+            out["detail"] = f"{remote} not found"
+            return out
+
+        current = run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).strip()
+        dirty = [l for l in run(["git", "status", "--porcelain"]).splitlines() if l.strip()]
+        if current != default_branch:
+            if current == "HEAD":  # detached: switching away would strand commits no ref contains
+                held = run(["git", "for-each-ref", "--count=1", "--contains", "HEAD",
+                            "refs/heads", "refs/remotes"], check=False).strip()
+                if not held:
+                    sha = run(["git", "rev-parse", "--short", "HEAD"]).strip()
+                    out.update(status="blocked", detail=(
+                        f"detached HEAD at {sha} has commits on no branch: can't switch to {default_branch}"))
+                    return out
+            if dirty:
+                out.update(status="blocked", detail=(
+                    f"on {current} with {len(dirty)} uncommitted change(s): can't switch to {default_branch}"))
+                return out
+            run(["git", "switch", "--quiet", default_branch])
+            out["switched_from"] = current
+
+        behind = int(run(["git", "rev-list", "--count", f"HEAD..{remote}"]).strip() or 0)
+        ahead = int(run(["git", "rev-list", "--count", f"{remote}..HEAD"]).strip() or 0)
+        if ahead:
+            out.update(status="blocked", detail=(
+                f"local {default_branch} has {ahead} commit(s) not on {remote}"
+                + (f" and is {behind} behind" if behind else "")))
+            return out
+        if behind:
+            merged = subprocess.run(["git", "merge", "--ff-only", "--quiet", remote], cwd=REPO_ROOT,
+                                    capture_output=True, text=True, encoding="utf-8")
+            if merged.returncode != 0:
+                out.update(status="blocked", detail=(
+                    f"{default_branch} is {behind} commit(s) behind {remote} and git refused to "
+                    f"fast-forward: {merged.stderr.strip() or merged.stdout.strip()}"))
+                return out
+            out.update(status="pulled", detail=f"fast-forwarded {default_branch} by {behind} commit(s)")
+        else:
+            out["status"] = "up-to-date"
+        if out.get("switched_from"):
+            out["detail"] = f"switched from {out['switched_from']}" + (f"; {out['detail']}" if out["detail"] else "")
+            if out["status"] == "up-to-date":
+                out["status"] = "switched"
+    except Exception as e:
+        out.update(status="blocked", detail=str(e))
+    return out
+
+
 def git_state(default_branch: str | None, open_pr_branches: set[str]):
     out = {"current_branch": None, "dirty": [], "orphan_branches": []}
     try:
@@ -363,6 +449,11 @@ def prio(p):
 def decide(lint_rep, summary, gh, git, task_prs):
     def act(action, target, reason, **extra):
         return {"action": action, "target": target, "reason": reason, **extra}
+
+    # 0. sync: the factory files on disk aren't the latest default branch, so nothing below is reliable
+    sync = git.get("sync") or {}
+    if sync.get("status") == "blocked":
+        return act("sync", sync.get("default_branch"), f"working tree isn't the latest default branch: {sync['detail']}")
 
     if lint_rep.errors:
         return act("fix-factory", "factory/", f"{len(lint_rep.errors)} lint error(s)", details=lint_rep.errors)
@@ -433,9 +524,13 @@ def decide(lint_rep, summary, gh, git, task_prs):
 
 
 def build(offline: bool):
+    # GitHub first (it doesn't read factory files), then bring the working tree to the latest
+    # default branch, and only then read the factory files: otherwise a stale checkout picks
+    # actions that were already done.
+    gh = github_state(offline)
+    sync = sync_default_branch(gh["default_branch"], offline)
     lint_rep = lint_mod.lint()
     summary = summarize_mod.build(None)
-    gh = github_state(offline)
 
     # Final state of PRs that tasks point at (to reconcile merged/closed PRs).
     open_numbers = {p["number"] for p in gh["prs"]}
@@ -456,9 +551,8 @@ def build(offline: bool):
         linked = rec.list("tasks")
         d["_all_tasks_done"] = bool(linked) and all(status.get(s) in ("done", "wontfix") for s in linked)
 
-    if not offline:
-        run(["git", "fetch", "--prune", "--quiet", "origin"], check=False)
-    git = git_state(gh["default_branch"], {p["branch"] for p in gh["prs"]})
+    git = git_state(gh["default_branch"] or sync["default_branch"], {p["branch"] for p in gh["prs"]})
+    git["sync"] = sync
     nxt = decide(lint_rep, summary, gh, git, task_prs)
     return {
         "next": nxt,
@@ -480,6 +574,8 @@ def print_text(s):
     else:
         print(f"GitHub: unavailable ({gh['error']})")
     print(f"Git: on {git.get('current_branch')}" + (f", {len(git['dirty'])} uncommitted change(s)" if git["dirty"] else ", clean"))
+    sync = git.get("sync") or {}
+    print(f"Sync: {sync.get('status')}" + (f" ({sync['detail']})" if sync.get("detail") else ""))
     for p in gh["prs"]:
         rv = f"{p['review']['result']}@{p['review']['sha'][:7]}" if p["review"] else "none"
         ev = f"{p['evidence']['result']}@{p['evidence']['sha'][:7]}" if p["evidence"] else "none"

@@ -140,7 +140,7 @@ cd Web/Client && npm run build:deploy && cd ../.. && dotnet run --project ./Web
 
 # Build a release binary
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
-# Run it: dotnet dist/QueryTree.dll
+# Run it from the publish folder (templates and the SPA are found relative to it): cd dist && dotnet QueryTree.dll
 
 # Run the test suites
 dotnet test ./Tests/Tests.csproj      # engine unit tests

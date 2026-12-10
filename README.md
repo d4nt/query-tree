@@ -63,7 +63,7 @@ Vite dev server with hot reload, tests, the compose environment), see the
 ```sh
 cd Web/Client && npm ci && npm run build:deploy && cd ../..
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
-dotnet dist/QueryTree.dll     # needs the ASP.NET Core 10 runtime
+cd dist && dotnet QueryTree.dll     # run from the publish folder; needs the ASP.NET Core 10 runtime
 ```
 
 In production, run QueryTree behind a reverse proxy such as

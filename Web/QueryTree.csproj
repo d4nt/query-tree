@@ -25,7 +25,7 @@
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="Hangfire.SQLite" Version="1.4.2" />
 
-    <!-- Pin Microsoft.Bcl.Cryptography to the patched 10.0.16: Microsoft.Data.SqlClient 8.0.0 pulls 10.0.15,
+    <!-- Pin Microsoft.Bcl.Cryptography (patched since 10.0.16; 11.x ships a net10.0 build): Microsoft.Data.SqlClient 8.0.0 pulls 10.0.15,
          which is vulnerable to CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). Drop once SqlClient depends on >= 10.0.16. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 

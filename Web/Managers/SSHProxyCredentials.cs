@@ -20,6 +20,13 @@ namespace QueryTree.Managers
         public readonly string Password;
         public readonly PrivateKeyFile PrivateKeyFile;
         public readonly bool UseSshKey;
+
+        /// <summary>
+        /// Identifies who these credentials sign in as (user + password or key, hashed): an open
+        /// tunnel is only shared with requests whose credentials have the same identity, so a
+        /// wrong password or another key never rides on someone else's SSH session.
+        /// </summary>
+        public readonly string Identity;
         private IPasswordManager _passwordManager;
 
         public SshProxyCredentials(IPasswordManager passwordManager, string username, string password)
@@ -28,6 +35,7 @@ namespace QueryTree.Managers
             Username = username;
             UseSshKey = false;
             Password = password;
+            Identity = IdentityOf(Username, "password", Password);
         }
 
         public SshProxyCredentials(IPasswordManager passwordManager, string username, SshKeyFile sshKeyFile)
@@ -38,14 +46,16 @@ namespace QueryTree.Managers
             this.UseSshKey = true;
 
             this.PrivateKeyFile = null;
+            string data = null;
             if (sshKeyFile != null)
             {
-                var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(sshKeyFile.Id));
+                data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(sshKeyFile.Id));
                 if (data != null)
                 {
                     this.PrivateKeyFile = new PrivateKeyFile(new MemoryStream(Convert.FromBase64String(data)));
                 }
             }
+            Identity = IdentityOf(Username, "key", data);
         }
 
 
@@ -62,22 +72,31 @@ namespace QueryTree.Managers
                     // Only the key file's id is needed (the key itself is a stored secret), so this
                     // works whether or not the caller loaded the SshKeyFile navigation property.
                     var keyFileId = connection.SshKeyFile?.Id ?? connection.SshKeyFileID;
+                    string data = null;
                     if (keyFileId != null)
                     {
-                        var data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(keyFileId.Value));
+                        data = _passwordManager.GetSecret(SecretKeys.SshKeyFile(keyFileId.Value));
                         if (data != null)
                         {
                             this.PrivateKeyFile = new PrivateKeyFile(new MemoryStream(Convert.FromBase64String(data)));
                         }
                     }
+                    Identity = IdentityOf(Username, "key", data);
                 }
                 else
                 {
                     UseSshKey = false;
 
                     Password = _passwordManager.GetSecret(SecretKeys.SshPassword(connection.DatabaseConnectionID));
+                    Identity = IdentityOf(Username, "password", Password);
                 }
             }
+        }
+
+        private static string IdentityOf(string username, string kind, string secret)
+        {
+            var text = string.Join("\0", kind, username ?? "", secret ?? "");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
         }
     }    
 }

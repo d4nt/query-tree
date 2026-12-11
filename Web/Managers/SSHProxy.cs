@@ -33,6 +33,22 @@ namespace QueryTree.Managers
             _lastUsed = DateTime.Now;
         }
 
+        /// <summary>
+        /// Whether this tunnel may serve a request for <paramref name="server"/>:<paramref name="port"/>
+        /// through <paramref name="sshServer"/>:<paramref name="sshPort"/> signed in with
+        /// <paramref name="credentials"/>. The SSH host and credentials count: a tunnel opened by
+        /// one user's password or key is never reused for a different (possibly wrong) one.
+        /// </summary>
+        public bool Matches(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials)
+        {
+            return string.Equals(Server, server, StringComparison.OrdinalIgnoreCase)
+                && Port == port
+                && string.Equals(SshServer, sshServer, StringComparison.OrdinalIgnoreCase)
+                && SshPort == sshPort
+                && SshCredentials != null && credentials != null
+                && SshCredentials.Identity == credentials.Identity;
+        }
+
 
         public bool RequestUse()
         {

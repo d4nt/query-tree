@@ -33,7 +33,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   endpoint x persona authorisation matrix (AuthorisationMatrixApiTests;
                        #   personas + route discovery in SecurityHarness.cs), no stored secret in any
                        #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests),
-                       #   live MSSQL/PostgreSQL/MySQL matrix (RealDatabaseMatrixApiTests; skipped
+                       #   live MSSQL/PostgreSQL/MySQL matrix, direct and PostgreSQL/MySQL through the
+                       #   SSH bastion with password + uploaded key (RealDatabaseMatrixApiTests; skipped
                        #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md), upgrading a legacy
                        #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
@@ -98,7 +99,8 @@ docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
 docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + demos), MySQL and
                        #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
 docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md
-docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs, runs RealDatabaseMatrixApiTests
+docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ starts the SSH bastion), runs
+                       #   RealDatabaseMatrixApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```

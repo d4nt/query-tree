@@ -95,6 +95,8 @@ It's what the E2E tests build reports on and a quick way to try the builders.
 
 - PostgreSQL (`docker/seed/postgres/`) and MySQL (`docker/seed/mysql/`) load it on first
   start, only when their data volume is created — `docker compose down -v` to re-seed.
+  `docker/live-db-tests.sh` also applies it when the tables are missing (a volume made
+  before the seed existed).
 - SQL Server has no init-script hook: run the seed once the server is up (it creates the
   `querytree` database; safe to re-run). `docker/live-db-tests.sh` does this for you.
 
@@ -109,21 +111,35 @@ It's what the E2E tests build reports on and a quick way to try the builders.
 of the three databases: the connection test (right and wrong password) and status, table
 introspection with primary and foreign keys (including a table in a second schema on
 SQL Server and PostgreSQL), and join + filter + summarise reports (saved and previewed)
-whose rows are checked against values computed from the seed. They are **skipped** unless
-`QUERYTREE_LIVE_DB_TESTS` is set, so a plain `dotnet test` needs no database.
+whose rows are checked against values computed from the seed. PostgreSQL and MySQL are
+also reached through the [SSH bastion](#ssh-bastion-testing-ssh-tunnels), once with a
+password and once with a key file uploaded through `/api/v1/ssh-keys` (the same tests, plus
+a wrong SSH password / an SSH user the key isn't authorised for). They are **skipped**
+unless `QUERYTREE_LIVE_DB_TESTS` is set, so a plain `dotnet test` needs no database.
 
 ```sh
-docker/live-db-tests.sh                  # start + seed the three databases, run the tests
-docker/live-db-tests.sh mysql,postgresql # only some (sqlserver, postgresql, mysql)
-docker/live-db-tests.sh all --down       # remove the database containers afterwards
+docker/live-db-tests.sh                  # start + seed the databases and the bastion, run everything
+docker/live-db-tests.sh direct           # the three databases, no SSH
+docker/live-db-tests.sh mysql,postgresql-ssh # only some (see targets below)
+docker/live-db-tests.sh all --down       # remove the containers afterwards
 
-# or by hand, with the databases already up and seeded
+# or by hand, with the databases (and bastion + key, for SSH targets) already up and seeded
 QUERYTREE_LIVE_DB_TESTS=1 dotnet test ./ApiTests/ApiTests.csproj --filter Category=LiveDatabase
 ```
 
+Targets (a comma list, for the script or `QUERYTREE_LIVE_DB_TESTS`): `all` (or `1`),
+`direct`, `ssh`, a database (`sqlserver`, `postgresql`, `mysql`: direct connection),
+`postgresql-ssh` / `mysql-ssh` (both SSH auths), or a single `<database>-ssh-password` /
+`<database>-ssh-key`. The script starts the bastion and runs `gen-keys.sh` when SSH targets
+are selected.
+
 `QUERYTREE_LIVE_DB_HOST` (default `localhost`) and `QUERYTREE_LIVE_MSSQL_PORT` /
 `QUERYTREE_LIVE_POSTGRES_PORT` / `QUERYTREE_LIVE_MYSQL_PORT` point the tests at other
-servers with the same credentials and seed. CI does not run them (yet).
+servers with the same credentials and seed; `QUERYTREE_LIVE_SSH_HOST` / `QUERYTREE_LIVE_SSH_PORT`
+(default `localhost:2222`) and `QUERYTREE_LIVE_SSH_KEY` (default
+`docker/ssh-bastion/keys/bastion_test_key`) do the same for the bastion. Over SSH the
+database host is the compose service name (`postgres:5432`, `mysql:3306`), as the bastion
+sees it. CI does not run them (yet).
 
 Check MailHog for invitation, password-reset and scheduled-report emails
 (the report page's "Send test email to me" sends one immediately).

@@ -20,9 +20,14 @@ namespace QueryTree.ApiTests
     /// <c>docker/seed/</c>. Expected rows are computed here from the seed's formulas, not
     /// read back from a database.
     ///
+    /// Each database is reached directly, and PostgreSQL and MySQL also through the compose
+    /// SSH bastion (<c>docker/ssh-bastion/</c>), once with a password (<c>tunnelpw</c>) and once
+    /// with a key file uploaded through <c>/api/v1/ssh-keys</c> (<c>tunnelkey</c>).
+    ///
     /// Skipped unless <c>QUERYTREE_LIVE_DB_TESTS</c> is set (<c>1</c> / <c>all</c>, or a comma
-    /// list such as <c>mysql,postgresql</c>), so a plain <c>dotnet test</c> stays self-contained.
-    /// Run all three with <c>docker/live-db-tests.sh</c> (see docs/dev.md).
+    /// list of targets such as <c>mysql,postgresql-ssh</c>; see <see cref="Targets"/>), so a plain
+    /// <c>dotnet test</c> stays self-contained. Run them with <c>docker/live-db-tests.sh</c>
+    /// (see docs/dev.md).
     /// </summary>
     [Trait("Category", "LiveDatabase")]
     public class RealDatabaseMatrixApiTests : IDisposable
@@ -31,6 +36,7 @@ namespace QueryTree.ApiTests
         private readonly HttpClient _client;
         private readonly ITestOutputHelper _output;
         private string _token;
+        private int? _sshKeyId;
 
         public RealDatabaseMatrixApiTests(ITestOutputHelper output)
         {
@@ -43,40 +49,96 @@ namespace QueryTree.ApiTests
 
         // ------------------------------------------------------------------ targets
 
-        private static readonly string[] AllDatabases = { "sqlserver", "postgresql", "mysql" };
+        /// <summary>How QueryTree reaches the database.</summary>
+        public const string Direct = "direct", SshPassword = "ssh-password", SshKey = "ssh-key";
 
-        /// <summary>Every database, or only those listed in <c>QUERYTREE_LIVE_DB_TESTS</c> (e.g. <c>mysql,postgresql</c>).</summary>
-        public static IEnumerable<object[]> Databases()
+        /// <summary>
+        /// Every (database, transport) pair. A target's name is the database for a direct
+        /// connection (<c>postgresql</c>) and database-transport otherwise
+        /// (<c>postgresql-ssh-key</c>). SQL Server has no SSH option in QueryTree.
+        /// </summary>
+        private static readonly (string Type, string Transport)[] AllTargets =
         {
-            var setting = Env(LiveDatabaseTheoryAttribute.Variable, "all").Trim().ToLowerInvariant();
-            var selected = setting is "1" or "true" or "all"
-                ? AllDatabases
-                : AllDatabases.Where(d => setting.Split(',').Select(s => s.Trim()).Contains(d)).ToArray();
-            return selected.Select(t => new object[] { t });
+            ("sqlserver", Direct), ("postgresql", Direct), ("mysql", Direct),
+            ("postgresql", SshPassword), ("mysql", SshPassword),
+            ("postgresql", SshKey), ("mysql", SshKey),
+        };
+
+        private static string TargetName((string Type, string Transport) t) => t.Transport == Direct ? t.Type : $"{t.Type}-{t.Transport}";
+
+        /// <summary>
+        /// The targets selected by <c>QUERYTREE_LIVE_DB_TESTS</c>, a comma list of: <c>1</c> /
+        /// <c>true</c> / <c>all</c> (everything), <c>direct</c> (the three databases, no SSH),
+        /// <c>ssh</c> (every SSH target), a database (<c>mysql</c>: direct only),
+        /// <c>&lt;database&gt;-ssh</c> (both SSH auths) or a single target name
+        /// (<c>postgresql-ssh-key</c>).
+        /// </summary>
+        public static IEnumerable<(string Type, string Transport)> Targets()
+        {
+            var tokens = Env(LiveDatabaseTheoryAttribute.Variable, "all").ToLowerInvariant()
+                .Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToHashSet();
+            return AllTargets.Where(t =>
+                tokens.Overlaps(new[] { "1", "true", "all", TargetName(t) })
+                || (t.Transport == Direct && tokens.Contains("direct"))
+                || (t.Transport != Direct && (tokens.Contains("ssh") || tokens.Contains(t.Type + "-ssh"))));
         }
 
-        /// <summary>The docker-compose.yml services; host and ports can be overridden by environment variables.</summary>
-        private static JsonObject ConnectionBody(string type, string password = null)
+        public static IEnumerable<object[]> Databases() => Targets().Select(t => new object[] { t.Type, t.Transport });
+
+        /// <summary>
+        /// The docker-compose.yml services; host and ports can be overridden by environment
+        /// variables. Over SSH the app connects to the bastion, and the database host is the
+        /// compose service name as the bastion sees it (its sshd only forwards to those).
+        /// </summary>
+        private JsonObject ConnectionBody(string type, string transport = Direct, string password = null,
+            string sshUsername = null, string sshPassword = null)
         {
-            string host = Env("QUERYTREE_LIVE_DB_HOST", "localhost");
-            var (port, user, defaultPassword) = type switch
+            var (port, user, defaultPassword, service, servicePort) = type switch
             {
-                "sqlserver" => (int.Parse(Env("QUERYTREE_LIVE_MSSQL_PORT", "1433"), CultureInfo.InvariantCulture), "sa", "QueryTree!dev"),
-                "postgresql" => (int.Parse(Env("QUERYTREE_LIVE_POSTGRES_PORT", "5432"), CultureInfo.InvariantCulture), "querytree", "querytree"),
-                "mysql" => (int.Parse(Env("QUERYTREE_LIVE_MYSQL_PORT", "3306"), CultureInfo.InvariantCulture), "querytree", "querytree"),
+                "sqlserver" => (int.Parse(Env("QUERYTREE_LIVE_MSSQL_PORT", "1433"), CultureInfo.InvariantCulture), "sa", "QueryTree!dev", "mssql", 1433),
+                "postgresql" => (int.Parse(Env("QUERYTREE_LIVE_POSTGRES_PORT", "5432"), CultureInfo.InvariantCulture), "querytree", "querytree", "postgres", 5432),
+                "mysql" => (int.Parse(Env("QUERYTREE_LIVE_MYSQL_PORT", "3306"), CultureInfo.InvariantCulture), "querytree", "querytree", "mysql", 3306),
                 _ => throw new ArgumentOutOfRangeException(nameof(type))
             };
-            return new JsonObject
+            var body = new JsonObject
             {
-                ["name"] = "Live " + type,
+                ["name"] = $"Live {type} ({transport})",
                 ["type"] = type,
-                ["server"] = host,
-                ["port"] = port,
+                ["server"] = transport == Direct ? Env("QUERYTREE_LIVE_DB_HOST", "localhost") : service,
+                ["port"] = transport == Direct ? port : servicePort,
                 ["username"] = user,
                 ["password"] = password ?? defaultPassword,
                 ["databaseName"] = "querytree",
-                ["useSsh"] = false
+                ["useSsh"] = transport != Direct
             };
+            if (transport != Direct)
+            {
+                body["sshServer"] = Env("QUERYTREE_LIVE_SSH_HOST", "localhost");
+                body["sshPort"] = int.Parse(Env("QUERYTREE_LIVE_SSH_PORT", "2222"), CultureInfo.InvariantCulture);
+                if (transport == SshPassword)
+                {
+                    body["sshUsername"] = sshUsername ?? "tunnelpw";
+                    body["sshPassword"] = sshPassword ?? "tunnelpw";
+                }
+                else
+                {
+                    body["sshUsername"] = sshUsername ?? "tunnelkey";
+                    body["sshKeyId"] = _sshKeyId ?? throw new InvalidOperationException("upload the SSH key first (PrepareAsync)");
+                }
+            }
+            return body;
+        }
+
+        /// <summary>The bastion's key user's private key (docker/ssh-bastion/gen-keys.sh), or <c>QUERYTREE_LIVE_SSH_KEY</c>.</summary>
+        private static string SshKeyPath()
+        {
+            if (Environment.GetEnvironmentVariable("QUERYTREE_LIVE_SSH_KEY") is { Length: > 0 } path) return path;
+            for (var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            {
+                if (System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "QueryTree.sln")))
+                    return System.IO.Path.Combine(dir.FullName, "docker", "ssh-bastion", "keys", "bastion_test_key");
+            }
+            throw new InvalidOperationException("repository root (QueryTree.sln) not found; set QUERYTREE_LIVE_SSH_KEY");
         }
 
         private static string Env(string name, string fallback) =>
@@ -107,6 +169,22 @@ namespace QueryTree.ApiTests
             _token = await TestingAuth.LoginAsync(_client, _factory, user);
         }
 
+        /// <summary>Signs in and, for the key transport, uploads the bastion's key as that user (as the SPA does).</summary>
+        private async Task PrepareAsync(string transport)
+        {
+            await SignInAsync();
+            if (transport != SshKey) return;
+
+            string path = SshKeyPath();
+            Assert.True(System.IO.File.Exists(path), $"SSH key {path} not found: run docker/ssh-bastion/gen-keys.sh (docker/live-db-tests.sh does)");
+            using var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(await System.IO.File.ReadAllBytesAsync(path));
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            form.Add(file, "file", "bastion_test_key");
+            using var upload = await _client.SendAsync(TestingAuth.WithToken(new HttpRequestMessage(HttpMethod.Post, "/api/v1/ssh-keys") { Content = form }, _token));
+            _sshKeyId = (await Ok(upload, HttpStatusCode.Created)).GetValue<int>("id");
+        }
+
         private Task<HttpResponseMessage> Send(HttpMethod method, string url, JsonNode body) =>
             _client.SendAsync(TestingAuth.WithToken(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) }, _token));
 
@@ -117,9 +195,9 @@ namespace QueryTree.ApiTests
             return JsonNode.Parse(text);
         }
 
-        private async Task<int> CreateConnectionAsync(string type)
+        private async Task<int> CreateConnectionAsync(string type, string transport)
         {
-            using var create = await Send(HttpMethod.Post, "/api/v1/connections", ConnectionBody(type));
+            using var create = await Send(HttpMethod.Post, "/api/v1/connections", ConnectionBody(type, transport));
             return (await Ok(create, HttpStatusCode.Created)).GetValue<int>("id");
         }
 
@@ -205,24 +283,31 @@ namespace QueryTree.ApiTests
 
         [LiveDatabaseTheory]
         [MemberData(nameof(Databases))]
-        public async Task ConnectionTest_SucceedsWithTheRightPassword_AndReportsAWrongOne(string type)
+        public async Task ConnectionTest_SucceedsWithTheRightPassword_AndReportsAWrongOne(string type, string transport)
         {
-            await SignInAsync();
+            await PrepareAsync(transport);
 
-            using (var ok = await Send(HttpMethod.Post, "/api/v1/connections/test", ConnectionBody(type)))
+            async Task AssertTest(JsonObject connection, bool expectOk, string what)
             {
-                var body = await Ok(ok);
-                Assert.True(body.GetValue<bool>("ok"), $"connection test failed: {body.ToJsonString()}");
+                using var response = await Send(HttpMethod.Post, "/api/v1/connections/test", connection);
+                var body = await Ok(response);
+                _output.WriteLine($"{what}: {body.ToJsonString()}");
+                Assert.True(body.GetValue<bool>("ok") == expectOk, $"{what}: expected ok={expectOk}, got {body.ToJsonString()}");
+                if (!expectOk) Assert.False(string.IsNullOrWhiteSpace(body["error"]?.GetValue<string>()), $"{what}: no error message");
             }
 
-            using (var wrong = await Send(HttpMethod.Post, "/api/v1/connections/test", ConnectionBody(type, password: "not-the-password")))
-            {
-                var body = await Ok(wrong);
-                Assert.False(body.GetValue<bool>("ok"));
-                Assert.False(string.IsNullOrWhiteSpace(body["error"]?.GetValue<string>()));
-            }
+            await AssertTest(ConnectionBody(type, transport), true, "right credentials");
+            await AssertTest(ConnectionBody(type, transport, password: "not-the-password"), false, "wrong database password");
 
-            int id = await CreateConnectionAsync(type);
+            // Regression: an open tunnel was reused for any request to the same database host and
+            // port, whatever its SSH credentials, so a wrong SSH password (or a key the user may not
+            // sign in with) passed the test while the right one's tunnel was still up.
+            if (transport == SshPassword)
+                await AssertTest(ConnectionBody(type, transport, sshPassword: "not-the-password"), false, "wrong SSH password");
+            if (transport == SshKey)
+                await AssertTest(ConnectionBody(type, transport, sshUsername: "tunnelpw"), false, "key not authorised for the SSH user");
+
+            int id = await CreateConnectionAsync(type, transport);
             using var status = await _client.GetAsync($"/api/v1/connections/{id}/status");
             Assert.Equal("ok", (await Ok(status)).GetValue<string>("status"));
         }
@@ -231,10 +316,10 @@ namespace QueryTree.ApiTests
 
         [LiveDatabaseTheory]
         [MemberData(nameof(Databases))]
-        public async Task Tables_ListTheSampleSchema_WithPrimaryAndForeignKeys(string type)
+        public async Task Tables_ListTheSampleSchema_WithPrimaryAndForeignKeys(string type, string transport)
         {
-            await SignInAsync();
-            int id = await CreateConnectionAsync(type);
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
             var tables = await TablesAsync(id);
             _output.WriteLine(tables.ToJsonString());
 
@@ -290,14 +375,15 @@ namespace QueryTree.ApiTests
         }
 
         /// <summary>
-        /// Every selected database. MySQL has no schemas inside a database, so its row is a no-op in
-        /// the schema test; keeping it means the theory always has data (xUnit fails a theory with
-        /// none, e.g. when only mysql is selected).
+        /// Every selected target. MySQL has no schemas inside a database, and the SSH transports add
+        /// nothing to this introspection case, so those rows are no-ops in the schema test; keeping
+        /// them means the theory always has data (xUnit fails a theory with none, e.g. when only
+        /// mysql is selected).
         /// </summary>
         public static IEnumerable<object[]> SchemaDatabases() => Databases();
 
         /// <summary>Runs SQL on a live database directly (test setup, not through QueryTree).</summary>
-        private static void Execute(string type, params string[] statements)
+        private void Execute(string type, params string[] statements)
         {
             var body = ConnectionBody(type);
             var dbType = type == "sqlserver" ? QueryTree.Enums.DatabaseType.SQLServer : QueryTree.Enums.DatabaseType.PostgreSQL;
@@ -320,9 +406,9 @@ namespace QueryTree.ApiTests
         /// </summary>
         [LiveDatabaseTheory]
         [MemberData(nameof(SchemaDatabases))]
-        public async Task Tables_WithAConstraintNameReusedInAnotherSchema_LoadAndQuery(string type)
+        public async Task Tables_WithAConstraintNameReusedInAnotherSchema_LoadAndQuery(string type, string transport)
         {
-            if (type == "mysql") return; // no schemas within a database
+            if (type == "mysql" || transport != Direct) return; // no schemas within a database; see SchemaDatabases
             await SignInAsync();
             const string schema = "qt_matrix";
             string main = type == "sqlserver" ? "dbo" : "public";
@@ -343,7 +429,7 @@ namespace QueryTree.ApiTests
                         : $"CREATE TABLE {schema}.customers (id INT PRIMARY KEY, label TEXT, owner_id INT CONSTRAINT fk_qt_owner REFERENCES public.customers (customer_id))",
                     $"INSERT INTO {schema}.customers (id, label, owner_id) VALUES (1, 'one', 2), (2, 'two', 3)");
 
-                int id = await CreateConnectionAsync(type);
+                int id = await CreateConnectionAsync(type, transport);
                 var tables = await TablesAsync(id);
                 _output.WriteLine(tables.ToJsonString());
 
@@ -389,10 +475,10 @@ namespace QueryTree.ApiTests
 
         [LiveDatabaseTheory]
         [MemberData(nameof(Databases))]
-        public async Task SavedReport_JoinFilterSummarise_ReturnsTheExpectedRows(string type)
+        public async Task SavedReport_JoinFilterSummarise_ReturnsTheExpectedRows(string type, string transport)
         {
-            await SignInAsync();
-            int id = await CreateConnectionAsync(type);
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
             var tables = await TablesAsync(id);
 
             // Shipped orders per customer country: number of orders and their total value.
@@ -432,10 +518,10 @@ namespace QueryTree.ApiTests
 
         [LiveDatabaseTheory]
         [MemberData(nameof(Databases))]
-        public async Task Preview_NumericFilter_MonthlySummary_WithAverageAndMedian(string type)
+        public async Task Preview_NumericFilter_MonthlySummary_WithAverageAndMedian(string type, string transport)
         {
-            await SignInAsync();
-            int id = await CreateConnectionAsync(type);
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
             var tables = await TablesAsync(id);
 
             // US orders over 250 by month: count, average and median order value.
@@ -492,8 +578,8 @@ namespace QueryTree.ApiTests
 
     /// <summary>
     /// A theory that only runs when <c>QUERYTREE_LIVE_DB_TESTS</c> is set: <c>1</c>, <c>true</c> or
-    /// <c>all</c> for every database, or a comma list of connection types (<c>sqlserver</c>,
-    /// <c>postgresql</c>, <c>mysql</c>) to run only those.
+    /// <c>all</c> for every target, or a comma list to run only some
+    /// (<see cref="RealDatabaseMatrixApiTests.Targets"/>).
     /// </summary>
     public sealed class LiveDatabaseTheoryAttribute : TheoryAttribute
     {

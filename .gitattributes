@@ -1,0 +1,5 @@
+# Scripts and files copied into Linux containers keep LF line endings on Windows checkouts
+# (core.autocrlf would give them CRLF, and "#!/bin/sh\r" does not run).
+*.sh text eol=lf
+docker/ssh-bastion/** text eol=lf
+docker/seed/** text eol=lf

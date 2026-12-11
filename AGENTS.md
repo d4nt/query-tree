@@ -140,7 +140,7 @@ cd Web/Client && npm run build:deploy && cd ../.. && dotnet run --project ./Web
 
 # Build a release binary
 dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist
-# Run it: dotnet dist/QueryTree.dll
+# Run it from the publish folder (templates and the SPA are found relative to it): cd dist && dotnet QueryTree.dll
 
 # Run the test suites
 dotnet test ./Tests/Tests.csproj      # engine unit tests
@@ -161,7 +161,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - The default data store is a SQLite file `querytree.db` in the working directory; the Hangfire connection string must retain its trailing `;` (see comment in `appsettings.json`).
 - Local settings overrides go in `Web/usersettings.json` (git-ignored) or environment variables.
 - README and `docs/` screenshots live in `docs/images/` (taken from the running SPA against the seeded compose PostgreSQL); retake them when a pictured page changes.
-- `EmailTemplates/` is copied separately in the Docker image and is expected at the app root at runtime.
+- `EmailTemplates/` ships with `dotnet publish` (a `Content` item in `QueryTree.csproj`) and is expected at the app root at runtime.
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
 - The React SPA is the only UI. The old jQuery/Razor UI (`/legacy/...`, `/Account/...`, the pre-v1 `/api/...` endpoints) has been removed; every controller action is an `/api/v1` route (`ApiPlumbingTests.EveryControllerAction_IsAnApiV1Route`). Identity's cookie redirects point at SPA routes (`/login?returnUrl=`, `/`).
 - Saved report definitions are the Engine's node JSON. Reports saved by the old jQuery builder must keep loading, so the SPA keeps its shape: canvas positions use the old `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine). Definitions carry a top-level `SchemaVersion` (missing = 1; `Engine/QuerySchema.cs`): when an engine change alters saved settings, append an upgrade step there with fixtures of real reports (`Tests/QuerySchemaTests.cs`) and bump `SCHEMA_VERSION` in `src/lib/graph.ts`; the API serves and saves the current version (docs/api.md, *Query definition*).

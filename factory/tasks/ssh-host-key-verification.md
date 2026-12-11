@@ -6,6 +6,7 @@ initiative: engine-review
 use_case: "Connect a database"
 phase: 4
 tags: [security, ssh]
+decisions: [ssh-host-key-trust]
 created: 2026-12-11
 ---
 
@@ -22,3 +23,4 @@ Found while building `real-database-matrix-ssh`. `SSHProxy.GetSshClient` (Web/Ma
 ## Notes
 
 - 2026-12-11: created from findings on `real-database-matrix-ssh`.
+- 2026-12-11: needs a product decision on how a host key is trusted; written up as `factory/decisions/ssh-host-key-trust.md` (open, awaiting the maintainer). Task stays `todo`.

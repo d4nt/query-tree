@@ -1,12 +1,14 @@
 ---
 title: "Real-database matrix over SSH tunnels (password and key auth)"
-status: todo
+status: in-progress
 priority: p2
 initiative: engine-review
 use_case: "Connect a database"
 phase: 4
 depends_on: [ssh-bastion-test-fixture,real-database-matrix-plain]
+branch: task/real-database-matrix-ssh
 created: 2026-12-07
+updated: 2026-12-11
 ---
 
 ## Context
@@ -23,3 +25,4 @@ Part of `real-database-test-matrix`. Repeat the plain matrix through the SSH bas
 ## Notes
 
 - 2026-12-07: created by splitting `real-database-test-matrix` (too big for one PR; the scheduled run had no Docker daemon to verify it).
+- 2026-12-11: started on `task/real-database-matrix-ssh`.

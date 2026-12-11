@@ -27,7 +27,7 @@
 
     <!-- Pin Microsoft.Bcl.Cryptography to the patched 10.0.16: Microsoft.Data.SqlClient 8.0.0 pulls 10.0.15,
          which is vulnerable to CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). Drop once SqlClient depends on >= 10.0.16. -->
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 
     <!-- Pin Dapper to 2.x (latest): Hangfire.SQLite 1.4.2 transitively pulls Dapper 1.50.2,
          which depends on vulnerable System.Data.SqlClient 4.1.0. Dapper 2.x is API-compatible and drops that dependency. -->

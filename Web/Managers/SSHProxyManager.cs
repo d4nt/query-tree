@@ -42,7 +42,7 @@ namespace QueryTree.Managers
             }
         }
 
-        private static bool TryAcquireExistingProxy(string server, int port, out SSHProxy proxy)
+        private static bool TryAcquireExistingProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, out SSHProxy proxy)
         {
             proxy = null;
 
@@ -51,7 +51,7 @@ namespace QueryTree.Managers
                 lock (_lock)
                 {
                     // try to reuse an existing proxy
-                    var validProxies = _proxies.Where(p => p.Server == server && p.Port == port).ToList();
+                    var validProxies = _proxies.Where(p => p.Matches(server, port, sshServer, sshPort, credentials)).ToList();
 
                     foreach (var validProxy in validProxies)
                     {
@@ -87,7 +87,7 @@ namespace QueryTree.Managers
 
             SSHProxy proxy = null;
 
-            if (TryAcquireExistingProxy(server, port, out proxy))
+            if (TryAcquireExistingProxy(server, port, sshServer, sshPort, credentials, out proxy))
             {
                 UseProxy(proxy, action);
                 return true;

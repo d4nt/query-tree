@@ -248,6 +248,46 @@ namespace QueryTree.ApiTests
             Assert.NotNull(credentials.PrivateKeyFile);
         }
 
+        /// <summary>
+        /// Regression (found by the live SSH matrix): an open tunnel was reused for any request to
+        /// the same database host and port, so a wrong SSH password, another user name or another
+        /// key passed the connection test while someone's tunnel was up.
+        /// </summary>
+        [Fact]
+        public void SshTunnel_IsOnlyReused_ForTheSameSshHostAndCredentials()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var passwords = scope.ServiceProvider.GetRequiredService<IPasswordManager>();
+            string Pem()
+            {
+                using var rsa = System.Security.Cryptography.RSA.Create(2048);
+                return Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(rsa.ExportRSAPrivateKeyPem()));
+            }
+            passwords.SetSecret(SecretKeys.SshKeyFile(501), Pem());
+            passwords.SetSecret(SecretKeys.SshKeyFile(502), Pem());
+            SshProxyCredentials Pw(string user, string password) => new(passwords, user, password);
+            SshProxyCredentials Key(string user, int keyId) => new(passwords, user, new SshKeyFile { Id = keyId });
+
+            var tunnel = new SSHProxy("db", 5432, "bastion", 22, Pw("tunnel", "right"));
+            Assert.True(tunnel.Matches("db", 5432, "bastion", 22, Pw("tunnel", "right")));
+            Assert.False(tunnel.Matches("db", 5432, "bastion", 22, Pw("tunnel", "wrong")));
+            Assert.False(tunnel.Matches("db", 5432, "bastion", 22, Pw("other", "right")));
+            Assert.False(tunnel.Matches("db", 5432, "other-bastion", 22, Pw("tunnel", "right")));
+            Assert.False(tunnel.Matches("db", 5432, "bastion", 2222, Pw("tunnel", "right")));
+            Assert.False(tunnel.Matches("db", 5433, "bastion", 22, Pw("tunnel", "right")));
+            Assert.False(tunnel.Matches("db", 5432, "bastion", 22, Key("tunnel", 501)));
+
+            var keyTunnel = new SSHProxy("db", 5432, "bastion", 22, Key("tunnel", 501));
+            Assert.True(keyTunnel.Matches("db", 5432, "bastion", 22, Key("tunnel", 501)));
+            Assert.False(keyTunnel.Matches("db", 5432, "bastion", 22, Key("tunnel", 502)));
+            Assert.False(keyTunnel.Matches("db", 5432, "bastion", 22, Key("other", 501)));
+
+            // a saved connection's stored credentials match the same ones typed into the form
+            passwords.SetSecret(SecretKeys.SshPassword(77), "right");
+            var saved = new DatabaseConnection { DatabaseConnectionID = 77, UseSsh = true, SshUsername = "tunnel" };
+            Assert.True(tunnel.Matches("db", 5432, "bastion", 22, new SshProxyCredentials(passwords, saved)));
+        }
+
         [Fact]
         public async Task TurningSshOff_DeletesTheStoredSshPassword()
         {

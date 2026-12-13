@@ -1,11 +1,13 @@
 ---
 title: "Legacy upgrade check on SQL Server"
-status: todo
+status: in-progress
 priority: p2
 initiative: release
 phase: 5
 depends_on: [migration-guide]
+branch: task/legacy-upgrade-sql-server-check
 created: 2026-12-10
+updated: 2026-12-13
 ---
 
 ## Context
@@ -21,3 +23,4 @@ created: 2026-12-10
 ## Notes
 
 - 2026-12-10: created.
+- 2026-12-13: started on branch `task/legacy-upgrade-sql-server-check`.

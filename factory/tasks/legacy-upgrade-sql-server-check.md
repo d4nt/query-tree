@@ -6,7 +6,7 @@ initiative: release
 phase: 5
 depends_on: [migration-guide]
 branch: task/legacy-upgrade-sql-server-check
-pr:
+pr: 61
 created: 2026-12-10
 updated: 2026-12-13
 ---

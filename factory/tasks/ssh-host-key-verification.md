@@ -8,6 +8,7 @@ phase: 4
 tags: [security, ssh]
 decisions: [ssh-host-key-trust]
 branch: task/ssh-host-key-verification
+pr: 60
 created: 2026-12-11
 updated: 2026-12-13
 ---

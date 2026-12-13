@@ -88,6 +88,7 @@ docker compose up -d --build
 | SQL Server   | localhost:1433   | `sa` / `QueryTree!dev`    |
 | PostgreSQL   | localhost:5432   | `querytree` / `querytree` (database `querytree`) |
 | MySQL        | localhost:3306   | `querytree` / `querytree` (database `querytree`) |
+| QueryTree in a sub-folder behind nginx (`--profile proxy`) | http://localhost:8088/reports/ | — (own accounts) |
 
 Each database gets the same small **sample sales schema** (`customers`, `products`,
 `orders`, `order_items` with foreign keys and deterministic data) from `docker/seed/`.

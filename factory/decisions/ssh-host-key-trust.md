@@ -1,8 +1,9 @@
 ---
 title: "How to trust an SSH server's host key"
-status: open
+status: decided
 tasks: [ssh-host-key-verification]
 created: 2026-12-11
+decided: 2026-12-13
 ---
 
 ## Context
@@ -36,4 +37,13 @@ on later.
 
 ## Decision
 
-(open)
+Option 1, trust on first use, chosen by the maintainer on 2026-12-13 (the recommendation). The first
+successful connection stores the SSH server's fingerprint on the connection; later connections that
+present a different key are refused with a clear error. The fingerprint is shown on the connection
+page and in the API, with a "Reset trusted key" action. Existing SSH connections are pinned on their
+next successful connect, so upgrades break nothing. Option 3 (confirm the fingerprint during "Test
+connection") may be layered on later.
+
+## Notes
+
+- 2026-12-13: decided (option 1) by the maintainer.

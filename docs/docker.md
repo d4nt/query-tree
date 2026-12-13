@@ -27,10 +27,10 @@ updates for them.
 |---|---|---|
 | React UI | `node:26-alpine` (Node 26.15) | no (only the built files, 2.4 MB) |
 | .NET build | `mcr.microsoft.com/dotnet/sdk:10.0` | no |
-| Runtime | `mcr.microsoft.com/dotnet/aspnet:10.0` (Ubuntu 24.04, ASP.NET Core 10.0.16) | yes: 351 MB |
+| Runtime | `mcr.microsoft.com/dotnet/aspnet:10.0` (Ubuntu 24.04, ASP.NET Core 10.0.16) | yes (351 MB on disk, 100 MB compressed) |
 
-The finished image is **461 MB** (about 133 MB compressed): the `aspnet:10.0` base plus 77 MB of
-QueryTree.
+The finished image is **461 MB** on disk (about 133 MB compressed). The `aspnet:10.0` base is
+351 MB of that (100 MB compressed); QueryTree's own layers add the rest.
 
 ## Run it
 

@@ -71,3 +71,4 @@ location, `EmailTemplates/` at the app root) hasn't been re-checked end to end.
   line `Cannot load library libgssapi_krb5.so.2` on PostgreSQL connections is harmless and noted in
   docs/docker.md. The SSH-tunnel connection itself wasn't exercised in the container (key upload and
   persistence only), and the build ran only on linux/amd64.
+- 2026-12-13: answered D1: docs/docker.md size figures now on one basis (disk: 461 MB image, 351 MB base; compressed: 133 / 100 MB).

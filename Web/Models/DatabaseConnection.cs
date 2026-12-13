@@ -48,6 +48,14 @@ namespace QueryTree.Models
 
         public virtual SshKeyFile SshKeyFile { get; set; }
 
+        /// <summary>
+        /// The SSH server's host key fingerprint trusted for this connection ("SHA256:" + unpadded
+        /// base64), recorded on the first successful tunnel (trust on first use). Null until then,
+        /// or after a user resets it. A tunnel whose server presents a different key is refused.
+        /// </summary>
+        [Display(Name = "SSH Host Key Fingerprint")]
+        public string SshHostKeyFingerprint { get; set; }
+
         [Required]
         [Display(Name = "Database Name")]
         public string DatabaseName { get; set; }

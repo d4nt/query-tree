@@ -115,7 +115,8 @@ SQL Server and PostgreSQL), and join + filter + summarise reports (saved and pre
 whose rows are checked against values computed from the seed. PostgreSQL and MySQL are
 also reached through the [SSH bastion](#ssh-bastion-testing-ssh-tunnels), once with a
 password and once with a key file uploaded through `/api/v1/ssh-keys` (the same tests, plus
-a wrong SSH password / an SSH user the key isn't authorised for). They are **skipped**
+a wrong SSH password / an SSH user the key isn't authorised for, and the host key trusted on
+first use, then refused once the connection trusts a different one). They are **skipped**
 unless `QUERYTREE_LIVE_DB_TESTS` is set, so a plain `dotnet test` needs no database.
 
 ```sh
@@ -159,7 +160,9 @@ it, or the keys, in production.**
   `docker/ssh-bastion/keys/bastion_test_key` (private, git-ignored) and the `.pub` the container
   installs. If the service is already running, `docker compose restart ssh-bastion` afterwards.
 - The host key changes when the image is rebuilt; if `ssh` then refuses to connect, run
-  `ssh-keygen -R '[localhost]:2222'`.
+  `ssh-keygen -R '[localhost]:2222'`. QueryTree connections to it then refuse it the same way:
+  use **Reset trusted key** on the database's Details tab (each test run creates fresh
+  connections, so the live tests aren't affected).
 
 Check the tunnel (database host/port are the compose service names, as seen from the bastion):
 

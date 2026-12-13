@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -178,6 +181,115 @@ namespace QueryTree.ApiTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var result = await response.Content.ReadFromJsonAsync<JsonObject>();
             Assert.Equal("error", result.GetValue<string>("status"));
+        }
+
+        private async Task<JsonObject> SendJsonAsync(HttpMethod method, string url, JsonNode body, HttpStatusCode expected)
+        {
+            var request = new HttpRequestMessage(method, url);
+            if (body != null) request.Content = JsonContent.Create(body);
+            using var response = await _client.SendAsync(TestingAuth.WithToken(request, _token));
+            string text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == expected, $"{method} {url}: expected {(int)expected}, got {(int)response.StatusCode}: {text}");
+            return JsonNode.Parse(text) as JsonObject;
+        }
+
+        private static JsonObject SshConnectionBody(string sshServer, int sshPort = 22)
+        {
+            var body = ConnectionBody("Tunnelled");
+            body["useSsh"] = true;
+            body["sshServer"] = sshServer;
+            body["sshPort"] = sshPort;
+            body["sshUsername"] = "tunnel";
+            body["sshPassword"] = "tunnel-pw";
+            return body;
+        }
+
+        private string StoredFingerprint(int id) =>
+            _factory.WithDb(db => db.DatabaseConnections.Single(c => c.DatabaseConnectionID == id).SshHostKeyFingerprint);
+
+        private void Pin(int id, string fingerprint) =>
+            _factory.WithDb(db => db.DatabaseConnections.Single(c => c.DatabaseConnectionID == id).SshHostKeyFingerprint = fingerprint);
+
+        [Fact]
+        public async Task SshHostKey_IsShown_AndResetForgetsIt()
+        {
+            await EnsureAuthAsync();
+            const string pinned = "SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0";
+
+            var created = await SendJsonAsync(HttpMethod.Post, "/api/v1/connections", SshConnectionBody("bastion.example.com"), HttpStatusCode.Created);
+            int id = created.GetValue<int>("id");
+            Assert.True(created.ContainsKey("sshHostKeyFingerprint"));
+            Assert.Null(created["sshHostKeyFingerprint"]); // nothing trusted until the first tunnel
+
+            Pin(id, pinned); // as the first successful tunnel would
+            var detail = await SendJsonAsync(HttpMethod.Get, $"/api/v1/connections/{id}", null, HttpStatusCode.OK);
+            Assert.Equal(pinned, detail.GetValue<string>("sshHostKeyFingerprint"));
+
+            var reset = await SendJsonAsync(HttpMethod.Delete, $"/api/v1/connections/{id}/ssh-host-key", null, HttpStatusCode.OK);
+            Assert.Equal(id, reset.GetValue<int>("id"));
+            Assert.Null(reset["sshHostKeyFingerprint"]);
+            Assert.Null(StoredFingerprint(id));
+
+            // resetting again is harmless; an unknown connection is a 404
+            await SendJsonAsync(HttpMethod.Delete, $"/api/v1/connections/{id}/ssh-host-key", null, HttpStatusCode.OK);
+            await SendJsonAsync(HttpMethod.Delete, "/api/v1/connections/999999/ssh-host-key", null, HttpStatusCode.NotFound);
+        }
+
+        [Fact]
+        public async Task SshHostKey_IsKeptOnEdits_ButForgottenWhenTheSshServerChanges()
+        {
+            await EnsureAuthAsync();
+            const string pinned = "SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0";
+            int id = (await SendJsonAsync(HttpMethod.Post, "/api/v1/connections", SshConnectionBody("bastion.example.com"), HttpStatusCode.Created)).GetValue<int>("id");
+
+            Pin(id, pinned);
+            var renamed = SshConnectionBody("BASTION.example.com");
+            renamed["name"] = "Renamed";
+            renamed.Remove("sshPassword");
+            Assert.Equal(pinned, (await SendJsonAsync(HttpMethod.Put, $"/api/v1/connections/{id}", renamed, HttpStatusCode.OK)).GetValue<string>("sshHostKeyFingerprint"));
+            Assert.Equal(pinned, StoredFingerprint(id));
+
+            await SendJsonAsync(HttpMethod.Put, $"/api/v1/connections/{id}", SshConnectionBody("bastion.example.com", 2222), HttpStatusCode.OK);
+            Assert.Null(StoredFingerprint(id));
+
+            Pin(id, pinned);
+            await SendJsonAsync(HttpMethod.Put, $"/api/v1/connections/{id}", SshConnectionBody("other-bastion.example.com", 2222), HttpStatusCode.OK);
+            Assert.Null(StoredFingerprint(id));
+
+            Pin(id, pinned);
+            var direct = await SendJsonAsync(HttpMethod.Put, $"/api/v1/connections/{id}", ConnectionBody("Direct"), HttpStatusCode.OK);
+            Assert.Null(direct["sshHostKeyFingerprint"]);
+            Assert.Null(StoredFingerprint(id));
+        }
+
+        [Fact]
+        public async Task SshHostKey_IsRecordedOnFirstUse_AndNeverOverwritten()
+        {
+            await EnsureAuthAsync();
+            int id = (await SendJsonAsync(HttpMethod.Post, "/api/v1/connections", SshConnectionBody("bastion.example.com"), HttpStatusCode.Created)).GetValue<int>("id");
+            QueryTree.Models.DatabaseConnection Load() => _factory.WithDb(db => db.DatabaseConnections.AsNoTracking().Single(c => c.DatabaseConnectionID == id));
+
+            using var scope = _factory.Services.CreateScope();
+            var dbManager = scope.ServiceProvider.GetRequiredService<QueryTree.Managers.DbManager>();
+
+            // What TryUseDbConnection does after a tunnel accepted the server's key on first use.
+            var loaded = Load();
+            dbManager.RecordSshHostKey(loaded, "SHA256:first");
+            Assert.Equal("SHA256:first", loaded.SshHostKeyFingerprint);
+            Assert.Equal("SHA256:first", StoredFingerprint(id));
+
+            // A racing first use never replaces the key already trusted.
+            var stale = Load();
+            stale.SshHostKeyFingerprint = null; // loaded before the first use was recorded
+            dbManager.RecordSshHostKey(stale, "SHA256:second");
+            Assert.Equal("SHA256:first", StoredFingerprint(id));
+
+            // Nor does a tunnel opened before the connection was pointed at another SSH server.
+            await SendJsonAsync(HttpMethod.Delete, $"/api/v1/connections/{id}/ssh-host-key", null, HttpStatusCode.OK);
+            var before = Load();
+            await SendJsonAsync(HttpMethod.Put, $"/api/v1/connections/{id}", SshConnectionBody("new-bastion.example.com"), HttpStatusCode.OK);
+            dbManager.RecordSshHostKey(before, "SHA256:old-server");
+            Assert.Null(StoredFingerprint(id));
         }
 
         [Fact]

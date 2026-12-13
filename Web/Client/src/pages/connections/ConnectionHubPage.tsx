@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints, errorMessage } from '../../lib/api';
-import { accessChanged, qk, reportDeleted, useConnection, useConnectionStatus, useReports, useTables } from '../../lib/queries';
+import { accessChanged, connectionChanged, qk, reportDeleted, useConnection, useConnectionStatus, useReports, useTables } from '../../lib/queries';
 import type { AccessType, Connection, ConnectionUser, Query, Table } from '../../lib/types';
 import { useApp, usePageTitle, useSession } from '../../state/session';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
@@ -366,6 +366,17 @@ function ReportsTab({ connection }: { connection: Connection }) {
 
 function DetailsTab({ connection: c }: { connection: Connection }) {
   const t = dbType(c.type);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [confirmReset, setConfirmReset] = useState(false);
+  const reset = useMutation({
+    mutationFn: () => endpoints.resetSshHostKey(c.id),
+    onSuccess: () => {
+      connectionChanged(qc, c.id);
+      toast('Trusted SSH host key reset');
+      setConfirmReset(false);
+    },
+  });
   return (
     <div className="grid grid-2" style={{ alignItems: 'start' }}>
       <div className="card card-pad">
@@ -392,6 +403,23 @@ function DetailsTab({ connection: c }: { connection: Connection }) {
                   ['SSH server', <span className="mono">{`${c.sshServer}:${c.sshPort}`}</span>],
                   ['SSH username', <span className="mono">{c.sshUsername}</span>],
                   ['Authentication', c.useSshKey ? 'Private key file' : 'Password (stored encrypted)'],
+                  [
+                    'Host key',
+                    <div>
+                      {c.sshHostKeyFingerprint ? (
+                        <span className="mono" style={{ wordBreak: 'break-all' }}>{c.sshHostKeyFingerprint}</span>
+                      ) : (
+                        <span className="faint">Not trusted yet · recorded on the next connection</span>
+                      )}
+                      {c.sshHostKeyFingerprint && c.permissions.canModifyDatabase && (
+                        <div style={{ marginTop: 6 }}>
+                          <Button size="sm" onClick={() => setConfirmReset(true)}>
+                            Reset trusted key
+                          </Button>
+                        </div>
+                      )}
+                    </div>,
+                  ],
                 ] as [string, React.ReactNode][])
               : []),
             ['Organisation', c.organisationName ?? '—'],
@@ -400,6 +428,22 @@ function DetailsTab({ connection: c }: { connection: Connection }) {
           ]}
         />
       </div>
+      {confirmReset && (
+        <ConfirmDialog
+          title="Reset the trusted SSH host key?"
+          message={
+            <>
+              QueryTree refuses an SSH server whose host key differs from the trusted one. Reset only if you know the server&apos;s key
+              changed: the next connection will trust whatever key the server presents.
+            </>
+          }
+          confirmLabel="Reset trusted key"
+          loading={reset.isPending}
+          error={reset.error}
+          onConfirm={() => reset.mutate()}
+          onClose={() => setConfirmReset(false)}
+        />
+      )}
     </div>
   );
 }

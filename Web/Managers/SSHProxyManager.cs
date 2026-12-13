@@ -42,7 +42,7 @@ namespace QueryTree.Managers
             }
         }
 
-        private static bool TryAcquireExistingProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, out SSHProxy proxy)
+        private static bool TryAcquireExistingProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, out SSHProxy proxy)
         {
             proxy = null;
 
@@ -51,7 +51,7 @@ namespace QueryTree.Managers
                 lock (_lock)
                 {
                     // try to reuse an existing proxy
-                    var validProxies = _proxies.Where(p => p.Matches(server, port, sshServer, sshPort, credentials)).ToList();
+                    var validProxies = _proxies.Where(p => p.Matches(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint)).ToList();
 
                     foreach (var validProxy in validProxies)
                     {
@@ -68,18 +68,20 @@ namespace QueryTree.Managers
             return false;
         }
         
-        public static bool TryUseProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, DatabaseConnection connection, Action<SSHProxy> action, out string error)
-        {
-            return TryUseProxy(server, port, sshServer, sshPort, credentials, action, out error);
-        }
-
         public static bool TryUseProxy(IPasswordManager passwordManager, DatabaseConnection connection, Action<SSHProxy> action, out string error)
         {
             SshProxyCredentials credentials = new SshProxyCredentials(passwordManager, connection);
-            return TryUseProxy(connection.Server, connection.Port, connection.SshServer, connection.SshPort.GetValueOrDefault(22), credentials, action, out error);
+            return TryUseProxy(connection.Server, connection.Port, connection.SshServer, connection.SshPort.GetValueOrDefault(22), credentials, connection.SshHostKeyFingerprint, action, out error);
         }
 
-        public static bool TryUseProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, Action<SSHProxy> action, out string error)
+        /// <summary>
+        /// Runs <paramref name="action"/> through a tunnel to <paramref name="server"/>:<paramref name="port"/>
+        /// via the SSH server, reusing an open one when it matches. The SSH server must present
+        /// the key <paramref name="trustedHostKeyFingerprint"/> names; when that is null, any key
+        /// is accepted (trust on first use) and <see cref="SSHProxy.HostKeyFingerprint"/> tells
+        /// the action which one, for the caller to record.
+        /// </summary>
+        public static bool TryUseProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, Action<SSHProxy> action, out string error)
         {
             error = null;
 
@@ -87,14 +89,14 @@ namespace QueryTree.Managers
 
             SSHProxy proxy = null;
 
-            if (TryAcquireExistingProxy(server, port, sshServer, sshPort, credentials, out proxy))
+            if (TryAcquireExistingProxy(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint, out proxy))
             {
                 UseProxy(proxy, action);
                 return true;
             }
             else 
             {
-                proxy = new SSHProxy(server, port, sshServer, sshPort, credentials);
+                proxy = new SSHProxy(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint);
 
                 lock (_lock)
                 {

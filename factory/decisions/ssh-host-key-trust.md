@@ -1,6 +1,6 @@
 ---
 title: "How to trust an SSH server's host key"
-status: decided
+status: implemented
 tasks: [ssh-host-key-verification]
 created: 2026-12-11
 decided: 2026-12-13
@@ -44,6 +44,25 @@ page and in the API, with a "Reset trusted key" action. Existing SSH connections
 next successful connect, so upgrades break nothing. Option 3 (confirm the fingerprint during "Test
 connection") may be layered on later.
 
+## Consequences
+
+- `DatabaseConnections` has a nullable `SshHostKeyFingerprint` column (migration
+  `SshHostKeyFingerprint`); it is `SHA256:` plus the unpadded base64 of the host key's SHA-256, as
+  `ssh-keygen -lf` prints it.
+- `SSHProxy` checks the key in `HostKeyReceived` (logic in `Web/Managers/SshHostKeyTrust.cs`):
+  nothing trusted accepts any key and `DbManager` records it on the connection; a stored key must
+  match, otherwise the tunnel is refused before authentication with an error naming both
+  fingerprints. Open tunnels are only shared with requests trusting the key they accepted.
+- The fingerprint is shown in the API (`sshHostKeyFingerprint`) and on the database's Details tab;
+  `DELETE /api/v1/connections/{id}/ssh-host-key` (admins) and "Reset trusted key" forget it.
+  Changing the SSH server or port, or turning SSH off, forgets it too.
+- Existing SSH connections (including upgraded legacy installs) are pinned on their next
+  successful connection. The first connection remains unprotected, as chosen.
+- `POST /connections/test` checks the stored key for a saved connection with an unchanged SSH
+  server, and records nothing. Option 3 (confirm the key during Test connection) is task
+  `ssh-host-key-confirm-on-test`.
+
 ## Notes
 
 - 2026-12-13: decided (option 1) by the maintainer.
+- 2026-12-13: implemented by `ssh-host-key-verification`.

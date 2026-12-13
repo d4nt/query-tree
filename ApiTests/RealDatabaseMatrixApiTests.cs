@@ -85,6 +85,13 @@ namespace QueryTree.ApiTests
 
         public static IEnumerable<object[]> Databases() => Targets().Select(t => new object[] { t.Type, t.Transport });
 
+        /// <summary>The selected SSH targets (one null placeholder when none is selected, so the theory still has data).</summary>
+        public static IEnumerable<object[]> SshDatabases()
+        {
+            var ssh = Targets().Where(t => t.Transport != Direct).Select(t => new object[] { t.Type, t.Transport }).ToList();
+            return ssh.Count > 0 ? ssh : new List<object[]> { new object[] { null, null } };
+        }
+
         /// <summary>
         /// The docker-compose.yml services; host and ports can be overridden by environment
         /// variables. Over SSH the app connects to the bastion, and the database host is the
@@ -310,6 +317,65 @@ namespace QueryTree.ApiTests
             int id = await CreateConnectionAsync(type, transport);
             using var status = await _client.GetAsync($"/api/v1/connections/{id}/status");
             Assert.Equal("ok", (await Ok(status)).GetValue<string>("status"));
+        }
+
+        // ------------------------------------------------------------------ SSH host key
+
+        /// <summary>
+        /// Trust on first use: the first tunnel records the bastion's host key; a connection that
+        /// trusts another key (as after the bastion's image is rebuilt with a new one) is refused
+        /// with a message naming both; resetting the trusted key lets it connect and re-pin.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(SshDatabases))]
+        public async Task SshTunnel_TrustsTheHostKeyOnFirstUse_AndRefusesAChangedOne(string type, string transport)
+        {
+            if (type == null) return; // no SSH target selected
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+
+            async Task<string> Fingerprint()
+            {
+                using var detail = await _client.GetAsync($"/api/v1/connections/{id}");
+                return (await Ok(detail))["sshHostKeyFingerprint"]?.GetValue<string>();
+            }
+            async Task<string> Status()
+            {
+                using var status = await _client.GetAsync($"/api/v1/connections/{id}/status");
+                return (await Ok(status)).GetValue<string>("status");
+            }
+
+            Assert.Null(await Fingerprint());
+            Assert.Equal("ok", await Status());
+            string pinned = await Fingerprint();
+            _output.WriteLine($"pinned {pinned}");
+            Assert.StartsWith("SHA256:", pinned);
+            Assert.Equal("ok", await Status());
+            Assert.Equal(pinned, await Fingerprint());
+
+            // The server "changes" its key: the connection now trusts a different one.
+            const string other = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+            _factory.WithDb(db => db.DatabaseConnections.Single(c => c.DatabaseConnectionID == id).SshHostKeyFingerprint = other);
+            Assert.Equal("error", await Status());
+            Assert.Equal(other, await Fingerprint());
+
+            var testBody = ConnectionBody(type, transport);
+            testBody["connectionId"] = id;
+            using (var test = await Send(HttpMethod.Post, "/api/v1/connections/test", testBody))
+            {
+                var result = await Ok(test);
+                _output.WriteLine(result.ToJsonString());
+                Assert.False(result.GetValue<bool>("ok"));
+                string error = result["error"]!.GetValue<string>();
+                Assert.Contains("host key has changed", error);
+                Assert.Contains(pinned, error);
+                Assert.Contains(other, error);
+            }
+
+            using (var reset = await Send(HttpMethod.Delete, $"/api/v1/connections/{id}/ssh-host-key", null))
+                Assert.Null((await Ok(reset))["sshHostKeyFingerprint"]);
+            Assert.Equal("ok", await Status());
+            Assert.Equal(pinned, await Fingerprint());
         }
 
         // ------------------------------------------------------------------ introspection

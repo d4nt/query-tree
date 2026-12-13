@@ -71,7 +71,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
     tests/unit/        # node:test unit tests for lib/graph.ts + lib/sql.ts
     e2e/               # Playwright critical-flow tests
   Managers/            # Business logic: DbManager (SQL generation & execution),
-                       #   SSHProxy (SSH tunneling), PasswordManager (AES-GCM),
+                       #   SSHProxy (SSH tunneling; host key trust on first use via SshHostKeyTrust), PasswordManager (AES-GCM),
                        #   ScheduledEmailManager, ScheduleManager (Hangfire jobs),
                        #   OrganisationInviteManager (invite emails),
                        #   DatabaseAccessManager (invite, grant/revoke, member access, remove),
@@ -82,7 +82,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...;
                        #   LegacySchemaUpgrade (startup bridge for pre-2026 databases, docs/upgrading.md);
                        #   plus DbModel/DbTable/DbColumn (introspected schema) and QueryResponse
-  Migrations/          # EF Core migrations (single Initial migration)
+  Migrations/          # EF Core migrations (Initial, then additive ones such as SshHostKeyFingerprint)
   Services/            # Email sending (MailKit) services
   wwwroot/             # favicon.ico + images/querytree_logo.png (default SystemLogo); the SPA
                        #   build (index.html + assets/) is copied here by `npm run build:deploy`

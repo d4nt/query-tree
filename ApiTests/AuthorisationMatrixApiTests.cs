@@ -143,6 +143,8 @@ namespace QueryTree.ApiTests
             new("DELETE", "/api/v1/connections/{id:int}", w => $"/api/v1/connections/{w.ConnectionId}", NoBody, E(401, 404, 404, 404, 204, 204, 404)),
             // Testing a saved connection can use its stored password: admins only.
             new("POST", "/api/v1/connections/test", _ => "/api/v1/connections/test", w => ConnectionBody(w.ConnectionId), E(401, 404, 404, 404, 200, 200, 404)),
+            // Forgetting the trusted SSH host key changes what the tunnel accepts: admins only.
+            new("DELETE", "/api/v1/connections/{id:int}/ssh-host-key", w => $"/api/v1/connections/{w.ConnectionId}/ssh-host-key", NoBody, E(401, 404, 404, 404, 200, 200, 404)),
             new("GET", "/api/v1/connections/{id:int}/status", w => $"/api/v1/connections/{w.ConnectionId}/status", NoBody, E(401, 404, 200, 200, 200, 200, 404)),
             new("GET", "/api/v1/connections/{id:int}/tables", w => $"/api/v1/connections/{w.ConnectionId}/tables", NoBody, E(401, 404, 200, 200, 200, 200, 404)),
             new("GET", "/api/v1/connections/{id:int}/queries", w => $"/api/v1/connections/{w.ConnectionId}/queries", NoBody, E(401, 404, 200, 200, 200, 200, 404)),

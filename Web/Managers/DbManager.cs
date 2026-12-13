@@ -11,6 +11,8 @@ using Microsoft.Extensions.Caching.Memory;
 using QueryTree.Enums;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 
 namespace QueryTree.Managers
@@ -21,13 +23,17 @@ namespace QueryTree.Managers
         private IMemoryCache _cache;
         private IConfiguration _config;
         private readonly ILogger _logger;
+        private readonly IServiceScopeFactory _scopeFactory;
 
-        public DbManager(IPasswordManager passwordManager, IMemoryCache cache, IConfiguration config, ILoggerFactory loggerFactory)
+        /// <param name="scopeFactory">Used to record a connection's SSH host key on first use
+        /// (trust on first use); without it the key is only set on the in-memory connection.</param>
+        public DbManager(IPasswordManager passwordManager, IMemoryCache cache, IConfiguration config, ILoggerFactory loggerFactory, IServiceScopeFactory scopeFactory = null)
         {
             _passwordManager = passwordManager;
             _cache = cache;
             _config = config;
             _logger = loggerFactory.CreateLogger<DbManager>();
+            _scopeFactory = scopeFactory;
         }
 
         private DbTable GetDbTable(DatabaseType type, DbConnection conn, int connectionId, string databaseName, string tableName)
@@ -477,25 +483,78 @@ namespace QueryTree.Managers
             SshProxyCredentials credentials = null;
             if (connection.UseSsh)
                 credentials = new SshProxyCredentials(_passwordManager, connection);
-            return TryUseDbConnection(connection.Type, connection.Server, connection.Port, connection.UseSsh, connection.SshServer, connection.SshPort, credentials, connection.Username, password, connection.DatabaseName, action, out error);
+            bool ok = TryUseDbConnection(connection.Type, connection.Server, connection.Port, connection.UseSsh, connection.SshServer, connection.SshPort, credentials,
+                connection.SshHostKeyFingerprint, connection.Username, password, connection.DatabaseName, action, out error, out string hostKeyFingerprint);
+
+            // Trust on first use: the tunnel accepted the key its server presented, so the
+            // connection trusts that key from now on (even if the database step then failed).
+            if (connection.UseSsh && string.IsNullOrWhiteSpace(connection.SshHostKeyFingerprint) && hostKeyFingerprint != null)
+                RecordSshHostKey(connection, hostKeyFingerprint);
+
+            return ok;
         }
 
-        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string username, string password, string databaseName, Action<DbConnection> action, out string error)
+        /// <summary>
+        /// Stores <paramref name="fingerprint"/> as the connection's trusted SSH host key, unless
+        /// one was stored meanwhile or the connection's SSH server changed since it was loaded.
+        /// </summary>
+        internal void RecordSshHostKey(DatabaseConnection connection, string fingerprint)
+        {
+            connection.SshHostKeyFingerprint = fingerprint;
+            if (_scopeFactory == null) return;
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                int id = connection.DatabaseConnectionID;
+                string sshServer = connection.SshServer;
+                int? sshPort = connection.SshPort;
+                int updated = db.DatabaseConnections
+                    .Where(c => c.DatabaseConnectionID == id && c.UseSsh && c.SshHostKeyFingerprint == null
+                                && c.SshServer == sshServer && c.SshPort == sshPort)
+                    .ExecuteUpdate(u => u.SetProperty(c => c.SshHostKeyFingerprint, fingerprint));
+                if (updated > 0)
+                    _logger.LogInformation("Trusted SSH host key {Fingerprint} for connection {ConnectionId} on first use.", fingerprint, id);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Could not record the SSH host key for connection {ConnectionId}", connection.DatabaseConnectionID);
+            }
+        }
+
+        /// <summary>
+        /// Opens a database (through an SSH tunnel when <paramref name="useSsh"/>) and runs
+        /// <paramref name="action"/>. The SSH server must present the host key
+        /// <paramref name="trustedHostKeyFingerprint"/> names (null: any key, trust on first use);
+        /// <paramref name="hostKeyFingerprint"/> is the key the tunnel accepted (null without SSH
+        /// or when the tunnel failed).
+        /// </summary>
+        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, Action<DbConnection> action, out string error, out string hostKeyFingerprint)
         {
             error = null;
+            hostKeyFingerprint = null;
+            string accepted = null;
             bool databaseAccessDenied = false;
             try
             {
                 if (useSsh)
                 {
-                    return SSHProxyManager.TryUseProxy(server, port, sshServer, sshPort.GetValueOrDefault(22), credentials,
-                        proxy =>
-                        {
-                            using (var conn = GetDbConnection(type, proxy.ProxyServer, proxy.ProxyPort, username, password, databaseName))
+                    try
+                    {
+                        return SSHProxyManager.TryUseProxy(server, port, sshServer, sshPort.GetValueOrDefault(22), credentials, trustedHostKeyFingerprint,
+                            proxy =>
                             {
-                                action(conn);
-                            }
-                        }, out error);
+                                accepted = proxy.HostKeyFingerprint;
+                                using (var conn = GetDbConnection(type, proxy.ProxyServer, proxy.ProxyPort, username, password, databaseName))
+                                {
+                                    action(conn);
+                                }
+                            }, out error);
+                    }
+                    finally
+                    {
+                        hostKeyFingerprint = accepted;
+                    }
                 }
                 else
                 {
@@ -538,9 +597,9 @@ namespace QueryTree.Managers
             return error == null;
         }
 
-        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort,  SshProxyCredentials credentials, string username, string password, string databaseName, out string error)
+        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort,  SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, out string error)
         {
-            return TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, username, password, databaseName, conn => { return; }, out error);
+            return TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, trustedHostKeyFingerprint, username, password, databaseName, conn => { return; }, out error, out _);
         }
 
         private static DbConnection GetDbConnection(DatabaseType type, string server, int port, string username, string password, string databaseName)

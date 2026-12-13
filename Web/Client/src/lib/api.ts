@@ -167,6 +167,8 @@ export const endpoints = {
   deleteConnection: (id: number) => api<void>(`/api/v1/connections/${id}`, json('DELETE')),
   testConnection: (payload: Omit<ConnectionPayload, 'name'> & { connectionId?: number }) =>
     api<ConnectionTestResult>('/api/v1/connections/test', json('POST', payload)),
+  /** Forget the trusted SSH host key: the next tunnel trusts the key the server presents. */
+  resetSshHostKey: (id: number) => api<Connection>(`/api/v1/connections/${id}/ssh-host-key`, json('DELETE')),
   connectionStatus: (id: number) => api<{ status: string }>(`/api/v1/connections/${id}/status`),
   connectionTables: (id: number) => api<Table[]>(`/api/v1/connections/${id}/tables`),
 

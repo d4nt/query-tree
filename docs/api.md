@@ -135,6 +135,7 @@ a `Retry-After` header in seconds. The limits are configurable: see
 | DELETE | `/connections/{id}`     | Delete                                       |
 | POST   | `/connections/test`     | Validate a (not yet saved) connection body   |
 | GET    | `/connections/{id}/status` | Ping the database                         |
+| DELETE | `/connections/{id}/ssh-host-key` | Forget the trusted SSH host key (admins); returns the connection |
 | GET    | `/connections/{id}/tables` | Tables, their columns and foreign keys (`502 upstream_error` if the database can't be reached) |
 | GET    | `/connections/{id}/users` | People with access (Users tab)          |
 | PUT    | `/connections/{id}/users` | Grant or change a person's role         |
@@ -158,6 +159,18 @@ carry `referencesTable` / `referencesColumn`:
 ```
 
 SSH tunnels are honoured for PostgreSQL and MySQL connections only.
+
+**SSH host keys (trust on first use).** A connection's responses carry
+`sshHostKeyFingerprint`: the SSH server's host key that the connection trusts, as
+`"SHA256:<unpadded base64>"` (what `ssh-keygen -lf` prints), or `null` when SSH is off or no
+key is trusted yet. The first tunnel that connects records the key the server presented; after
+that a server presenting another key is refused, and the request fails with an error naming both
+fingerprints (`status` answers `"error"`, `tables` and report results a `502 upstream_error`,
+`POST /connections/test` `ok: false`). `DELETE /connections/{id}/ssh-host-key` (requires the
+*modify database* permission) clears it, so the next tunnel trusts whatever key the server then
+presents; it returns the connection. Changing a connection's SSH server or port, or turning SSH
+off, also clears it. `POST /connections/test` with a `connectionId` checks the stored key when
+the SSH server and port are unchanged; otherwise it accepts any key and records nothing.
 
 #### Users (per-connection access)
 
@@ -213,6 +226,9 @@ Connection body (create/update):
   "sshServer": null, "sshPort": null, "sshUsername": null, "sshKeyId": null
 }
 ```
+
+Responses add `id`, `organisationName`, `ownedByMyOrganisation`, `createdOn`, `permissions` and
+`sshHostKeyFingerprint` (read-only, see *SSH host keys* above; it isn't accepted in the body).
 
 `type` ∈ `sqlserver` | `postgresql` | `mysql` | `ssh`. On responses the password is
 **never** returned; a `passwordConfigured` boolean indicates whether one is set.

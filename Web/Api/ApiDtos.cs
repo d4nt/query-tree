@@ -50,6 +50,7 @@ namespace QueryTree.Api
         int? SshPort,
         string? SshUsername,
         int? SshKeyId,
+        string? SshHostKeyFingerprint,
         string? OrganisationName,
         bool OwnedByMyOrganisation,
         DateTime CreatedOn,

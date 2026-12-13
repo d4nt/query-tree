@@ -57,6 +57,8 @@ export interface Connection extends ConnectionSummary {
   sshPort: number | null;
   sshUsername: string | null;
   sshKeyId: number | null;
+  /** The SSH server's trusted host key ("SHA256:…"), recorded on the first tunnel; null until then or after a reset. */
+  sshHostKeyFingerprint: string | null;
   createdOn: string;
 }
 

@@ -138,6 +138,28 @@ The ApiTests check the last two points: `ApiTests/SecretsApiTests.cs` stores a p
 password and an SSH key, calls every API endpoint, and fails if any of them (or the key file, the
 encrypted values, a password hash or a security stamp) appears in a response or in the log.
 
+## SSH host keys
+
+When a database is reached through an SSH tunnel, QueryTree checks the SSH server's host key, so
+that someone who can intercept the traffic to it can't pose as the server, collect the SSH password
+and read the database traffic. It works like `ssh`'s *trust on first use*:
+
+- The first time a connection's tunnel opens, QueryTree records the server's host key fingerprint
+  (`SHA256:...`, as `ssh-keygen -lf` prints it) on the connection. Connections that used SSH before
+  this check existed are pinned the same way on their next successful connection.
+- From then on, a server presenting a different key is refused before QueryTree signs in to it,
+  and the error names both fingerprints. Reports on that database fail until it's resolved.
+- The fingerprint is shown on the database's **Details** tab (and in the API as
+  `sshHostKeyFingerprint`). Compare it with the server's own key, e.g.
+  `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the SSH server.
+- If the server's key really changed (a rebuilt or replaced server), a database admin uses
+  **Reset trusted key** on the Details tab (`DELETE /api/v1/connections/{id}/ssh-host-key`); the
+  next connection trusts the key the server then presents. Pointing a connection at another SSH
+  server or port also forgets the old key.
+
+The very first connection is not protected: make it from a network you trust, or check the recorded
+fingerprint against the server's afterwards.
+
 ## ASP.NET Core data protection keys
 
 The sign-in cookie, anti-forgery tokens and password reset links are protected with ASP.NET Core's

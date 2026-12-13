@@ -177,10 +177,35 @@ namespace QueryTree.Api
                 }
             }
 
+            // Testing edits to a saved connection that still uses the same SSH server: its
+            // trusted host key must match. A new connection, or a new SSH server, accepts any key
+            // here; nothing is recorded until the connection is saved and used.
+            string? trustedHostKey = existing != null && valid.UseSsh && SameSshServer(existing, request.SshServer, request.SshPort)
+                ? existing.SshHostKeyFingerprint
+                : null;
+
             bool ok = _dbManager.TryUseDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
-                request.SshServer, request.SshPort, credentials, request.Username, password, request.DatabaseName, out string? error);
+                request.SshServer, request.SshPort, credentials, trustedHostKey, request.Username, password, request.DatabaseName, out string? error);
 
             return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
+        }
+
+        // -------------------------------------------------------------- ssh host key
+
+        /// <summary>
+        /// Forgets the SSH server's trusted host key, so the next connection trusts whatever key
+        /// the server presents (trust on first use). For a server whose key really changed.
+        /// </summary>
+        [HttpDelete("/api/v1/connections/{id:int}/ssh-host-key")]
+        public IActionResult ResetSshHostKey(int id)
+        {
+            var connection = LoadConnection(id, DatabaseAccess.Admin);
+            if (connection == null) return ResourceNotFound();
+
+            connection.SshHostKeyFingerprint = null;
+            Db.SaveChanges();
+
+            return Ok(ToDto(connection));
         }
 
         // --------------------------------------------------------------------- status
@@ -287,13 +312,24 @@ namespace QueryTree.Api
             c.UseSsh ? c.SshPort : null,
             c.UseSsh ? c.SshUsername : null,
             c.UseSsh && c.UseSshKey ? c.SshKeyFileID : null,
+            c.UseSsh ? c.SshHostKeyFingerprint : null,
             c.Organisation?.OrganisationName,
             c.OrganisationId == Me.OrganisationId,
             c.CreatedOn,
             PermissionsFor(c));
 
+        private static bool SameSshServer(DatabaseConnection c, string? sshServer, int? sshPort) =>
+            c.UseSsh
+            && string.Equals(c.SshServer?.Trim(), sshServer?.Trim(), StringComparison.OrdinalIgnoreCase)
+            && c.SshPort.GetValueOrDefault(22) == sshPort.GetValueOrDefault(22);
+
         private static void Apply(DatabaseConnection c, ConnectionRequest request, ValidConnection valid)
         {
+            // The trusted host key belongs to one SSH server: pointing the connection at another
+            // (or turning SSH off) forgets it, and the new server is trusted on first use.
+            if (!valid.UseSsh || !SameSshServer(c, request.SshServer, request.SshPort))
+                c.SshHostKeyFingerprint = null;
+
             c.Name = request.Name!.Trim();
             c.Type = valid.Type;
             c.Server = request.Server!.Trim();

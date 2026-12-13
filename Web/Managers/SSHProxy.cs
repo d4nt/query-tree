@@ -22,13 +22,24 @@ namespace QueryTree.Managers
 
         public string Error { get; set; }
 
-        public SSHProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials sshCredentials)
+        /// <summary>The host key fingerprint the connection trusts (null: trust on first use).</summary>
+        public readonly string TrustedHostKeyFingerprint;
+
+        /// <summary>
+        /// The fingerprint of the host key the SSH server presented and this tunnel accepted
+        /// (null until connected, or when the key was refused). Callers record it on a
+        /// connection that had no trusted fingerprint yet.
+        /// </summary>
+        public string HostKeyFingerprint { get; private set; }
+
+        public SSHProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials sshCredentials, string trustedHostKeyFingerprint = null)
         {
             this.Server = server;
             this.Port = port;
             this.SshServer = sshServer;
             this.SshPort = sshPort;
             this.SshCredentials = sshCredentials;
+            this.TrustedHostKeyFingerprint = string.IsNullOrWhiteSpace(trustedHostKeyFingerprint) ? null : trustedHostKeyFingerprint.Trim();
 
             _lastUsed = DateTime.Now;
         }
@@ -38,15 +49,20 @@ namespace QueryTree.Managers
         /// through <paramref name="sshServer"/>:<paramref name="sshPort"/> signed in with
         /// <paramref name="credentials"/>. The SSH host and credentials count: a tunnel opened by
         /// one user's password or key is never reused for a different (possibly wrong) one.
+        /// A request that trusts a host key (<paramref name="trustedHostKeyFingerprint"/>) only
+        /// reuses a tunnel whose server presented that key; a request with nothing trusted yet
+        /// may reuse any tunnel (and records the key that tunnel accepted).
         /// </summary>
-        public bool Matches(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials)
+        public bool Matches(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint = null)
         {
             return string.Equals(Server, server, StringComparison.OrdinalIgnoreCase)
                 && Port == port
                 && string.Equals(SshServer, sshServer, StringComparison.OrdinalIgnoreCase)
                 && SshPort == sshPort
                 && SshCredentials != null && credentials != null
-                && SshCredentials.Identity == credentials.Identity;
+                && SshCredentials.Identity == credentials.Identity
+                && (string.IsNullOrWhiteSpace(trustedHostKeyFingerprint)
+                    || string.Equals(HostKeyFingerprint, trustedHostKeyFingerprint.Trim(), StringComparison.Ordinal));
         }
 
 
@@ -92,15 +108,43 @@ namespace QueryTree.Managers
 
         private SshClient GetSshClient()
         {
-            if (SshCredentials.UseSshKey)
-            {
-                return new SshClient(SshServer, SshPort, SshCredentials.Username, SshCredentials.PrivateKeyFile);
-            }
-            else 
-            {
-                return new SshClient(SshServer, SshPort, SshCredentials.Username, SshCredentials.Password);
-            }
+            var client = SshCredentials.UseSshKey
+                ? new SshClient(SshServer, SshPort, SshCredentials.Username, SshCredentials.PrivateKeyFile)
+                : new SshClient(SshServer, SshPort, SshCredentials.Username, SshCredentials.Password);
+            client.HostKeyReceived += OnHostKeyReceived;
+            return client;
         }
+
+        /// <summary>
+        /// Trust on first use: accept the server's key when nothing is trusted yet, otherwise only
+        /// the trusted one. Runs before authentication, so a refused server never sees the
+        /// password or key signature. Also runs on re-keying, where the key accepted at connect
+        /// time is the one to match.
+        /// </summary>
+        private void OnHostKeyReceived(object sender, HostKeyEventArgs e)
+        {
+            e.CanTrust = AcceptHostKey(e.HostKey);
+        }
+
+        /// <summary>The host key decision for this tunnel (internal so tests can drive it without an SSH server).</summary>
+        internal bool AcceptHostKey(byte[] hostKey)
+        {
+            string presented = hostKey == null || hostKey.Length == 0 ? null : SshHostKeyTrust.Fingerprint(hostKey);
+            var decision = SshHostKeyTrust.Decide(TrustedHostKeyFingerprint ?? HostKeyFingerprint, presented);
+            if (decision.Trusted)
+            {
+                HostKeyFingerprint = presented;
+                _hostKeyError = null;
+            }
+            else
+            {
+                _hostKeyError = decision.Error;
+            }
+            return decision.Trusted;
+        }
+
+        /// <summary>Why the server's host key was refused (null when it wasn't).</summary>
+        internal string HostKeyError => _hostKeyError;
 
         public void Run()
         {
@@ -233,6 +277,10 @@ namespace QueryTree.Managers
             }
             finally
             {
+                // A refused host key surfaces as a generic key exchange failure: say why.
+                if (_hostKeyError != null)
+                    Error = _hostKeyError;
+
                 // signal started
                 _startedWaitEvent.Set();
                 SSHProxyManager.RemoveProxy(this);
@@ -274,5 +322,7 @@ namespace QueryTree.Managers
         private ManualResetEvent _startedWaitEvent = new ManualResetEvent(false);
 
         private readonly SshProxyCredentials SshCredentials;
+
+        private string _hostKeyError;
     }
 }

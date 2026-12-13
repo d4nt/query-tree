@@ -87,11 +87,11 @@ namespace QueryTree.ApiTests
         [Fact]
         public void WithoutTheBridge_MigrateFailsOnTheLegacyDatabase()
         {
-            // Why the bridge exists: the new Initial migration isn't in the legacy history.
+            // Why the bridge exists: the new Initial migration (and every later one) isn't in the legacy history.
             var path = System.IO.Path.Combine(_factory.WorkDir, "plain-legacy.db");
             CreateLegacyDatabase(path);
             using var db = OpenContext(path);
-            Assert.Equal(new[] { db.Database.GetMigrations().First() }, db.Database.GetPendingMigrations());
+            Assert.Equal(db.Database.GetMigrations(), db.Database.GetPendingMigrations());
             var error = Assert.ThrowsAny<SqliteException>(() => db.Database.Migrate());
             Assert.Contains("already exists", error.Message);
         }
@@ -104,7 +104,8 @@ namespace QueryTree.ApiTests
             _factory.WithDb(db =>
             {
                 var applied = db.Database.GetAppliedMigrations().ToList();
-                Assert.Equal(LegacySchemaUpgrade.LegacyMigrations.Append(db.Database.GetMigrations().First()), applied);
+                // The bridge records Initial; Migrate() then applies the later migrations normally.
+                Assert.Equal(LegacySchemaUpgrade.LegacyMigrations.Concat(db.Database.GetMigrations()), applied);
                 Assert.Empty(db.Database.GetPendingMigrations());
                 Assert.False(LegacySchemaUpgrade.BridgeIfLegacy(db)); // idempotent: already bridged
 
@@ -115,6 +116,7 @@ namespace QueryTree.ApiTests
                 var connection = db.DatabaseConnections.Single();
                 Assert.Equal("bastion.legacy.example.com", connection.SshServer);
                 Assert.True(connection.UseSsh);
+                Assert.Null(connection.SshHostKeyFingerprint); // added by a later migration; pinned on next connect
                 Assert.Equal(2, db.Queries.Count());
                 Assert.Equal(3, db.Secrets.Count());
                 Assert.Single(db.OrganisationInvites.ToList());

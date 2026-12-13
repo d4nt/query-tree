@@ -46,14 +46,15 @@ namespace QueryTree.Managers
             IWebHostEnvironment env,
             IMemoryCache cache,
             IPasswordManager passwordManager,
-            ILoggerFactory loggerFactory)
+            ILoggerFactory loggerFactory,
+            Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopeFactory)
         {
 			_emailSenderService = emailSenderService;
             _emailSender = emailSender;
             _config = config;
             _db = db;
             _env = env;
-            _dbMgr = new DbManager(passwordManager, cache, config, loggerFactory);
+            _dbMgr = new DbManager(passwordManager, cache, config, loggerFactory, scopeFactory);
             _convertManager = new ConvertManager();
         }
 

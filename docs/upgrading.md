@@ -11,7 +11,8 @@ What happens when the new version starts on your old database:
   migrations (2017 and 2018). They were replaced by a single new migration that creates the same
   tables, so on the first start QueryTree recognises a legacy database, adds anything an older
   legacy release didn't create (the `Secrets` table, the `DatabaseConnections.SshServer` column),
-  and records the new migration as applied. Nothing is deleted or rewritten. The log shows one
+  and records the new migration as applied. Later migrations (such as the SSH host key column)
+  then apply as usual. Nothing is deleted or rewritten. The log shows one
   warning when it happens:
 
   ```
@@ -28,6 +29,9 @@ What happens when the new version starts on your old database:
 - **Reports open and run as before.** The node graphs saved by the old builder and wizard are read
   as they are (nothing is converted in the database); a report is stored in the current format the
   next time you save it.
+- **SSH tunnels pin the server's host key.** Legacy QueryTree accepted any SSH host key. Each
+  connection that uses SSH now records its server's key on its next successful connection and
+  refuses a different one after that (see [SSH host keys](security.md#ssh-host-keys)).
 - **Schedules keep their settings and are sent by the new version** (see
   [Scheduled reports](#scheduled-reports) for what to expect on the first start).
 

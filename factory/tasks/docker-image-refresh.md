@@ -6,6 +6,7 @@ initiative: release
 phase: 5
 tags: [docker, ops]
 branch: task/docker-image-refresh
+pr: 57
 created: 2026-11-30
 updated: 2026-12-13
 ---

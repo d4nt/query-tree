@@ -94,8 +94,13 @@ docs/                  # Guides (index: docs/readme.md): reports, builder (advan
                        #   scheduling, sharing, teams, mail, customizing, docker, upgrading, password-manager, security,
                        #   dev, api; screenshots in docs/images/
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
-Dockerfile             # Multi-stage build: dotnet/sdk:10.0 -> dotnet/aspnet:10.0
-docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog
+Dockerfile             # Multi-stage build: node:26-alpine (SPA) -> dotnet/sdk:10.0 -> dotnet/aspnet:10.0;
+                       #   runs as non-root uid 1654, data volume /var/lib/querytree, HEALTHCHECK.
+                       #   .NET image tags must match TargetFramework (Dependabot skips their majors)
+docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog; `proxy` profile: a second
+                       #   QueryTree under /reports (Customization:BaseUri) behind nginx on :8088
+docker/healthcheck.sh  # the image's HEALTHCHECK (bash /dev/tcp GET /api/v1/settings; no curl in the image)
+docker/proxy/          # nginx.conf for the compose `proxy` profile (sub-folder reverse-proxy example)
 docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + demos), MySQL and
                        #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
 docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md

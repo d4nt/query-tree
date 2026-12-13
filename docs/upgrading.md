@@ -120,9 +120,16 @@ new one **on the same volume**:
 ```sh
 docker build -t querytree .
 docker rm querytree
+# The old image ran as root; the new one runs as the non-root user 1654, so hand it the files:
+docker run --rm -u 0 -v querytree-data:/var/lib/querytree --entrypoint chown querytree \
+  -R 1654:1654 /var/lib/querytree
 docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree querytree
 ```
 
+- **It runs as a non-root user now** (uid 1654). Without the `chown` step above, the files the
+  old image wrote are owned by root and the new container stops at start-up with `SQLite Error 8:
+  'attempt to write a readonly database'`. For a host folder mounted with `-v /path:...`, run
+  `sudo chown -R 1654:1654 /path` instead. See [Running with Docker](docker.md#data-and-the-non-root-user).
 - **The port changed:** the old image listened on port 80 in the container (`-p 8080:80`); the new
   one listens on **8080** (`-p 8080:8080`). Update your reverse proxy or port mapping.
 - Pass the same environment variables (`-e ...`) you used before. The image name changed too: the
@@ -130,7 +137,7 @@ docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree
 - If you ran the old image without `-v`, Docker put the data in an anonymous volume
   (`docker inspect querytree` lists it under `Mounts`). Copy it out before removing the old
   container: `docker cp querytree:/var/lib/querytree ./querytree-data`, then mount that folder
-  (`-v "$PWD/querytree-data":/var/lib/querytree`).
+  (`-v "$PWD/querytree-data":/var/lib/querytree`) after `sudo chown -R 1654:1654 querytree-data`.
 
 ### SQL Server data store
 

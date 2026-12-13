@@ -59,6 +59,10 @@ Settings are read when QueryTree starts: restart it after a change.
   "ConnectionStrings": { "DefaultConnection": "Filename=querytree.db;" }
   ```
 
+  > `MSSqlServer` currently works only for a database an older QueryTree created (see
+  > [Upgrading](upgrading.md#sql-server-data-store)): QueryTree can't yet create its tables in a
+  > new, empty SQL Server database. Use SQLite for a new install.
+
 - **BaseUri**: to run QueryTree from a sub-folder, such as `https://my.app.com/reports/`, set
   this to the sub-folder (`/reports`). Your reverse proxy may forward requests with that prefix
   removed or left in place. Links in emails, sign-in redirects and the app's own links all

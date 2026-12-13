@@ -33,7 +33,7 @@ switch (builder.Configuration.GetValue<QueryTree.Enums.DataStoreType>("Customiza
 {
     case QueryTree.Enums.DataStoreType.MSSqlServer:
         builder.Services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+            ApplicationDbContext.UseSqlServerDataStore(options, builder.Configuration.GetConnectionString("DefaultConnection")));
         builder.Services.AddHangfire(x =>
             x.UseSqlServerStorage(builder.Configuration.GetConnectionString("DefaultConnection"))
         );

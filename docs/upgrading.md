@@ -145,23 +145,29 @@ docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree
 
 ### SQL Server data store
 
-The same automatic upgrade runs on SQL Server. Hangfire upgrades its own tables in the database
-when it starts. One thing to check first: the legacy schema spells one column
-`UserDatabaseConnections.CreatedById` and the new code reads `CreatedByID`. That's fine with SQL
-Server's default case-insensitive collations; if your QueryTree database uses a case-sensitive
-collation, rename the column before upgrading:
-
-```sql
-EXEC sp_rename 'dbo.UserDatabaseConnections.CreatedById', 'CreatedByID', 'COLUMN';
-```
+The same automatic upgrade runs on SQL Server (`Customization:DataStore` set to `MSSqlServer`).
+On SQL Server it also renames one column: the legacy schema spells it
+`UserDatabaseConnections.CreatedById` and the new code reads `CreatedByID`. The upgrade renames
+the column, its index and its foreign key to the new spelling, so it works whatever the
+database's collation. (Earlier versions of this guide said to rename the column by hand in a
+database with a case-sensitive collation; if you did, that's fine too.)
 
 After the first start, `SELECT MigrationId FROM __EFMigrationsHistory` lists the three legacy
-migrations and `20261128193854_Initial`.
+migrations, `20261128193854_Initial` and the migrations after it.
 
-> The SQL Server upgrade has not been tested against a real legacy SQL Server database: the
-> automated tests cover SQLite (`ApiTests/LegacyUpgradeApiTests.cs`). If you upgrade a SQL Server
-> install, keep the backup until you've checked that users can sign in, reports run and schedules
-> are sent, and please report any problem.
+**Hangfire's tables** (the `HangFire` schema) stay as Hangfire 1.7 left them, at schema version
+7: Hangfire 1.8 works with them, but its upgrade to version 8 rebuilds tables, and it only does
+that when told to (`EnableHeavyMigrations`), which QueryTree doesn't. Background jobs, the
+schedules' recurring jobs and their history are all kept.
+
+What was tested (`ApiTests/LegacySqlServerUpgradeApiTests.cs`, against SQL Server 2022, in a
+database with the server's default collation `SQL_Latin1_General_CP1_CI_AS` and in one with the
+case-sensitive `Latin1_General_CS_AS`): a database as the last legacy release created it (its
+migrations as EF Core 6 applies them, Hangfire.SqlServer 1.7.32's tables) with users, a
+connection, reports, a schedule and its recurring job. The app upgrades it on start; users sign
+in, reports load and run, stored passwords decrypt with the old key file, the schedule and its
+job are kept and can be changed, and with `RunHangfire` on, the job server starts and sends the
+schedule's catch-up run. Keep your backup until you have checked the same on your install.
 
 ## Configuration changes
 

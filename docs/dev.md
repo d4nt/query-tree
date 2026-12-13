@@ -135,6 +135,19 @@ Targets (a comma list, for the script or `QUERYTREE_LIVE_DB_TESTS`): `all` (or `
 `<database>-ssh-key`. The script starts the bastion and runs `gen-keys.sh` when SSH targets
 are selected.
 
+`ApiTests/LegacySqlServerUpgradeApiTests.cs` (target `sqlserver-legacy`, also run by `all`
+and `sqlserver`) checks [upgrading a legacy install](upgrading.md#sql-server-data-store) on the
+SQL Server data store: each test creates a database on the same SQL Server (once with the
+server's default collation, once with `Latin1_General_CS_AS`), loads
+`ApiTests/Fixtures/legacy-sqlserver.sql` (the legacy schema and Hangfire 1.7 tables with the
+rows of `legacy-sqlite.sql`), starts the app on it with `Customization:DataStore=MSSqlServer`
+and drops the database afterwards. It needs only the `mssql` service, not the seed:
+
+```sh
+docker compose up -d mssql
+QUERYTREE_LIVE_DB_TESTS=sqlserver-legacy dotnet test ./ApiTests/ApiTests.csproj --filter Category=LiveDatabase
+```
+
 `QUERYTREE_LIVE_DB_HOST` (default `localhost`) and `QUERYTREE_LIVE_MSSQL_PORT` /
 `QUERYTREE_LIVE_POSTGRES_PORT` / `QUERYTREE_LIVE_MYSQL_PORT` point the tests at other
 servers with the same credentials and seed; `QUERYTREE_LIVE_SSH_HOST` / `QUERYTREE_LIVE_SSH_PORT`

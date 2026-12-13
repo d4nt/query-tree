@@ -15,11 +15,12 @@ namespace QueryTree.Models
     /// <para>
     /// The legacy schema matches the <c>Initial</c> model (same tables, columns and keys; the
     /// legacy one has an extra unused <c>AspNetUsers.UserId</c> column and spells
-    /// <c>UserDatabaseConnections.CreatedById</c> with a lower-case d, which SQLite and SQL
-    /// Server's default case-insensitive collations treat as the same column). So the bridge
-    /// adds whatever the legacy migrations the database never ran would have added, then
-    /// records <c>Initial</c> as applied. Later migrations then apply normally. Nothing is
-    /// dropped or rewritten. See docs/upgrading.md.
+    /// <c>UserDatabaseConnections.CreatedById</c> with a lower-case d). So the bridge adds
+    /// whatever the legacy migrations the database never ran would have added, on SQL Server
+    /// renames <c>CreatedById</c> (and its index and foreign key) to the model's spelling, since
+    /// a database with a case-sensitive collation would not find the column otherwise (SQLite
+    /// names ignore case), then records <c>Initial</c> as applied. Later migrations then apply
+    /// normally. Nothing is dropped and no row is rewritten. See docs/upgrading.md.
     /// </para>
     /// </summary>
     public static class LegacySchemaUpgrade
@@ -67,6 +68,25 @@ namespace QueryTree.Models
                 db.Database.ExecuteSqlRaw(sqlite
                     ? "ALTER TABLE \"DatabaseConnections\" ADD COLUMN \"SshServer\" TEXT NULL"
                     : "ALTER TABLE [DatabaseConnections] ADD [SshServer] nvarchar(max) NULL");
+            }
+
+            if (!sqlite)
+            {
+                // Case-sensitive collations compare names exactly: give the column, its index and
+                // its foreign key the Initial model's names. Only where the legacy spelling is
+                // there (an admin may have renamed the column by hand, as docs/upgrading.md once said).
+                foreach (var (catalog, parent, oldName, newName, type) in new[]
+                {
+                    ("sys.columns", "object_id", "CreatedById", "CreatedByID", "COLUMN"),
+                    ("sys.indexes", "object_id", "IX_UserDatabaseConnections_CreatedById", "IX_UserDatabaseConnections_CreatedByID", "INDEX"),
+                    ("sys.foreign_keys", "parent_object_id", "FK_UserDatabaseConnections_AspNetUsers_CreatedById", "FK_UserDatabaseConnections_AspNetUsers_CreatedByID", "OBJECT"),
+                })
+                {
+                    string objectName = type == "OBJECT" ? oldName : "UserDatabaseConnections." + oldName;
+                    db.Database.ExecuteSqlRaw(
+                        $"IF EXISTS (SELECT 1 FROM {catalog} WHERE {parent} = OBJECT_ID(N'UserDatabaseConnections') AND name COLLATE Latin1_General_BIN2 = N'{oldName}') "
+                        + $"EXEC sp_rename N'{objectName}', N'{newName}', N'{type}'");
+                }
             }
 
             // Recorded the way Migrate() records a migration (unquoted name works on both providers).

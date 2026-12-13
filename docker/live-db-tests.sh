@@ -2,17 +2,20 @@
 # Real-database matrix: starts the SQL Server, PostgreSQL and MySQL services from
 # docker-compose.yml (plus the SSH bastion when SSH targets are selected), makes sure each
 # database has the sample sales schema (docker/seed/), then runs the live API tests
-# (ApiTests/RealDatabaseMatrixApiTests.cs).
+# (ApiTests/RealDatabaseMatrixApiTests.cs, and ApiTests/LegacySqlServerUpgradeApiTests.cs: a
+# legacy QueryTree database upgraded on the SQL Server data store).
 #
 # Usage (from anywhere):
 #   docker/live-db-tests.sh                    # everything: 3 databases direct + SSH targets
 #   docker/live-db-tests.sh direct             # the three databases, no SSH
 #   docker/live-db-tests.sh mysql,postgresql-ssh  # only some (comma list, see below)
+#   docker/live-db-tests.sh sqlserver-legacy   # only the legacy upgrade on SQL Server
 #   docker/live-db-tests.sh all --down         # stop and remove the containers afterwards
 #
 # Targets: all, direct, ssh, a database (sqlserver, postgresql, mysql: direct connection),
 # <database>-ssh (postgresql/mysql through the bastion, password and key auth) or one of
-# <database>-ssh-password / <database>-ssh-key.
+# <database>-ssh-password / <database>-ssh-key, or sqlserver-legacy (the legacy upgrade on the SQL
+# Server data store; also run by all and sqlserver).
 #
 # The PostgreSQL and MySQL seeds run when their data volumes are first created; this script
 # applies them itself when the tables are missing (e.g. a volume made before the seed existed).

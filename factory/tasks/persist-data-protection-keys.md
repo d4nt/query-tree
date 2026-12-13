@@ -32,3 +32,6 @@ Documented as a known limitation in `docs/security.md` (section "ASP.NET Core da
 ## Notes
 
 - 2026-12-04: created from the `security-identity-and-secrets` review.
+- 2026-12-13: confirmed in the Docker image (`docker-image-refresh`): after recreating the container an
+  old sign-in cookie gets 401 (a plain `docker restart` keeps it). The image now runs as uid 1654,
+  so the folder under `/var/lib/querytree` must be writable by that user. docs/docker.md links here.

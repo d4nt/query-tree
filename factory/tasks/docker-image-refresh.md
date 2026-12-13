@@ -1,11 +1,13 @@
 ---
 title: Re-test the Docker image layout, keyfile and email templates
-status: todo
+status: in-progress
 priority: p2
 initiative: release
 phase: 5
 tags: [docker, ops]
+branch: task/docker-image-refresh
 created: 2026-11-30
+updated: 2026-12-13
 ---
 
 ## Context
@@ -25,3 +27,4 @@ location, `EmailTemplates/` at the app root) hasn't been re-checked end to end.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
+- 2026-12-13: started on branch `task/docker-image-refresh`.

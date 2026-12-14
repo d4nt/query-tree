@@ -17,7 +17,16 @@ Open the report and click **Schedule & email**.
   need a QueryTree account. They get the results as an attachment, and the link only works for
   people who can sign in and see the database.
 - **Send test email to me** sends the report to your own address straight away, to check that
-  mail is working and the report looks right.
+  mail is working and the report looks right. If the report can't run (the database can't be
+  reached, or the report needs fixing in the builder), no email is sent and the dialog shows the
+  error instead.
+
+If a scheduled report fails to run, nobody is emailed: QueryTree never sends an empty spreadsheet
+in place of the results. The failure is written to the server log and the run is marked as failed.
+When the database couldn't be reached or rejected the query, the job is retried a number of times
+over the following hours (Hangfire's automatic retries) and the report's page shows the last run as
+**Failed** once the retries run out. A report whose saved definition can't be run at all isn't
+retried and shows as **Failed** straight away; open it in the builder, fix it and save it.
 
 **Save schedule** puts it into effect straight away. The report's page and the database's report
 list then show it as **Scheduled**. To change a schedule, open the dialog again. To stop it,

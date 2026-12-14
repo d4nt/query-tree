@@ -46,6 +46,8 @@ namespace QueryTree.Api
         /// <summary>
         /// Sends the scheduled-report email for this query once, right now, to the signed-in
         /// user only — a preview of what recipients will get (report link + Excel attachment).
+        /// A report that fails to run sends nothing and answers like <c>results</c>:
+        /// 422 <c>invalid_definition</c> or 502 <c>upstream_error</c>.
         /// </summary>
         [HttpPost("/api/v1/queries/{id:int}/schedule/test")]
         public IActionResult SendTest(int id)
@@ -56,6 +58,11 @@ namespace QueryTree.Api
             try
             {
                 _emailManager.SendTestEmail(query.Name, SpaUrl(SpaLinks.Report(query.QueryID)), Me.Email!, query.QueryID);
+            }
+            catch (ReportRunException ex)
+            {
+                // The report itself failed (nothing was sent): answer as `results` would.
+                return ReportFailure(ex.Response)!;
             }
             catch (Exception ex)
             {

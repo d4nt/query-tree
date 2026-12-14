@@ -7,7 +7,6 @@ using QueryTree.Models;
 using MimeKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using QueryTree.Services;
 
@@ -18,11 +17,18 @@ namespace QueryTree.Managers
         /// <summary>
         /// The scheduled job (Hangfire stores calls to this signature: don't change it). Skips the
         /// email if this query's report was emailed in the last minute, which happens when several
-        /// Hangfire workers pick up the same job.
+        /// Hangfire workers pick up the same job. A report that fails to run sends nothing: the
+        /// failure is logged and thrown (<see cref="ReportRunException"/>) so Hangfire records the
+        /// run as failed. A database failure is retried as usual; a saved definition that can't be
+        /// run (<see cref="ReportDefinitionException"/>) is not, since it would fail the same way.
         /// </summary>
+        [Hangfire.AutomaticRetry(ExceptOn = new[] { typeof(ReportDefinitionException) })]
         void BuildScheduledEmail(string queryName, string editUrl, string recipients, int queryId);
 
-        /// <summary>The same email sent once, now (the schedule dialog's test email).</summary>
+        /// <summary>
+        /// The same email sent once, now (the schedule dialog's test email). Throws
+        /// <see cref="ReportRunException"/>, sending nothing, when the report fails to run.
+        /// </summary>
         void SendTestEmail(string queryName, string editUrl, string recipient, int queryId);
     }
 
@@ -36,28 +42,31 @@ namespace QueryTree.Managers
 		private readonly DbManager _dbMgr;
 		private readonly IWebHostEnvironment _env;
 		private readonly ConvertManager _convertManager;
+		private readonly ILogger<ScheduledEmailManager> _logger;
 
 
 		public ScheduledEmailManager(
 			IEmailSenderService emailSenderService,
 			IEmailSender emailSender,
-			IConfiguration config, 
-            ApplicationDbContext db,
-            IWebHostEnvironment env,
-            IMemoryCache cache,
-            IPasswordManager passwordManager,
-            ILoggerFactory loggerFactory,
-            Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopeFactory)
-        {
+			IConfiguration config,
+			ApplicationDbContext db,
+			IWebHostEnvironment env,
+			DbManager dbManager,
+			ILogger<ScheduledEmailManager> logger)
+		{
 			_emailSenderService = emailSenderService;
-            _emailSender = emailSender;
-            _config = config;
-            _db = db;
-            _env = env;
-            _dbMgr = new DbManager(passwordManager, cache, config, loggerFactory, scopeFactory);
-            _convertManager = new ConvertManager();
-        }
+			_emailSender = emailSender;
+			_config = config;
+			_db = db;
+			_env = env;
+			_dbMgr = dbManager;
+			_logger = logger;
+			_convertManager = new ConvertManager();
+		}
 
+		// Hangfire reads filters from the runtime type's method (ScheduleManager stores the job from
+		// the concrete instance), so the exemption is declared here as well as on the interface.
+		[Hangfire.AutomaticRetry(ExceptOn = new[] { typeof(ReportDefinitionException) })]
 		public void BuildScheduledEmail(string queryName, string editUrl, string recipients, int queryId)
 		{
 			if (string.IsNullOrEmpty(recipients))
@@ -73,6 +82,13 @@ namespace QueryTree.Managers
 			try
 			{
 				SendReportEmail(queryName, editUrl, recipients, queryId);
+			}
+			catch (ReportRunException ex)
+			{
+				_logger.LogError("Scheduled report {QueryId} ({QueryName}) was not emailed: the report failed to run: {Error}",
+					queryId, queryName, ex.Message);
+				_emailSenderService.ClearDelivered(queryId);
+				throw;
 			}
 			catch
 			{
@@ -98,13 +114,15 @@ namespace QueryTree.Managers
                 .Include(q => q.DatabaseConnection)
                 .FirstOrDefault(q => q.QueryID == queryId);
                 
-            if (query != null && query.QueryDefinition != null)
+            if (query != null)
             {
-                // Upgraded to the current SchemaVersion, as the Engine reads it (no version = 1).
-                var queryDefinition = QueryTree.Engine.QuerySchema.Upgrade(query.QueryDefinition);
-                var selectedNodeId = queryDefinition["SelectedNodeId"].ToString();
-
-                var data = _dbMgr.GetData(query.DatabaseConnection, queryDefinition.ToJsonString(), selectedNodeId, null, null);
+                // Checked, upgraded and run exactly as the results endpoint does.
+                var data = _dbMgr.GetSavedQueryData(query, null, null);
+                if (data.Status != "ok")
+                {
+                    // Never email an empty spreadsheet in place of the report.
+                    throw data.DefinitionRejected ? new ReportDefinitionException(data) : new ReportRunException(data);
+                }
 
                 var attachment = _convertManager.ToExcel(data);
 

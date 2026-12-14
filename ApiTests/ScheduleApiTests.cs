@@ -1,11 +1,21 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using MimeKit;
+using QueryTree.Managers;
+using QueryTree.Services;
 using Xunit;
 
 namespace QueryTree.ApiTests
@@ -17,14 +27,207 @@ namespace QueryTree.ApiTests
         private readonly HttpClient _client;
         private string _token;
         private int _queryId;
+        private readonly SqliteTarget _target = new SqliteTarget();
+        private readonly CapturingEmailSender _mail = new CapturingEmailSender();
 
         public ScheduleApiTests()
         {
-            _factory = new QueryTreeFactory();
+            // The report emails run on the registered DbManager, so a SQLite file stands in for
+            // the user's database (as in SqlInjectionApiTests) and the sent mail is captured.
+            _factory = new QueryTreeFactory(b => b.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<DbManager>();
+                services.AddTransient<DbManager>(sp => new SqliteBackedDbManager(
+                    _target,
+                    sp.GetRequiredService<IPasswordManager>(),
+                    sp.GetRequiredService<IMemoryCache>(),
+                    sp.GetRequiredService<IConfiguration>(),
+                    sp.GetRequiredService<ILoggerFactory>()));
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(_mail);
+            }));
+            _target.Path = System.IO.Path.Combine(_factory.WorkDir, "userdb.sqlite");
+            _target.Seed("Carol");
             _client = _factory.CreateDefaultClient();
         }
 
-        public void Dispose() => _factory.Dispose();
+        public void Dispose()
+        {
+            SqliteConnection.ClearAllPools();
+            _factory.Dispose();
+        }
+
+        // ------------------------------------------------- reports that fail to run
+
+        private const string WorkingReport = "{\"Nodes\":[{\"Id\":\"t1\",\"Type\":\"Data Table\",\"Table\":\"employees\"}],\"SelectedNodeId\":\"t1\"}";
+
+        /// <summary>A Data Table on a table the database doesn't have: the Engine refuses it.</summary>
+        private const string UnrunnableReport = "{\"Nodes\":[{\"Id\":\"t1\",\"Type\":\"Data Table\",\"Table\":\"no_such_table\"}],\"SelectedNodeId\":\"t1\"}";
+
+        private void StoreDefinition(string definition)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<QueryTree.Models.ApplicationDbContext>();
+            db.Queries.Single(x => x.QueryID == _queryId).QueryDefinition = definition;
+            db.SaveChanges();
+        }
+
+        /// <summary>The user's database can't be reached (its file is in a folder that doesn't exist).</summary>
+        private void MakeDatabaseUnreachable() =>
+            _target.Path = System.IO.Path.Combine(_factory.WorkDir, "missing-folder", "userdb.sqlite");
+
+        private Task<HttpResponseMessage> SendTestEmail() =>
+            _client.SendAsync(TestingAuth.WithToken(
+                new HttpRequestMessage(HttpMethod.Post, $"/api/v1/queries/{_queryId}/schedule/test"), _token));
+
+        private static async Task<string> ErrorCode(HttpResponseMessage response) =>
+            (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<string>("code");
+
+        private void RunScheduledJob()
+        {
+            using var scope = _factory.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<IScheduledEmailManager>()
+                .BuildScheduledEmail("Scheduled query", "http://x/reports/1", "cto@example.com", _queryId);
+        }
+
+        [Fact]
+        public async Task TestEmail_WorkingReport_SendsTheResultsSpreadsheet()
+        {
+            await SeedAsync();
+            StoreDefinition(WorkingReport);
+
+            using var response = await SendTestEmail();
+
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            var message = Assert.Single(_mail.Messages);
+            Assert.Equal("sched-admin@example.com", message.To.Mailboxes.Single().Address);
+            var attachment = Assert.Single(message.Attachments.OfType<MimePart>());
+            Assert.Equal("Scheduled query.xlsx", attachment.FileName);
+        }
+
+        [Fact]
+        public async Task TestEmail_DatabaseUnreachable_Returns502AndSendsNothing()
+        {
+            await SeedAsync();
+            StoreDefinition(WorkingReport);
+            MakeDatabaseUnreachable();
+
+            using var response = await SendTestEmail();
+
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Equal("upstream_error", await ErrorCode(response));
+            Assert.Empty(_mail.Messages);
+        }
+
+        [Theory]
+        [InlineData(UnrunnableReport)]
+        [InlineData("{\"Nodes\":[]}")]
+        [InlineData("not json")]
+        [InlineData(null)]
+        public async Task TestEmail_DefinitionThatCantRun_Returns422AndSendsNothing(string definition)
+        {
+            await SeedAsync();
+            StoreDefinition(definition);
+
+            using var response = await SendTestEmail();
+
+            Assert.Equal((HttpStatusCode)422, response.StatusCode);
+            Assert.Equal("invalid_definition", await ErrorCode(response));
+            Assert.Empty(_mail.Messages);
+        }
+
+        [Fact]
+        public async Task TestEmail_FailsLikeResults()
+        {
+            // The same report answers the same way on both routes.
+            await SeedAsync();
+            StoreDefinition(UnrunnableReport);
+
+            using var results = await _client.GetAsync($"/api/v1/queries/{_queryId}/results");
+            using var test = await SendTestEmail();
+
+            Assert.Equal(results.StatusCode, test.StatusCode);
+            Assert.Equal(await results.Content.ReadAsStringAsync(), await test.Content.ReadAsStringAsync());
+        }
+
+        [Fact]
+        public async Task ScheduledJob_WorkingReport_EmailsTheRecipients()
+        {
+            await SeedAsync();
+            StoreDefinition(WorkingReport);
+
+            RunScheduledJob();
+
+            var message = Assert.Single(_mail.Messages);
+            Assert.Equal("cto@example.com", message.To.Mailboxes.Single().Address);
+            Assert.Single(message.Attachments);
+        }
+
+        [Fact]
+        public async Task ScheduledJob_DatabaseUnreachable_FailsTheRunAndSendsNothing()
+        {
+            await SeedAsync();
+            StoreDefinition(WorkingReport);
+            MakeDatabaseUnreachable();
+
+            var ex = Assert.Throws<ReportRunException>(RunScheduledJob);
+            Assert.IsNotType<ReportDefinitionException>(ex);
+            Assert.Empty(_mail.Messages);
+
+            // Hangfire's retry (the database may be back) must not be skipped as "already sent".
+            Assert.True(_factory.Services.GetRequiredService<IEmailSenderService>().TrySetDelivered(_queryId));
+        }
+
+        [Fact]
+        public async Task ScheduledJob_DefinitionThatCantRun_FailsTheRunAndSendsNothing()
+        {
+            await SeedAsync();
+            StoreDefinition(UnrunnableReport);
+
+            Assert.Throws<ReportDefinitionException>(RunScheduledJob);
+            Assert.Empty(_mail.Messages);
+        }
+
+        private sealed class CapturingJobManager : Hangfire.IRecurringJobManager
+        {
+            public Hangfire.Common.Job? Job { get; private set; }
+            public void AddOrUpdate(string recurringJobId, Hangfire.Common.Job job, string cronExpression, Hangfire.RecurringJobOptions options) => Job = job;
+            public void Trigger(string recurringJobId) { }
+            public void RemoveIfExists(string recurringJobId) { }
+        }
+
+        [Fact]
+        public void ScheduledJob_IsNotRetried_WhenTheDefinitionCantRun()
+        {
+            // Build the job exactly as ScheduleManager.AddOrUpdateJob does, from the concrete manager.
+            var email = (IScheduledEmailManager)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ScheduledEmailManager));
+            var jobs = new CapturingJobManager();
+            var schedule = new QueryTree.Models.ScheduledReport
+            {
+                ScheduleID = 1,
+                Query = new QueryTree.Models.Query { QueryID = 1, Name = "q" },
+                Recipients = "a@example.com",
+                FrequencyScheduled = QueryTree.Enums.FrequencyScheduled.Daily,
+                Time = new TimeSpan(8, 0, 0),
+            };
+            new ScheduleManager(email, jobs).AddOrUpdateJob(schedule, "http://x/reports/1");
+
+            // Constructing the attribute touches Hangfire's process-wide log provider, which may belong
+            // to another (disposed) test host: reset it first.
+            Hangfire.Logging.LogProvider.SetCurrentLogProvider(null);
+            var filters = new Hangfire.Common.JobFilterAttributeFilterProvider().GetFilters(jobs.Job!);
+            var retry = Assert.Single(filters.Select(f => f.Instance).OfType<Hangfire.AutomaticRetryAttribute>());
+            Assert.Equal(new[] { typeof(ReportDefinitionException) }, retry.ExceptOn);
+            // Attempts is left at Hangfire's default, so database failures are still retried.
+            Assert.Equal(10, retry.Attempts);
+        }
+
+        private sealed class CapturingEmailSender : IEmailSender
+        {
+            public ConcurrentQueue<MimeMessage> Messages { get; } = new ConcurrentQueue<MimeMessage>();
+            public void SendMail(MimeMessage message) => Messages.Enqueue(message);
+            public void SendMail(string to, string subject, string body) => Messages.Enqueue(new MimeMessage { Subject = subject });
+        }
 
         [Fact]
         public void ScheduledEmailGuard_IsShared_SoAJobSeveralWorkersPickUpSendsOnce()

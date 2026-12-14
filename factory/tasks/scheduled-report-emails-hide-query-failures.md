@@ -1,12 +1,13 @@
 ---
 title: "Scheduled report emails hide query failures"
-status: in-progress
+status: done
 priority: p2
 initiative: release
 use_case: "Schedule a report"
 phase: 5
 depends_on: [security-csrf-authz-tests]
 branch: task/scheduled-report-emails-hide-query-failures
+pr: 62
 created: 2026-12-03
 updated: 2026-12-14
 ---
@@ -47,3 +48,4 @@ Found while writing the authorisation matrix (`security-csrf-authz-tests`).
   logs and rethrows, Hangfire retries database failures but not definition failures
   (`AutomaticRetry(ExceptOn = ...)`). Tests in `ScheduleApiTests` (SQLite user database, captured
   mail); docs/api.md and docs/scheduling.md updated.
+- 2026-12-14: PR #62 opened; task is done once it merges.

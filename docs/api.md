@@ -342,6 +342,10 @@ Schedule body:
 
 `POST /queries/{id}/schedule/test` emails the report once, immediately, to the
 **signed-in user only** (a preview of what recipients get). Returns `500` if mail isn't configured.
+A report that fails to run sends nothing and answers like `results`: `502 upstream_error` when the
+database rejects the query or can't be reached, `422 invalid_definition` when the saved definition
+can't be run. A scheduled run of such a report sends nothing either: the job fails (its
+`lastRunStatus` shows it once Hangfire stops retrying; an unrunnable definition isn't retried).
 
 ### Organisation & team
 

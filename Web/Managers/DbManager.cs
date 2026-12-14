@@ -738,6 +738,77 @@ namespace QueryTree.Managers
         }
 
         /// <summary>
+        /// Runs a saved report (<see cref="Query.QueryDefinition"/>, upgraded to the current
+        /// <c>SchemaVersion</c> first, exactly as the Engine will read it) on its connection.
+        /// Shared by the results / export endpoints and the scheduled report emails, so they
+        /// fail the same way: <c>Status != "ok"</c> on failure, with
+        /// <see cref="QueryResponse.DefinitionRejected"/> set when the saved definition can't be
+        /// run at all (a stored-data problem) rather than the database rejecting the query.
+        /// </summary>
+        public QueryResponse GetSavedQueryData(Query query, int? startRow, int? rowCount)
+        {
+            static QueryResponse Rejected(string message) =>
+                new QueryResponse { Status = "error", ErrorText = message, DefinitionRejected = true };
+
+            System.Text.Json.Nodes.JsonObject definition = null;
+            string nodes = null, selectedNodeId = null;
+            if (!string.IsNullOrWhiteSpace(query.QueryDefinition))
+            {
+                System.Text.Json.Nodes.JsonNode parsed = null;
+                try
+                {
+                    parsed = System.Text.Json.Nodes.JsonNode.Parse(query.QueryDefinition);
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // Not JSON: reported below like any other unusable definition.
+                }
+
+                if (parsed != null)
+                {
+                    try
+                    {
+                        definition = Engine.QuerySchema.Upgrade(parsed);
+                    }
+                    catch (Engine.QueryDefinitionException ex)
+                    {
+                        // e.g. saved by a newer QueryTree than this one
+                        return Rejected("This report's saved definition can't be run: " + ex.Message);
+                    }
+
+                    try
+                    {
+                        nodes = definition["Nodes"]?.ToJsonString();
+                        selectedNodeId = definition["SelectedNodeId"]?.ToString();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Keys present, but not of the expected kinds.
+                    }
+                }
+            }
+
+            if (nodes == null || string.IsNullOrEmpty(selectedNodeId))
+            {
+                return Rejected("This report's saved definition is missing or unreadable. Open it in the builder and save it again.");
+            }
+
+            // Definitions saved before node ids were checked (or written straight to the
+            // database) are refused here too; the Engine would refuse them anyway.
+            if (Engine.QueryDefinitionValidator.ValidateNodes(nodes) is string nodesError)
+            {
+                return Rejected("This report's saved definition can't be run: " + nodesError);
+            }
+
+            var data = GetData(query.DatabaseConnection, definition.ToJsonString(), selectedNodeId, startRow, rowCount);
+            if (data.DefinitionRejected)
+            {
+                return Rejected("This report's saved definition can't be run: " + data.ErrorText);
+            }
+            return data;
+        }
+
+        /// <summary>
         /// Generates (without executing) the SQL the engine would run for <paramref name="nodeId"/>,
         /// with user-typed values shown as escaped literals where the executed query binds parameters.
         /// Used by the SPA builder to show the generated query. Throws if the graph can't be built.

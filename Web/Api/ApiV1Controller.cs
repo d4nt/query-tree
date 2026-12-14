@@ -173,5 +173,17 @@ namespace QueryTree.Api
         /// <summary>422: a saved report definition that can't be run.</summary>
         protected static ObjectResult InvalidDefinition(string message)
             => Error(StatusCodes.Status422UnprocessableEntity, ApiConventions.InvalidDefinition, message);
+
+        /// <summary>
+        /// The error for a saved report that failed to run (<see cref="DbManager.GetSavedQueryData"/>),
+        /// or null when it ran: 422 <c>invalid_definition</c> when the saved definition can't be
+        /// run at all, 502 <c>upstream_error</c> when the database rejected the query.
+        /// </summary>
+        protected static ObjectResult? ReportFailure(QueryResponse data)
+        {
+            if (data.DefinitionRejected) return InvalidDefinition(data.ErrorText);
+            if (data.Status != "ok") return Upstream(data.ErrorText);
+            return null;
+        }
     }
 }

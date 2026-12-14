@@ -49,3 +49,6 @@ Found while writing the authorisation matrix (`security-csrf-authz-tests`).
   (`AutomaticRetry(ExceptOn = ...)`). Tests in `ScheduleApiTests` (SQLite user database, captured
   mail); docs/api.md and docs/scheduling.md updated.
 - 2026-12-14: PR #62 opened; task is done once it merges.
+- 2026-12-14: Defence round 1 (D1, D2): the `AutomaticRetry` exemption was only on the interface
+  method, which Hangfire never reads for the stored job; it is now on `ScheduledEmailManager.BuildScheduledEmail`
+  too, and the test builds the job through `ScheduleManager.AddOrUpdateJob` and checks the filters Hangfire resolves.

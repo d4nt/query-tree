@@ -188,19 +188,38 @@ namespace QueryTree.ApiTests
             Assert.Empty(_mail.Messages);
         }
 
+        private sealed class CapturingJobManager : Hangfire.IRecurringJobManager
+        {
+            public Hangfire.Common.Job? Job { get; private set; }
+            public void AddOrUpdate(string recurringJobId, Hangfire.Common.Job job, string cronExpression, Hangfire.RecurringJobOptions options) => Job = job;
+            public void Trigger(string recurringJobId) { }
+            public void RemoveIfExists(string recurringJobId) { }
+        }
+
         [Fact]
         public void ScheduledJob_IsNotRetried_WhenTheDefinitionCantRun()
         {
-            // Hangfire reads filters from the method the recurring job stores (the interface's).
-            var method = typeof(IScheduledEmailManager).GetMethod(nameof(IScheduledEmailManager.BuildScheduledEmail));
-            // Read as metadata: constructing the attribute touches Hangfire's process-wide log
-            // provider, which may belong to another (disposed) test host.
-            var retry = Assert.Single(method!.GetCustomAttributesData(), a => a.AttributeType == typeof(Hangfire.AutomaticRetryAttribute));
-            var exceptOn = Assert.Single(retry.NamedArguments, a => a.MemberName == nameof(Hangfire.AutomaticRetryAttribute.ExceptOn));
-            var types = ((System.Collections.Generic.IEnumerable<System.Reflection.CustomAttributeTypedArgument>)exceptOn.TypedValue.Value!).Select(t => (Type)t.Value!);
-            Assert.Equal(new[] { typeof(ReportDefinitionException) }, types);
+            // Build the job exactly as ScheduleManager.AddOrUpdateJob does, from the concrete manager.
+            var email = (IScheduledEmailManager)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ScheduledEmailManager));
+            var jobs = new CapturingJobManager();
+            var schedule = new QueryTree.Models.ScheduledReport
+            {
+                ScheduleID = 1,
+                Query = new QueryTree.Models.Query { QueryID = 1, Name = "q" },
+                Recipients = "a@example.com",
+                FrequencyScheduled = QueryTree.Enums.FrequencyScheduled.Daily,
+                Time = new TimeSpan(8, 0, 0),
+            };
+            new ScheduleManager(email, jobs).AddOrUpdateJob(schedule, "http://x/reports/1");
+
+            // Constructing the attribute touches Hangfire's process-wide log provider, which may belong
+            // to another (disposed) test host: reset it first.
+            Hangfire.Logging.LogProvider.SetCurrentLogProvider(null);
+            var filters = new Hangfire.Common.JobFilterAttributeFilterProvider().GetFilters(jobs.Job!);
+            var retry = Assert.Single(filters.Select(f => f.Instance).OfType<Hangfire.AutomaticRetryAttribute>());
+            Assert.Equal(new[] { typeof(ReportDefinitionException) }, retry.ExceptOn);
             // Attempts is left at Hangfire's default, so database failures are still retried.
-            Assert.DoesNotContain(retry.NamedArguments, a => a.MemberName == nameof(Hangfire.AutomaticRetryAttribute.Attempts));
+            Assert.Equal(10, retry.Attempts);
         }
 
         private sealed class CapturingEmailSender : IEmailSender

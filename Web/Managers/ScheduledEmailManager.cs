@@ -64,6 +64,9 @@ namespace QueryTree.Managers
 			_convertManager = new ConvertManager();
 		}
 
+		// Hangfire reads filters from the runtime type's method (ScheduleManager stores the job from
+		// the concrete instance), so the exemption is declared here as well as on the interface.
+		[Hangfire.AutomaticRetry(ExceptOn = new[] { typeof(ReportDefinitionException) })]
 		public void BuildScheduledEmail(string queryName, string editUrl, string recipients, int queryId)
 		{
 			if (string.IsNullOrEmpty(recipients))

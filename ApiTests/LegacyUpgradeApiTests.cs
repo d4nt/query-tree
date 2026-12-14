@@ -35,10 +35,10 @@ namespace QueryTree.ApiTests
     public class LegacyUpgradeApiTests : IDisposable
     {
         /// <summary>The legacy install's 128-bit key file (legacy PasswordManager wrote 16 random bytes).</summary>
-        private static readonly byte[] LegacyKey = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
-        private const string LegacyPassword = "Legacy-Passw0rd!";
-        private const string OwnerEmail = "owner@legacy.example.com";
-        private const string ViewerEmail = "viewer@legacy.example.com";
+        internal static readonly byte[] LegacyKey = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
+        internal const string LegacyPassword = "Legacy-Passw0rd!";
+        internal const string OwnerEmail = "owner@legacy.example.com";
+        internal const string ViewerEmail = "viewer@legacy.example.com";
 
         private readonly QueryTreeFactory _factory;
         private readonly SqliteTarget _target = new SqliteTarget();

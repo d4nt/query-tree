@@ -36,7 +36,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   live MSSQL/PostgreSQL/MySQL matrix, direct and PostgreSQL/MySQL through the
                        #   SSH bastion with password + uploaded key (RealDatabaseMatrixApiTests; skipped
                        #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md), upgrading a legacy
-                       #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql)
+                       #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql; on SQL Server,
+                       #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -105,7 +106,7 @@ docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + d
                        #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
 docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md
 docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ starts the SSH bastion), runs
-                       #   RealDatabaseMatrixApiTests
+                       #   RealDatabaseMatrixApiTests and LegacySqlServerUpgradeApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```

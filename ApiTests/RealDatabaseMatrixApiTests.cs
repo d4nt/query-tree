@@ -657,6 +657,11 @@ namespace QueryTree.ApiTests
             {
                 Skip = $"Needs live databases: set {Variable}=1 (see docker/live-db-tests.sh and docs/dev.md).";
             }
+            else if (!RealDatabaseMatrixApiTests.Targets().Any())
+            {
+                // e.g. only sqlserver-legacy (LegacySqlServerUpgradeApiTests) is selected
+                Skip = $"{Variable} selects no target of the real-database matrix.";
+            }
         }
     }
 }

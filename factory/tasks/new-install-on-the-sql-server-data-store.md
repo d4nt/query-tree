@@ -7,7 +7,7 @@ phase: 5
 tags: [database, bug]
 depends_on: [legacy-upgrade-sql-server-check]
 branch: task/new-install-on-the-sql-server-data-store
-# pr: set to the PR number once the PR is opened
+pr: 64
 created: 2026-12-13
 updated: 2026-12-14
 ---

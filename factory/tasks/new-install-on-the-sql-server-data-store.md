@@ -1,12 +1,15 @@
 ---
 title: "New install on the SQL Server data store"
-status: todo
+status: done
 priority: p1
 initiative: release
 phase: 5
 tags: [database, bug]
 depends_on: [legacy-upgrade-sql-server-check]
+branch: task/new-install-on-the-sql-server-data-store
+# pr: set to the PR number once the PR is opened
 created: 2026-12-13
+updated: 2026-12-14
 ---
 
 ## Context
@@ -33,11 +36,14 @@ change.
 
 ## Acceptance criteria
 
-- [ ] QueryTree starts on an empty SQL Server database and creates a schema with SQL Server types (`nvarchar`, `int`, `bit`, `datetime2`, no `text`/`ntext`)
-- [ ] An automated (live, opt-in like `RealDatabaseMatrixApiTests`) test registers, connects a database, saves a report and a schedule on the SQL Server data store
-- [ ] `PendingModelChangesWarning` is no longer ignored on SQL Server, or the reason it still is is documented
-- [ ] Legacy SQL Server upgrade (`LegacySqlServerUpgradeApiTests`) and SQLite databases unaffected
+- [x] QueryTree starts on an empty SQL Server database and creates a schema with SQL Server types (`nvarchar`, `int`, `bit`, `datetime2`, no `text`/`ntext`)
+- [x] An automated (live, opt-in like `RealDatabaseMatrixApiTests`) test registers, connects a database, saves a report and a schedule on the SQL Server data store
+- [x] `PendingModelChangesWarning` is no longer ignored on SQL Server, or the reason it still is is documented
+- [x] Legacy SQL Server upgrade (`LegacySqlServerUpgradeApiTests`) and SQLite databases unaffected
 
 ## Notes
 
 - 2026-12-13: created from `legacy-upgrade-sql-server-check` (reproduced on SQL Server 2022 with an empty database).
+- 2026-12-14: in progress on `task/new-install-on-the-sql-server-data-store`. Chose EF Core's "multiple context types" approach (a second migrations set) over provider-neutral migrations: `SqlServerApplicationDbContext` (same model, registered as the `ApplicationDbContext` service when `DataStore` is `MSSqlServer`) with its own migrations in `Web/Migrations/SqlServer`, generated against SQL Server. They keep the SQLite migrations' ids (`20261128193854_Initial`, `20261213122927_SshHostKeyFingerprint`), so a SQL Server database bridged by `LegacySchemaUpgrade` before the split already has them recorded and the bridge needs no change. `UseSqlServerDataStore` and its `PendingModelChangesWarning` ignore are gone: the SQL Server snapshot matches the model. The SQLite set is untouched apart from dropping the now-dead `IsSqlServer()` branch in `SshHostKeyFingerprint` (the SQLite script `dotnet ef migrations script` produces is byte-identical to master's). Explicit design-time factories for both contexts (`Web/Models/DesignTimeDbContextFactories.cs`): `IDesignTimeDbContextFactory<out T>` is covariant, so with only the SQL Server one, `--context ApplicationDbContext` generated SQL Server SQL. How to add a migration to both sets: docs/dev.md.
+- 2026-12-14: tests. `ApiTests/DataStoreMigrationsTests.cs` (no database: same ids in both sets, no pending model changes on either, SQL Server script has only SQL Server types, SQLite script only SQLite ones). Live `ApiTests/SqlServerDataStoreApiTests.cs` (target `sqlserver-datastore`, also `sqlserver`/`all`; default and `Latin1_General_CS_AS` collations): empty database -> schema with SQL Server types (including Hangfire's), register, connect the seeded sample database, save and run a report, schedule it (recurring job in Hangfire.SqlServer), restart on the same database. Verified against SQL Server 2022 (16.0.4335.5, compose `mssql`): `QUERYTREE_LIVE_DB_TESTS=sqlserver` 22/22 passed (new tests, `LegacySqlServerUpgradeApiTests`, the SQL Server rows of the matrix); `dotnet run` on an empty database started and created the schema with no `text`/`ntext`. Tests 818/818, ApiTests 270 passed, 14 skipped (live). docs/customizing.md now describes a new install on SQL Server (the "use SQLite for a new install" warning is gone).
+- 2026-12-14: done (PR carries this file).

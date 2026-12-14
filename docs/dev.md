@@ -148,6 +148,13 @@ docker compose up -d mssql
 QUERYTREE_LIVE_DB_TESTS=sqlserver-legacy dotnet test ./ApiTests/ApiTests.csproj --filter Category=LiveDatabase
 ```
 
+`ApiTests/SqlServerDataStoreApiTests.cs` (target `sqlserver-datastore`, also run by `all` and
+`sqlserver`) checks a **new install** on the SQL Server data store: each test creates an empty
+database (default and case-sensitive collation again), starts the app on it, checks the schema's
+column types, then registers, connects the seeded `querytree` sample database, saves and runs a
+report, schedules it and starts the app again on the same database. It needs the `mssql`
+service and its seed (`docker/live-db-tests.sh sqlserver-datastore` does both).
+
 `QUERYTREE_LIVE_DB_HOST` (default `localhost`) and `QUERYTREE_LIVE_MSSQL_PORT` /
 `QUERYTREE_LIVE_POSTGRES_PORT` / `QUERYTREE_LIVE_MYSQL_PORT` point the tests at other
 servers with the same credentials and seed; `QUERYTREE_LIVE_SSH_HOST` / `QUERYTREE_LIVE_SSH_PORT`
@@ -211,6 +218,37 @@ The Hangfire server that sends scheduled reports runs by default; set
 example when it shares a database with another instance). There is no
 `/hangfire` dashboard: a schedule's next run, last run and last result are on
 the report's page (`GET /api/v1/queries/{id}/schedule`).
+
+## Database migrations (app data store)
+
+QueryTree's own database is SQLite or SQL Server (`Customization:DataStore`, see
+[customizing](customizing.md)), and EF Core migrations made for one provider don't run on the
+other, so there are two sets (EF Core's "multiple context types" approach):
+
+| Data store | Context | Migrations |
+|---|---|---|
+| SQLite (default) | `ApplicationDbContext` | `Web/Migrations` |
+| SQL Server | `SqlServerApplicationDbContext` (same model, registered as `ApplicationDbContext`) | `Web/Migrations/SqlServer` |
+
+A model change needs a migration in **both**, with the same name, generated with the EF tools
+(`dotnet tool install --global dotnet-ef`), from `Web/`:
+
+```sh
+dotnet ef migrations add <Name> --context ApplicationDbContext
+dotnet ef migrations add <Name> --context SqlServerApplicationDbContext \
+  --output-dir Migrations/SqlServer --namespace QueryTree.Migrations.SqlServer
+```
+
+Then give the SQL Server one the SQLite one's id (rename its two files and the `[Migration("...")]`
+attribute to the same timestamp): both sets keep the same ids, because a SQL Server database
+upgraded from the legacy QueryTree before the sets were split recorded the SQLite ids
+(`Web/Models/LegacySchemaUpgrade.cs`). If `--namespace` puts the model snapshot under
+`Web/QueryTree/Migrations/SqlServer/`, move it into `Web/Migrations/SqlServer/`. The tools
+build each context from `Web/Models/DesignTimeDbContextFactories.cs` (no connection is opened
+to add a migration); always pass `--context`.
+`ApiTests/DataStoreMigrationsTests.cs` fails when either set is missing a migration
+(`HasPendingModelChanges`), when the ids differ, or when the SQL Server script names a SQLite
+type; `docker/live-db-tests.sh sqlserver-datastore` runs them on a real, empty SQL Server.
 
 ## CI
 

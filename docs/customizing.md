@@ -59,9 +59,20 @@ Settings are read when QueryTree starts: restart it after a change.
   "ConnectionStrings": { "DefaultConnection": "Filename=querytree.db;" }
   ```
 
-  > `MSSqlServer` currently works only for a database an older QueryTree created (see
-  > [Upgrading](upgrading.md#sql-server-data-store)): QueryTree can't yet create its tables in a
-  > new, empty SQL Server database. Use SQLite for a new install.
+  For SQL Server, create an empty database and give QueryTree a login that may create tables
+  and schemas in it (`db_owner`, for example). On its first start QueryTree creates its own
+  tables (SQL Server types: `nvarchar`, `int`, `bit`, `datetime2`) and the job scheduler adds
+  its tables in a `HangFire` schema; later versions update them on start. A database an older
+  QueryTree created is upgraded in place (see [Upgrading](upgrading.md#sql-server-data-store)).
+
+  ```json
+  "Customization": { "DataStore": "MSSqlServer" },
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=sql.example.com;Database=QueryTree;User Id=querytree;Password=...;TrustServerCertificate=true"
+  }
+  ```
+
+  Drop `TrustServerCertificate=true` when the server has a certificate your machine trusts.
 
 - **BaseUri**: to run QueryTree from a sub-folder, such as `https://my.app.com/reports/`, set
   this to the sub-folder (`/reports`). Your reverse proxy may forward requests with that prefix

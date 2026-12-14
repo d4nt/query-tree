@@ -38,7 +38,9 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   SSH bastion with password + uploaded key (RealDatabaseMatrixApiTests; skipped
                        #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md), upgrading a legacy
                        #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql; on SQL Server,
-                       #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql)
+                       #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql),
+                       #   a new install on an empty SQL Server data store (SqlServerDataStoreApiTests, live),
+                       #   both migration sets in step (DataStoreMigrationsTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
   Api/                 # API conventions: error envelope, exception handler,
@@ -81,11 +83,13 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   InvitationManager (invitations received: list, accept, decline, claim),
                        #   AccountEmails (confirmation / password-reset emails),
                        #   Excel/ConvertManager (exports), PermissionMgr
-  Models/              # EF Core entities: ApplicationDbContext, DatabaseConnection,
+  Models/              # EF Core entities: ApplicationDbContext (+ SqlServerApplicationDbContext), DatabaseConnection,
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...;
                        #   LegacySchemaUpgrade (startup bridge for pre-2026 databases, docs/upgrading.md);
                        #   plus DbModel/DbTable/DbColumn (introspected schema) and QueryResponse
-  Migrations/          # EF Core migrations (Initial, then additive ones such as SshHostKeyFingerprint)
+  Migrations/          # EF Core migrations for the SQLite data store (Initial, then additive ones such as
+                       #   SshHostKeyFingerprint); SqlServer/ holds the same migrations (same ids) for the
+                       #   SQL Server data store (SqlServerApplicationDbContext). Add each to both: docs/dev.md
   Services/            # Email sending (MailKit) services
   wwwroot/             # favicon.ico + images/querytree_logo.png (default SystemLogo); the SPA
                        #   build (index.html + assets/) is copied here by `npm run build:deploy`
@@ -108,7 +112,7 @@ docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + d
                        #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
 docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md
 docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ starts the SSH bastion), runs
-                       #   RealDatabaseMatrixApiTests and LegacySqlServerUpgradeApiTests
+                       #   RealDatabaseMatrixApiTests, LegacySqlServerUpgradeApiTests and SqlServerDataStoreApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```

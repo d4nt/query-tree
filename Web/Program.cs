@@ -48,6 +48,11 @@ switch (builder.Configuration.GetValue<QueryTree.Enums.DataStoreType>("Customiza
         break;
 }
 
+// Data protection keys (sign-in cookie, anti-forgery tokens, reset / confirmation links): a fixed
+// application name, kept in DataProtection:KeysFolder when it's set. See docs/security.md.
+var dataProtectionKeysFolder = HostConfiguration.AddQueryTreeDataProtection(
+    builder.Services, builder.Configuration, builder.Environment.ContentRootPath);
+
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
@@ -155,6 +160,9 @@ if (HostConfiguration.RunHangfire(builder.Configuration))
     builder.Services.AddHangfireServer();
 }
 var app = builder.Build();
+
+HostConfiguration.WarnIfKeysFolderOpen(dataProtectionKeysFolder,
+    app.Services.GetService<ILoggerFactory>()?.CreateLogger("QueryTree.DataProtection"));
 
 using (var scope = app.Services.CreateScope())
 {

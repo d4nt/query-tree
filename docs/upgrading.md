@@ -99,6 +99,8 @@ entered again.
 1. Build or download the new version (see *Build a release* in the [README](../README.md#build-a-release)).
 2. Put it in the app folder, or a new one. Bring across:
    - your database file (SQLite) and `querytree.key`, if they lived in the old app folder;
+   - the `DataProtection:KeysFolder` folder, if you set one inside the old app folder (without it
+     everyone signs in again; see [Security settings](security.md#aspnet-core-data-protection-keys));
    - your settings: anything you changed in the old `appsettings.json` goes in a
      `usersettings.json` next to the new `appsettings.json` (see [Configuration changes](#configuration-changes)),
      so it isn't lost on the next upgrade.

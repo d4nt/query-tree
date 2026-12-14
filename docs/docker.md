@@ -44,8 +44,9 @@ Then open <http://localhost:8080>.
   use another port, set `ASPNETCORE_HTTP_PORTS` (for example `-e ASPNETCORE_HTTP_PORTS=5000`).
 - QueryTree's own data is in **`/var/lib/querytree`**: the SQLite database (`querytree.db`, which
   also holds the scheduled-report jobs and uploaded SSH keys, encrypted) and the key file
-  (`querytree.key`) that encrypts stored passwords and SSH keys. Mount a volume there, as above, so
-  they survive when the container is recreated. Back up both together.
+  (`querytree.key`) that encrypts stored passwords and SSH keys, and the `dataprotection-keys`
+  folder that protects sign-in cookies and password-reset links. Mount a volume there, as above, so
+  they survive when the container is recreated. Back them up together.
 
 Stop and start it with `docker stop querytree` and `docker start querytree`.
 
@@ -132,10 +133,14 @@ runs it with a second QueryTree under `/reports` (the `proxy` profile, below).
 ### Sign-ins after recreating the container
 
 Sign-in cookies, anti-forgery tokens and password-reset links are protected with ASP.NET Core data
-protection keys, which aren't on the volume yet: recreating the container (not just restarting it)
-signs everyone out and invalidates open reset links. Stored passwords aren't affected. This is
-tracked in `factory/tasks/persist-data-protection-keys.md` (see
-[Security](security.md#aspnet-core-data-protection-keys)).
+protection keys. The image keeps them on the volume (`DataProtection__KeysFolder` is
+`/var/lib/querytree/dataprotection-keys`; QueryTree creates the folder, owned by uid 1654 with mode
+`700`), so recreating the container keeps everyone signed in. Images built before this setting kept
+them inside the container: the first start of a newer image signs everyone out once.
+
+To run several containers behind a load balancer, give them the same keys folder (a shared volume
+mounted at the same path, or `DataProtection__KeysFolder` pointing at one), as well as the same
+database and key file. See [Security](security.md#aspnet-core-data-protection-keys).
 
 ## Querying a database in another container
 

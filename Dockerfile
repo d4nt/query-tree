@@ -24,15 +24,18 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=builder /dist .
 
-# QueryTree's own data (SQLite database with the Hangfire jobs, querytree.key) lives in
-# /var/lib/querytree. The app runs as the image's non-root `app` user (uid/gid 1654, $APP_UID),
-# which owns that folder; a new named volume mounted there takes the ownership from the image.
+# QueryTree's own data (SQLite database with the Hangfire jobs, querytree.key, and the ASP.NET Core
+# data protection keys that protect sign-in cookies and reset links) lives in /var/lib/querytree.
+# The app runs as the image's non-root `app` user (uid/gid 1654, $APP_UID), which owns that folder;
+# a new named volume mounted there takes the ownership from the image. The app creates the
+# dataprotection-keys folder in it on first start (owner-only, mode 700).
 RUN mkdir -p /var/lib/querytree \
     && chown "$APP_UID:$APP_UID" /var/lib/querytree \
     && chmod 0700 /var/lib/querytree
 VOLUME /var/lib/querytree
 ENV ConnectionStrings__DefaultConnection="Filename=/var/lib/querytree/querytree.db;" \
-    Passwords__Keyfile="/var/lib/querytree/querytree.key"
+    Passwords__Keyfile="/var/lib/querytree/querytree.key" \
+    DataProtection__KeysFolder="/var/lib/querytree/dataprotection-keys"
 USER $APP_UID
 
 # The app listens on ASPNETCORE_HTTP_PORTS (8080 by default in the .NET images). The health check

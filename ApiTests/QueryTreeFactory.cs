@@ -62,6 +62,8 @@ namespace QueryTree.ApiTests
         {
             builder.UseSetting("ConnectionStrings:DefaultConnection", $"Filename={System.IO.Path.Combine(WorkDir, "test.db")};");
             builder.UseSetting("Passwords:Keyfile", System.IO.Path.Combine(WorkDir, "test.key"));
+            // Each test app has its own data protection keys (not the test runner's ~/.aspnet).
+            builder.UseSetting("DataProtection:KeysFolder", System.IO.Path.Combine(WorkDir, "dataprotection-keys"));
             builder.UseSetting("Customization:BaseUri", "");
             builder.UseSetting("RunHangfire", "false");
             // Suites sign in many times from one (test server) address; only RateLimitApiTests

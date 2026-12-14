@@ -88,3 +88,10 @@ so the setting is now ignored: QueryTree always uses its own accounts (email and
   Give every server in a load-balanced setup the same file. On Linux and macOS a new key file is
   readable by its owner only. See also [Building a password manager](password-manager.md) and
   [Security settings](security.md#stored-secrets).
+- **DataProtection:KeysFolder**: the folder for the ASP.NET Core data protection keys that protect
+  the sign-in cookie, anti-forgery tokens and password-reset links (a relative path is resolved
+  against the app folder). Unset, ASP.NET Core uses its default (on Linux
+  `~/.aspnet/DataProtection-Keys`); the Docker image sets `/var/lib/querytree/dataprotection-keys`.
+  QueryTree creates a missing folder readable by its owner only. Give every server in a
+  load-balanced setup the same folder, or a cookie from one server is rejected by the others. See
+  [Security settings](security.md#aspnet-core-data-protection-keys).

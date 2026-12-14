@@ -28,7 +28,8 @@ ApiTests/              # xUnit integration tests for the JSON API
   QueryTreeFactory.cs  # Test factory: temp DB, real /api/v1/auth/login, token helpers
   *ApiTests.cs         # session, connections, queries, schedules, org, conventions,
                        #   SQL injection (SqlInjectionApiTests: SQLite stands in for the user DB),
-                       #   host config defaults (HostConfigurationApiTests),
+                       #   host config defaults (HostConfigurationApiTests), data protection keys
+                       #   shared between two instances (DataProtectionApiTests),
                        #   anti-forgery on every mutating route (AntiforgeryApiTests) and the
                        #   endpoint x persona authorisation matrix (AuthorisationMatrixApiTests;
                        #   personas + route discovery in SecurityHarness.cs), no stored secret in any
@@ -44,7 +45,8 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   validation filter, DTOs, shared controller base
                        #   (ApiV1Controller: `Me`, LoadConnection/LoadQuery with a
                        #   DatabaseAccess level, error-result helpers);
-                       #   HostConfiguration (usersettings.json, RunHangfire default)
+                       #   HostConfiguration (usersettings.json, RunHangfire default,
+                       #   data protection keys folder + application name)
   Controllers/
     Api/               # JSON API v1 controllers (/api/v1/...; the only controllers, no MVC pages)
       ApiV1SessionController.cs      # GET /session, GET /antiforgery
@@ -131,7 +133,7 @@ docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ start
 - **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL) but not about the web app. `Tests/` covers it with mock table info.
 - **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
 - **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`, attribute-routed, `MapControllers`) wrap the managers. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`.
-- **Configuration**: `Web/appsettings.json` (+ `appsettings.{Environment}.json`), then an optional git-ignored `usersettings.json` in the content root (`Web/` from source), then environment variables (`__` between levels), then the command line (`Web/Api/HostConfiguration.cs`). The Hangfire server that sends scheduled emails runs unless `RunHangfire=false` (the ApiTests factory sets it to false); there is no `/hangfire` dashboard (install-wide, and there is no install-wide admin). Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`), `RateLimiting` (per-IP limits on login/register/forgot/reset password, `Web/Api/AuthRateLimiting.cs`; 429 `rate_limited`; the ApiTests factory sets `RateLimiting:Enabled=false`, `RateLimitApiTests` turns it back on).
+- **Configuration**: `Web/appsettings.json` (+ `appsettings.{Environment}.json`), then an optional git-ignored `usersettings.json` in the content root (`Web/` from source), then environment variables (`__` between levels), then the command line (`Web/Api/HostConfiguration.cs`). The Hangfire server that sends scheduled emails runs unless `RunHangfire=false` (the ApiTests factory sets it to false); there is no `/hangfire` dashboard (install-wide, and there is no install-wide admin). Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `DataProtection:KeysFolder` (ASP.NET Core data protection keys for cookies/tokens, `PersistKeysToFileSystem` + fixed application name `QueryTree`, `HostConfiguration.AddQueryTreeDataProtection`; unset = framework default, the Docker image and the ApiTests factory set it), `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`), `RateLimiting` (per-IP limits on login/register/forgot/reset password, `Web/Api/AuthRateLimiting.cs`; 429 `rate_limited`; the ApiTests factory sets `RateLimiting:Enabled=false`, `RateLimitApiTests` turns it back on).
 - **Pluggable password manager**: implement the .NET interface and register in config (see `docs/password-manager.md`).
 
 ## Build / Run / Test

@@ -162,10 +162,40 @@ fingerprint against the server's afterwards.
 
 ## ASP.NET Core data protection keys
 
-The sign-in cookie, anti-forgery tokens and password reset links are protected with ASP.NET Core's
-data protection keys, which are separate from `querytree.key`. QueryTree doesn't configure where
-they're kept, so ASP.NET Core uses its default (on Linux, `~/.aspnet/DataProtection-Keys` of the
-account QueryTree runs as). In a container without a volume for that folder, or on several
-servers behind a load balancer, the keys aren't shared or don't survive a restart: everyone is
-signed out and open reset links stop working. Keeping these keys is tracked in
-`factory/tasks/persist-data-protection-keys.md`.
+The sign-in cookie, anti-forgery tokens and the links in password-reset and email-confirmation
+emails are protected with ASP.NET Core's data protection keys, which are separate from
+`querytree.key`. Set **`DataProtection:KeysFolder`** to the folder QueryTree keeps them in (a
+relative path is resolved against the app folder). If the keys are lost, everyone is signed out and
+open reset and confirmation links stop working; stored database passwords aren't affected.
+
+- **Unset** (the default when running from source or a published build): ASP.NET Core's default
+  place, on Linux `~/.aspnet/DataProtection-Keys` of the account QueryTree runs as. That survives
+  restarts on one server.
+- **The Docker image** sets it to `/var/lib/querytree/dataprotection-keys`, on the data volume, so
+  recreating the container keeps everyone signed in (see [Docker](docker.md)).
+- **Several servers behind a load balancer** must share one keys folder (a network share or
+  volume every server can write), as well as the database and `querytree.key`. QueryTree uses a
+  fixed data protection application name (`QueryTree`), so servers sharing the folder accept each
+  other's cookies and links wherever the app is installed on each. `ApiTests/DataProtectionApiTests.cs`
+  checks that a cookie and anti-forgery token issued by one instance, and a reset token, are
+  accepted by a second instance sharing the folder, and that the cookie is rejected by one with its
+  own keys.
+
+The keys rotate every 90 days; ASP.NET Core adds new key files to the folder and keeps the old ones
+to read what they protected.
+
+**Permissions.** If the folder doesn't exist, QueryTree creates it readable, writable and listable
+by its owner only (mode `0700` on Linux and macOS), like the key file. An existing folder is left
+as it is; if other users can read or write it, QueryTree logs a warning at start-up. Fix that with
+`chmod 700` on the folder. On Windows the folder takes the permissions of its parent, so put it
+where only the QueryTree account and administrators can read.
+
+**Not encrypted at rest.** The key files are plain XML. QueryTree doesn't encrypt them, so
+ASP.NET Core logs the warning *No XML encryptor configured* when it creates a key; that is
+expected. Encrypting them with a key derived from `querytree.key` would add little: both normally
+sit on the same volume, so anyone who can read the keys folder can read the key file too. The
+folder's permissions are the protection; treat it, and backups of it, like the key file. Anyone
+with these keys can forge a sign-in cookie for any account.
+
+Upgrading from a version without this setting signs everyone out once (the keys move, and the
+application name changes).

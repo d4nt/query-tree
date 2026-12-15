@@ -1,0 +1,159 @@
+name: Release
+
+# Push a version tag (v1.2.3, or v1.2.3-rc.1 for a pre-release) to: run the CI suites, publish
+# the Docker image and create a GitHub release with the `dotnet publish` zip attached.
+# Run it by hand (Actions > Release > Run workflow) for a dry run: tests and builds
+# everything, but pushes no image and creates no release. docs/dev.md, "Releasing".
+#
+# Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access
+# token with write access to d4nt/query-tree).
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # Same jobs as CI: build, factory lint, tests, dependency scan, SPA, e2e.
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - id: v
+        shell: bash
+        run: |
+          publish=false
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            # Only a pushed tag publishes; a manual run (even on a tag) is a dry run.
+            [[ "$GITHUB_EVENT_NAME" == "push" ]] && publish=true
+          else
+            version="0.0.0-dryrun"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$GITHUB_REF_NAME' is not a version tag (vMAJOR.MINOR.PATCH[-suffix])"; exit 1
+          fi
+          prerelease=false; [[ "$version" == *-* ]] && prerelease=true
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Web/Client/package-lock.json
+
+      - name: Build the SPA into Web/wwwroot
+        working-directory: Web/Client
+        run: |
+          npm ci
+          npm run build:deploy
+
+      - name: Publish
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: dotnet publish -c Release ./Web/QueryTree.csproj -o ./dist -p:Version="$VERSION"
+
+      - name: Zip
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p out
+          (cd dist && zip -qr "../out/QueryTree-$VERSION.zip" .)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries
+          path: out/*.zip
+          if-no-files-found: error
+
+  docker:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        if: needs.version.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Image tags
+        id: tags
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          tags="d4nt/query-tree:$VERSION"
+          # `latest` only moves for a stable release.
+          if [[ "$PRERELEASE" == "false" && "$VERSION" != "0.0.0-dryrun" ]]; then tags="$tags,d4nt/query-tree:latest"; fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Build (and push, for a tag) the multi-arch image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.tags.outputs.tags }}
+          push: ${{ needs.version.outputs.publish == 'true' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    # Only for a pushed tag, and only once the binaries and the image both succeeded.
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, binaries, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: binaries
+          path: out
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          cat > notes-header.md <<EOF
+          Docker image: \`docker pull d4nt/query-tree:$VERSION\`
+          Binaries: \`QueryTree-$VERSION.zip\` (run \`dotnet QueryTree.dll\` from the unzipped folder).
+
+          **Upgrading from an earlier version?** Read [docs/upgrading.md](https://github.com/${{ github.repository }}/blob/$TAG/docs/upgrading.md) first.
+
+          ---
+          EOF
+          args=(--title "QueryTree $VERSION" --generate-notes --verify-tag)
+          [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
+          # --notes-file text comes first, --generate-notes appends the change list.
+          gh release create "$TAG" out/*.zip "${args[@]}" --notes-file notes-header.md --repo "$GITHUB_REPOSITORY"

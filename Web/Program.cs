@@ -32,8 +32,9 @@ builder.Services.Configure<PasswordsConfiguration>(builder.Configuration.GetSect
 switch (builder.Configuration.GetValue<QueryTree.Enums.DataStoreType>("Customization:DataStore"))
 {
     case QueryTree.Enums.DataStoreType.MSSqlServer:
-        builder.Services.AddDbContext<ApplicationDbContext>(options =>
-            ApplicationDbContext.UseSqlServerDataStore(options, builder.Configuration.GetConnectionString("DefaultConnection")));
+        // Its own context type, so it gets the SQL Server migrations (Web/Migrations/SqlServer).
+        builder.Services.AddDbContext<ApplicationDbContext, SqlServerApplicationDbContext>(options =>
+            SqlServerApplicationDbContext.Configure(options, builder.Configuration.GetConnectionString("DefaultConnection")));
         builder.Services.AddHangfire(x =>
             x.UseSqlServerStorage(builder.Configuration.GetConnectionString("DefaultConnection"))
         );

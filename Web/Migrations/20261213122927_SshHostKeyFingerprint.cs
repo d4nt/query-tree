@@ -10,12 +10,11 @@ namespace QueryTree.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // The migrations are generated against SQLite; on SQL Server (a legacy database
-            // upgraded by LegacySchemaUpgrade) TEXT would be the deprecated text type.
+            // SQLite only: SQL Server has its own copy of this migration (Migrations/SqlServer).
             migrationBuilder.AddColumn<string>(
                 name: "SshHostKeyFingerprint",
                 table: "DatabaseConnections",
-                type: migrationBuilder.IsSqlServer() ? "nvarchar(max)" : "TEXT",
+                type: "TEXT",
                 nullable: true);
         }
 

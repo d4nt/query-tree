@@ -143,8 +143,7 @@ namespace QueryTree.ApiTests
             _target.Seed("Carol");
         }
 
-        private ApplicationDbContext OpenContext() =>
-            new ApplicationDbContext(ApplicationDbContext.UseSqlServerDataStore(new DbContextOptionsBuilder<ApplicationDbContext>(), AppDb()).Options);
+        private ApplicationDbContext OpenContext() => SqlServerApplicationDbContext.Create(AppDb());
 
         // ------------------------------------------------------------------ schema
 
@@ -368,17 +367,18 @@ namespace QueryTree.ApiTests
 
     /// <summary>
     /// A live SQL Server theory: skipped unless <c>QUERYTREE_LIVE_DB_TESTS</c> is <c>1</c> /
-    /// <c>true</c> / <c>all</c> or names <c>sqlserver</c> or <c>sqlserver-legacy</c>.
+    /// <c>true</c> / <c>all</c> or names <c>sqlserver</c> or the theory's target
+    /// (<c>sqlserver-legacy</c> by default, <c>sqlserver-datastore</c> for <see cref="SqlServerDataStoreApiTests"/>).
     /// </summary>
     public sealed class LiveSqlServerTheoryAttribute : TheoryAttribute
     {
-        public LiveSqlServerTheoryAttribute()
+        public LiveSqlServerTheoryAttribute(string target = "sqlserver-legacy")
         {
             var tokens = (Environment.GetEnvironmentVariable(LiveDatabaseTheoryAttribute.Variable) ?? "").ToLowerInvariant()
                 .Split(',').Select(s => s.Trim());
-            if (!tokens.Intersect(new[] { "1", "true", "all", "sqlserver", "sqlserver-legacy" }).Any())
+            if (!tokens.Intersect(new[] { "1", "true", "all", "sqlserver", target }).Any())
             {
-                Skip = $"Needs the live SQL Server: set {LiveDatabaseTheoryAttribute.Variable}=sqlserver-legacy (see docker/live-db-tests.sh and docs/dev.md).";
+                Skip = $"Needs the live SQL Server: set {LiveDatabaseTheoryAttribute.Variable}={target} (see docker/live-db-tests.sh and docs/dev.md).";
             }
         }
     }

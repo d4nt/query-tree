@@ -1,18 +1,21 @@
 # QueryTree image. See docs/docker.md for running it (volume, settings, keyfile, reverse proxy).
 
 # 1) React SPA (Web/Client) -> static files
-FROM node:26-alpine AS client
+FROM --platform=$BUILDPLATFORM node:26-alpine AS client
 WORKDIR /client
 COPY Web/Client/package.json Web/Client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY Web/Client/ ./
 RUN npm run build
 
+# Both build stages run on the builder's own platform (--platform=$BUILDPLATFORM): the publish is
+# framework-dependent, so its output is portable and a multi-arch build needs no emulation here.
+
 # 2) ASP.NET Core app, with the SPA build in wwwroot/.
 # The SDK and runtime tags follow the app's TargetFramework (net10.0 in Web/QueryTree.csproj): a
 # 10.0 app doesn't start on the 11.0 runtime image, so move the three together (see
 # .github/dependabot.yml, which leaves major .NET image updates to a person).
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS builder
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS builder
 WORKDIR /build
 COPY . .
 COPY --from=client /client/dist/ ./Web/wwwroot/

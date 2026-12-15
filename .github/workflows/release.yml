@@ -31,12 +31,13 @@ jobs:
       - id: v
         shell: bash
         run: |
+          publish=false
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
-            publish=true
+            # Only a pushed tag publishes; a manual run (even on a tag) is a dry run.
+            [[ "$GITHUB_EVENT_NAME" == "push" ]] && publish=true
           else
             version="0.0.0-dryrun"
-            publish=false
           fi
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$GITHUB_REF_NAME' is not a version tag (vMAJOR.MINOR.PATCH[-suffix])"; exit 1

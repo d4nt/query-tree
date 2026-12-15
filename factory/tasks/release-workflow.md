@@ -1,6 +1,7 @@
 ---
 title: Release workflow — tag to Docker image and GitHub release
-status: todo
+status: in-progress
+branch: task/release-workflow
 priority: p2
 initiative: release
 phase: 5

@@ -114,6 +114,7 @@ docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH 
 docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ starts the SSH bastion), runs
                        #   RealDatabaseMatrixApiTests, LegacySqlServerUpgradeApiTests and SqlServerDataStoreApiTests
 .github/workflows/ci.yml  # CI: build, test (Tests + ApiTests), dependency scan, docker image
+.github/workflows/release.yml # `v*` tag: CI suites, zip, multi-arch image, GitHub release (docs/dev.md, Releasing)
 .github/dependabot.yml    # weekly updates: NuGet, npm, Actions, Docker
 ```
 

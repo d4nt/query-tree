@@ -5,6 +5,7 @@ on:
     branches: [ master ]
   pull_request:
   workflow_dispatch:
+  workflow_call:   # reused by release.yml so a release runs exactly the CI tests
 
 jobs:
   build:

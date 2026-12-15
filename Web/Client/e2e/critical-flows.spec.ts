@@ -131,7 +131,7 @@ test('build a report with the guided wizard and schedule it', async ({ page }) =
   const dialog = page.getByRole('dialog', { name: 'Schedule & email distribution' });
   await dialog.getByRole('radio', { name: 'Monthly' }).click();
   await dialog.getByLabel('Day of month').selectOption('1');
-  await dialog.getByLabel('Time (24h, server time)').fill('06:00');
+  await dialog.getByLabel('Time (24h, UTC)').fill('06:00');
   await dialog.getByLabel(/Recipients/).fill('finance@example.test, not-an-email');
   await dialog.getByRole('button', { name: 'Save schedule' }).click();
   await expect(dialog.getByText('Not a valid email address: not-an-email')).toBeVisible();

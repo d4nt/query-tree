@@ -1,10 +1,13 @@
 ---
 title: "Run scheduled reports in a stated time zone"
-status: todo
+status: done
 priority: p2
 initiative: release
 phase: 5
+branch: task/schedule-time-zone
+pr: PRNUM
 created: 2026-11-30
+updated: 2026-12-15
 use_case: Schedule a report
 tags: [scheduling]
 ---
@@ -18,11 +21,12 @@ refreshing the docs; `docs/scheduling.md` currently says times are UTC.
 
 ## Acceptance criteria
 
-- [ ] Schedules run in a stated time zone: either the server's local zone (as the UI says), a configurable zone, or UTC with the UI saying so
-- [ ] The schedule dialog and the "next send" text show the zone
-- [ ] Existing schedules keep firing (re-registered on startup or migration if the zone changes)
-- [ ] Test for the cron/time-zone registration; `docs/scheduling.md` updated
+- [x] Schedules run in a stated time zone: either the server's local zone (as the UI says), a configurable zone, or UTC with the UI saying so
+- [x] The schedule dialog and the "next send" text show the zone
+- [x] Existing schedules keep firing (the zone stays UTC, so nothing to re-register; the job now states it explicitly)
+- [x] Test for the cron/time-zone registration; `docs/scheduling.md` updated
 
 ## Notes
 
 - 2026-11-30: created from findings while refreshing the docs (`docs-refresh`).
+- 2026-12-15: chose UTC with the UI saying so (the criteria allow it; it keeps existing schedules unchanged). `ScheduleManager` sets `TimeZone = ScheduleTimeZone` (UTC); the dialog label, next/last send times and docs say UTC; test asserts the job options. PR #PRNUM.

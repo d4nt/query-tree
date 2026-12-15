@@ -191,7 +191,8 @@ namespace QueryTree.ApiTests
         private sealed class CapturingJobManager : Hangfire.IRecurringJobManager
         {
             public Hangfire.Common.Job? Job { get; private set; }
-            public void AddOrUpdate(string recurringJobId, Hangfire.Common.Job job, string cronExpression, Hangfire.RecurringJobOptions options) => Job = job;
+            public Hangfire.RecurringJobOptions? Options { get; private set; }
+            public void AddOrUpdate(string recurringJobId, Hangfire.Common.Job job, string cronExpression, Hangfire.RecurringJobOptions options) { Job = job; Options = options; }
             public void Trigger(string recurringJobId) { }
             public void RemoveIfExists(string recurringJobId) { }
         }
@@ -211,6 +212,9 @@ namespace QueryTree.ApiTests
                 Time = new TimeSpan(8, 0, 0),
             };
             new ScheduleManager(email, jobs).AddOrUpdateJob(schedule, "http://x/reports/1");
+
+            // Schedules run in UTC explicitly, not in whatever zone the server happens to be in.
+            Assert.Equal(TimeZoneInfo.Utc, jobs.Options!.TimeZone);
 
             // Constructing the attribute touches Hangfire's process-wide log provider, which may belong
             // to another (disposed) test host: reset it first.

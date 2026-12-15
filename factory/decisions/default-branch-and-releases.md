@@ -1,12 +1,12 @@
 ---
 title: Default branch name and release flow
-status: decided
+status: implemented
 initiative: release
 tags: [ci, git]
 tasks: [ci-default-branch, release-workflow]
 created: 2026-11-30
 decided: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-15
 ---
 
 ## Context
@@ -42,3 +42,4 @@ The release flow isn't part of this decision. The `release-workflow` task propos
   are now built. `ci-default-branch` only has to confirm this and tidy the triggers.
 - Local clones need `git fetch --prune && git remote set-head origin -a`; any local
   `phase-0-foundation` branch can be deleted (all its commits are in `master`).
+- Implemented by `ci-default-branch` and `release-workflow` (`release.yml`, `v*` tags on any commit; docs/dev.md *Releasing*).

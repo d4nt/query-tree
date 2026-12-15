@@ -30,3 +30,4 @@ refreshing the docs; `docs/scheduling.md` currently says times are UTC.
 
 - 2026-11-30: created from findings while refreshing the docs (`docs-refresh`).
 - 2026-12-15: chose UTC with the UI saying so (the criteria allow it; it keeps existing schedules unchanged). `ScheduleManager` sets `TimeZone = ScheduleTimeZone` (UTC); the dialog label, next/last send times and docs say UTC; test asserts the job options. PR #66.
+- 2026-12-15: Defence round 1 (D1–D3): `describeSchedule` now states UTC, `docs/api.md` states UTC for `time`/`nextRun`/`lastRun`, e2e expectation updated. D1 (retake `docs/images/schedule.png`) not done: no .NET SDK or Docker in this run.

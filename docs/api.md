@@ -334,10 +334,10 @@ Schedule body:
 ```
 
 `frequency` ∈ `daily` | `weekly` | `monthly` | `none` (`none` removes the schedule).
-`time` is `HH:mm` (24h). `dayOfWeek` (lowercase English day) is required for weekly,
+`time` is `HH:mm` (24h, **UTC**). `dayOfWeek` (lowercase English day) is required for weekly,
 `dayOfMonth` (1–31) for monthly. `recipients` is a comma-separated list.
 
-`GET` also returns the Hangfire job's `nextRun`, `lastRun` and `lastRunStatus`
+`GET` also returns the Hangfire job's `nextRun` and `lastRun` (UTC timestamps) and `lastRunStatus`
 (e.g. `"Succeeded"`, `"Failed"`) when known.
 
 `POST /queries/{id}/schedule/test` emails the report once, immediately, to the

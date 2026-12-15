@@ -138,7 +138,7 @@ test('build a report with the guided wizard and schedule it', async ({ page }) =
   await dialog.getByRole('button', { name: 'Remove not-an-email' }).click();
   await dialog.getByRole('button', { name: 'Save schedule' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(/Scheduled · Monthly · 1st of the month · 06:00/)).toBeVisible();
+  await expect(page.getByText(/Scheduled · Monthly · 1st of the month · 06:00 UTC/)).toBeVisible();
 });
 
 test('build a chart report in the visual node builder', async ({ page }) => {

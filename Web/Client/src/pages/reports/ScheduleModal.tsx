@@ -13,7 +13,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
 export function describeSchedule(s: Schedule): string {
-  const time = s.time ?? '';
+  const time = s.time ? `${s.time} UTC` : '';
   if (s.frequency === 'daily') return `Daily · ${time}`;
   if (s.frequency === 'weekly') return `Weekly · ${cap(s.dayOfWeek ?? 'monday')}s · ${time}`;
   if (s.frequency === 'monthly') return `Monthly · ${ordinal(s.dayOfMonth ?? 1)} of the month · ${time}`;

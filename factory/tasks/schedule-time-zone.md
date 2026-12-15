@@ -5,7 +5,7 @@ priority: p2
 initiative: release
 phase: 5
 branch: task/schedule-time-zone
-pr: PRNUM
+pr: 66
 created: 2026-11-30
 updated: 2026-12-15
 use_case: Schedule a report
@@ -29,4 +29,4 @@ refreshing the docs; `docs/scheduling.md` currently says times are UTC.
 ## Notes
 
 - 2026-11-30: created from findings while refreshing the docs (`docs-refresh`).
-- 2026-12-15: chose UTC with the UI saying so (the criteria allow it; it keeps existing schedules unchanged). `ScheduleManager` sets `TimeZone = ScheduleTimeZone` (UTC); the dialog label, next/last send times and docs say UTC; test asserts the job options. PR #PRNUM.
+- 2026-12-15: chose UTC with the UI saying so (the criteria allow it; it keeps existing schedules unchanged). `ScheduleManager` sets `TimeZone = ScheduleTimeZone` (UTC); the dialog label, next/last send times and docs say UTC; test asserts the job options. PR #66.

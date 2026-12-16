@@ -5,7 +5,7 @@ priority: p2
 initiative: release
 phase: 5
 branch: task/visual-builder-default-on
-pr: PRNUM
+pr: 67
 created: 2026-11-30
 updated: 2026-12-16
 use_case: Build a report

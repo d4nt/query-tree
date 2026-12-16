@@ -232,7 +232,7 @@ docker compose up -d postgres            # plus mysql / mssql / mailhog, as the 
 DATA="<scratchpad>/qt-<issue>"; mkdir -p "$DATA"
 ASPNETCORE_URLS=http://localhost:54195 ASPNETCORE_ENVIRONMENT=Development \
 ConnectionStrings__DefaultConnection="Filename=$DATA/querytree.db;" \
-Passwords__Keyfile="$DATA/querytree.key" Customization__AllowAdvancedQuery=true \
+Passwords__Keyfile="$DATA/querytree.key" \
 Email__SmtpHost=localhost Email__SmtpPort=1025 Email__SenderAddress=querytree@localhost \
 Email__UseSSL=false Email__UseAuthentication=false \
   dotnet run --no-launch-profile --project ./Web          # run in the background
@@ -242,7 +242,7 @@ cd Web/Client && npm install && QUERYTREE_BACKEND=http://localhost:54195 \
 
 - Keep `;` at the end of the connection string (Hangfire needs it). The Hangfire server that
   sends scheduled reports runs by default; read sent mail in MailHog (http://localhost:8025).
-  Set `Customization__AllowAdvancedQuery=false` if the issue is about the default settings.
+  Set `Customization__AllowAdvancedQuery=false` to reproduce on an install that turned the builder off.
 - Register at http://localhost:5195/register (or `POST /api/v1/auth/register`), then add a
   connection to the compose database. Credentials and the seeded sample `sales` schema are in
   `docs/dev.md`.

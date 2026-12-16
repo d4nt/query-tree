@@ -205,7 +205,6 @@ Useful development tweaks (MailHog from `docker compose`):
 
 ```json
 {
-  "Customization": { "AllowAdvancedQuery": false },
   "Email": {
     "SmtpHost": "localhost", "SmtpPort": 1025, "SenderAddress": "querytree@localhost",
     "UseSSL": false, "UseAuthentication": false

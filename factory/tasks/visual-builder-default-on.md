@@ -36,3 +36,4 @@ Existing installs that set `AllowAdvancedQuery: false` explicitly keep the build
 - 2026-11-30: created at the maintainer's request.
 - 2026-12-16: implemented on `task/visual-builder-default-on`: default flipped in `CustomizationConfiguration`, the settings controller fallback and `appsettings.json`; compose and Playwright overrides removed (they were redundant); `AuthApiTests` asserts `allowAdvancedQuery: true` with no override; docs and the decision note updated.
 - 2026-12-16: Playwright e2e was not run in this (cloud, no Docker daemon/PostgreSQL) session; CI runs it against the seeded PostgreSQL. README needed no change (it never mentioned turning the builder on).
+- 2026-12-16: answered Defence round 1 (D1–D3): reports.md wording, dev.md example, issue-bot skill override.

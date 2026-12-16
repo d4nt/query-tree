@@ -21,3 +21,7 @@ visual builder.
 ## Consequences
 
 Implemented in Phase 3. Saved definitions must stay compatible with the legacy builder (see AGENTS.md).
+
+## Notes
+
+- 2026-12-16: `AllowAdvancedQuery` now defaults to `true` (task `visual-builder-default-on`): the visual builder is offered beside the wizard on a fresh install; the wizard stays the recommended entry point and **New report** still opens it. Setting `false` still limits everyone to the wizard.

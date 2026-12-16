@@ -58,7 +58,7 @@ click **Save & view report**.
 
 Wizard reports open in the wizard again when you edit them. **Switch to visual builder** (top
 right) turns the report into a node graph you can keep working on in the builder. This button
-only appears when the visual builder is turned on (`AllowAdvancedQuery`, see
+only appears unless the visual builder is turned off (`AllowAdvancedQuery`, see
 [Customizing](customizing.md)).
 
 ## The report page

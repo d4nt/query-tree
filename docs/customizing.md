@@ -29,7 +29,7 @@ Settings are read when QueryTree starts: restart it after a change.
   "SystemName": "QueryTree",
   "SystemLogo": "/images/querytree_logo.png",
   "ExtraCSS": "",
-  "AllowAdvancedQuery": false,
+  "AllowAdvancedQuery": true,
   "DataStore": "Sqlite",
   "BaseUri": ""
 }
@@ -48,8 +48,8 @@ Settings are read when QueryTree starts: restart it after a change.
   :root { --primary: #0f766e; }
   ```
 
-- **AllowAdvancedQuery**: `true` turns on the [visual node builder](advanced.md). With `false`
-  (the default), everyone builds reports with the guided wizard.
+- **AllowAdvancedQuery**: `true` (the default) offers the [visual node builder](advanced.md) beside the guided wizard,
+  which stays the recommended way in. With `false`, everyone builds reports with the wizard.
 - **DataStore**: where QueryTree keeps its own data (users, connections, reports, schedules):
   `Sqlite` (the default) or `MSSqlServer`. Set `ConnectionStrings:DefaultConnection` to a
   matching connection string. For SQLite, keep the trailing `;`, because the job scheduler needs

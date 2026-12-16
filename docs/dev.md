@@ -44,8 +44,8 @@ cd Web/Client && npm run build:deploy   # vite build + copy dist/ into Web/wwwro
 dotnet run --project ./Web               # now http://localhost:54182 serves the SPA
 ```
 
-The visual node builder is behind `Customization:AllowAdvancedQuery` (default `false`);
-see *Local settings overrides* below to switch it on.
+The visual node builder is behind `Customization:AllowAdvancedQuery` (default `true`);
+see *Local settings overrides* below to switch it off.
 
 ## Tests
 
@@ -205,7 +205,7 @@ Useful development tweaks (MailHog from `docker compose`):
 
 ```json
 {
-  "Customization": { "AllowAdvancedQuery": true },
+  "Customization": { "AllowAdvancedQuery": false },
   "Email": {
     "SmtpHost": "localhost", "SmtpPort": 1025, "SenderAddress": "querytree@localhost",
     "UseSSL": false, "UseAuthentication": false

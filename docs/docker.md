@@ -85,7 +85,6 @@ underscores) between the levels. For example, `Customization:SystemName` becomes
 ```sh
 docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree \
   -e Customization__SystemName="Acme Reporting" \
-  -e Customization__AllowAdvancedQuery=true \
   -e Email__SmtpHost=smtp.example.com -e Email__SmtpPort=587 \
   -e Email__SmtpUser=reports@example.com -e Email__SmtpPassword=… \
   -e Email__SenderAddress=reports@example.com \

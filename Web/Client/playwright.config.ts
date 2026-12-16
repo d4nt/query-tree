@@ -42,7 +42,6 @@ export default defineConfig({
         ASPNETCORE_ENVIRONMENT: 'Development',
         ConnectionStrings__DefaultConnection: `Filename=${join(dataDir, 'querytree.db')};`,
         Passwords__Keyfile: join(dataDir, 'querytree.key'),
-        Customization__AllowAdvancedQuery: 'true',
         // Emails are attempted against a non-listening port: the flows must not depend on mail.
         Email__SmtpHost: process.env.E2E_SMTP_HOST ?? 'localhost',
         Email__SmtpPort: process.env.E2E_SMTP_PORT ?? '1',

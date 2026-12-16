@@ -7,14 +7,14 @@ several branches, filter in several stages, and finish with a chart.
 
 ![The visual node builder](images/builder.png)
 
-## Turning it on
+## Turning it off
 
-The builder is turned off by default, and new reports start in the wizard. To turn it on, set
-`Customization:AllowAdvancedQuery` to `true` (see [Customizing](customizing.md)), or set the
-environment variable `Customization__AllowAdvancedQuery=true`. The Docker Compose development
-environment turns it on.
+The builder is on by default, and new reports still start in the wizard. To turn the builder off
+(for example so everyone uses the wizard), set `Customization:AllowAdvancedQuery` to `false` (see
+[Customizing](customizing.md)), or set the environment variable
+`Customization__AllowAdvancedQuery=false`.
 
-When it's on:
+While it's on:
 
 - the **Visual node builder** card on each database's Reports tab opens the builder. When the
   builder is off, the card is greyed out, and **New report** always opens the wizard;

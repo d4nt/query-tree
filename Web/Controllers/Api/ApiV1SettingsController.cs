@@ -29,7 +29,7 @@ namespace QueryTree.Api
                 systemName = _customization?.SystemName ?? "QueryTree",
                 systemLogo = _customization?.SystemLogo,
                 extraCss = _customization?.ExtraCSS,
-                allowAdvancedQuery = _customization?.AllowAdvancedQuery ?? false
+                allowAdvancedQuery = _customization?.AllowAdvancedQuery ?? true
             });
         }
     }

@@ -198,8 +198,8 @@ behave differently:
   users can't sign in or reset their password by email. They can register again with their real
   email address, and an admin of each database connection can then give the new account access.
 - New settings you may want: `RateLimiting` (sign-in attempt limits, see
-  [Security settings](security.md#rate-limits)) and `Customization:AllowAdvancedQuery` for the
-  [visual node builder](advanced.md).
+  [Security settings](security.md#rate-limits)) and `Customization:AllowAdvancedQuery` (now `true` by
+  default) for the [visual node builder](advanced.md).
 
 ## Scheduled reports
 

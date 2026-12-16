@@ -53,6 +53,9 @@ namespace QueryTree.Managers
             }
         }
 
+        /// <summary>Schedules run in UTC (stated in the dialog and docs), whatever the server's own zone.</summary>
+        public static readonly TimeZoneInfo ScheduleTimeZone = TimeZoneInfo.Utc;
+
         /// <summary>Adds or updates the recurring job for a saved schedule.</summary>
         public void AddOrUpdateJob(ScheduledReport schedule, string editUrl)
         {
@@ -78,7 +81,7 @@ namespace QueryTree.Managers
                 schedule.ScheduleID.ToString(),
                 Hangfire.Common.Job.FromExpression(() => _emailManager.BuildScheduledEmail(schedule.Query.Name, editUrl, schedule.Recipients, schedule.Query.QueryID)),
                 period,
-                new RecurringJobOptions());
+                new RecurringJobOptions { TimeZone = ScheduleTimeZone });
         }
 
         /// <summary>Removes the recurring job for a schedule, if any.</summary>

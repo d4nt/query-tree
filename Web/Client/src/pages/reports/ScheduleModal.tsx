@@ -6,14 +6,14 @@ import { qk, scheduleChanged } from '../../lib/queries';
 import type { Frequency, Schedule } from '../../lib/types';
 import { Alert, Button, ErrorAlert, Field, Input, Loading, Modal, Segmented, Select, useToast } from '../../components/ui';
 import { IconCalendar, IconCheckCircle, IconMail } from '../../components/icons';
-import { EMAIL_RE, formatDateTime, parseEmails } from '../../lib/util';
+import { EMAIL_RE, formatDateTimeUtc, parseEmails } from '../../lib/util';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
 export function describeSchedule(s: Schedule): string {
-  const time = s.time ?? '';
+  const time = s.time ? `${s.time} UTC` : '';
   if (s.frequency === 'daily') return `Daily · ${time}`;
   if (s.frequency === 'weekly') return `Weekly · ${cap(s.dayOfWeek ?? 'monday')}s · ${time}`;
   if (s.frequency === 'monthly') return `Monthly · ${ordinal(s.dayOfMonth ?? 1)} of the month · ${time}`;
@@ -159,10 +159,10 @@ export function ScheduleModal({
                 <span className="when">Currently: {describeSchedule(current)}</span>
                 <div className="faint" style={{ fontSize: 12 }}>
                   {parseEmails(current.recipients).length} recipient{parseEmails(current.recipients).length === 1 ? '' : 's'}
-                  {current.nextRun && <> · next send {formatDateTime(current.nextRun)}</>}
+                  {current.nextRun && <> · next send {formatDateTimeUtc(current.nextRun)}</>}
                   {current.lastRun && (
                     <>
-                      {' '}· last sent {formatDateTime(current.lastRun)}
+                      {' '}· last sent {formatDateTimeUtc(current.lastRun)}
                       {current.lastRunStatus && current.lastRunStatus !== 'Succeeded' && (
                         <strong className="text-danger"> ({current.lastRunStatus.toLowerCase()})</strong>
                       )}
@@ -219,7 +219,7 @@ export function ScheduleModal({
               </Field>
             )}
             {frequency === 'daily' && <div />}
-            <Field label="Time (24h, server time)" error={errors.time}>
+            <Field label="Time (24h, UTC)" error={errors.time}>
               {(id) => <Input id={id} className="time-input" value={time} onChange={(e) => setTime(e.target.value)} placeholder="06:00" invalid={!!errors.time} inputMode="numeric" />}
             </Field>
           </div>

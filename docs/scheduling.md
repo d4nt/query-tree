@@ -11,8 +11,8 @@ Open the report and click **Schedule & email**.
 
 - **Frequency**: daily, weekly (choose the day of the week) or monthly (choose the day of the
   month). A monthly schedule on the 29th–31st skips months that don't have that day.
-- **Time**: 24-hour clock. Times are in **UTC**, whatever the dialog's "server time" label says
-  (the scheduler's default time zone), so 08:00 means 08:00 UTC.
+- **Time**: 24-hour clock. Times are always in **UTC**, whatever time zone the server is in
+  (the dialog says so, and so do the "next send" and "last sent" times), so 08:00 means 08:00 UTC.
 - **Recipients**: one or more email addresses, separated by commas or new lines. Recipients don't
   need a QueryTree account. They get the results as an attachment, and the link only works for
   people who can sign in and see the database.

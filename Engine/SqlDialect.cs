@@ -21,9 +21,11 @@ namespace QueryTree.Engine
     public static class SqlDialect
     {
         /// <summary>
-        /// Quotes one identifier: <c>[x]</c> (SQL Server), <c>"x"</c> (PostgreSQL) or
+        /// Quotes one identifier: <c>[x]</c> (SQL Server), <c>"x"</c> (PostgreSQL, Snowflake) or
         /// <c>`x`</c> (MySQL), doubling the closing quote character inside the name so the
-        /// name can't end the identifier early.
+        /// name can't end the identifier early. Quoted Snowflake identifiers are case-sensitive:
+        /// names are written exactly as the schema introspection reported them (an unquoted
+        /// <c>CREATE TABLE orders</c> is reported, and so quoted, as <c>"ORDERS"</c>).
         /// </summary>
         public static string QuoteIdentifier(DatabaseType type, string name)
         {
@@ -33,6 +35,7 @@ namespace QueryTree.Engine
                 case DatabaseType.SQLServer:
                     return "[" + name.Replace("]", "]]") + "]";
                 case DatabaseType.PostgreSQL:
+                case DatabaseType.Snowflake:
                     return "\"" + name.Replace("\"", "\"\"") + "\"";
                 default:
                     return "`" + name.Replace("`", "``") + "`";
@@ -40,8 +43,8 @@ namespace QueryTree.Engine
         }
 
         /// <summary>
-        /// Quotes a table name as the schema introspection displays it. SQL Server and
-        /// PostgreSQL names may be <c>schema.table</c> (each part quoted); MySQL names are
+        /// Quotes a table name as the schema introspection displays it. SQL Server, PostgreSQL
+        /// and Snowflake names may be <c>schema.table</c> (each part quoted); MySQL names are
         /// a single identifier.
         /// </summary>
         public static string QuoteTableName(DatabaseType type, string table)
@@ -51,6 +54,7 @@ namespace QueryTree.Engine
             {
                 case DatabaseType.SQLServer:
                 case DatabaseType.PostgreSQL:
+                case DatabaseType.Snowflake:
                     return string.Join(".", table.Split('.').Select(part => QuoteIdentifier(type, part)));
                 default:
                     return QuoteIdentifier(type, table);
@@ -62,7 +66,9 @@ namespace QueryTree.Engine
         /// binds values as parameters instead. SQL Server: <c>N'...'</c> with <c>''</c>;
         /// PostgreSQL: <c>'...'</c>, or <c>E'...'</c> with backslashes doubled when the value has
         /// any (correct whatever <c>standard_conforming_strings</c> is); MySQL: <c>'...'</c>
-        /// with <c>''</c> and backslashes doubled (MySQL treats <c>\</c> as an escape by default).
+        /// with <c>''</c> and backslashes doubled (MySQL treats <c>\</c> as an escape by default);
+        /// Snowflake: the same as MySQL (backslash is always an escape in Snowflake string
+        /// literals, and <c>\0</c> is its NUL escape).
         /// </summary>
         public static string StringLiteral(DatabaseType type, string value)
         {
@@ -107,7 +113,8 @@ namespace QueryTree.Engine
 
     /// <summary>
     /// Collects the user-typed values one SQL text needs. In parameter mode each use of a
-    /// value becomes its own named bind parameter (<c>@qtp0</c>, <c>@qtp1</c>, …); in display
+    /// value becomes its own named bind parameter (<c>@qtp0</c>, <c>@qtp1</c>, …; Snowflake:
+    /// <c>:1</c>, <c>:2</c>, …); in display
     /// mode the value is written as a dialect string literal instead.
     /// Values are deliberately not shared between uses: PostgreSQL parameters are sent untyped
     /// and the server infers one type per parameter, so a value compared with both a text and a
@@ -116,6 +123,14 @@ namespace QueryTree.Engine
     public sealed class SqlValues
     {
         public const string ParameterPrefix = "@qtp";
+
+        /// <summary>
+        /// Snowflake has no <c>@name</c> placeholders: its drivers bind <c>?</c> or numbered
+        /// <c>:1</c>, <c>:2</c>, … placeholders. Snowflake SQL uses <c>:1</c>-style names (1-based,
+        /// in the order the values were added); the parameter name is the placeholder text, as
+        /// for the other dialects (the driver takes the number after the colon).
+        /// </summary>
+        public const string SnowflakeParameterPrefix = ":";
 
         private readonly DatabaseType _type;
         private readonly bool _inline;
@@ -127,7 +142,7 @@ namespace QueryTree.Engine
             _inline = inline;
         }
 
-        /// <summary>Parameters in the order they were added: (name including '@', value).</summary>
+        /// <summary>Parameters in the order they were added: (name including '@' / ':', value).</summary>
         public IReadOnlyList<KeyValuePair<string, string>> Parameters => _parameters;
 
         /// <summary>The SQL text standing for <paramref name="value"/>: a placeholder, or a literal when displaying.</summary>
@@ -135,7 +150,9 @@ namespace QueryTree.Engine
         {
             if (_inline) return SqlDialect.StringLiteral(_type, value);
 
-            var name = ParameterPrefix + _parameters.Count.ToString(CultureInfo.InvariantCulture);
+            var name = _type == DatabaseType.Snowflake
+                ? SnowflakeParameterPrefix + (_parameters.Count + 1).ToString(CultureInfo.InvariantCulture)
+                : ParameterPrefix + _parameters.Count.ToString(CultureInfo.InvariantCulture);
             _parameters.Add(new KeyValuePair<string, string>(name, value ?? ""));
             return name;
         }
@@ -152,7 +169,7 @@ namespace QueryTree.Engine
 
         public string Sql { get; }
 
-        /// <summary>(name including '@', value) pairs referenced by <see cref="Sql"/>.</summary>
+        /// <summary>(name including '@' (Snowflake: ':'), value) pairs referenced by <see cref="Sql"/>.</summary>
         public IReadOnlyList<KeyValuePair<string, string>> Parameters { get; }
     }
 }

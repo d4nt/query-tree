@@ -84,6 +84,11 @@ namespace QueryTree.Engine
                 {
                     colSpecifier = string.Format("cast({0} as text)", colSpecifier);
                 }
+                else if (DatabaseType == DatabaseType.Snowflake)
+                {
+                    // VARIANT / OBJECT / ARRAY / GEOGRAPHY / GEOMETRY: their text (JSON / WKT) form
+                    colSpecifier = string.Format("TO_VARCHAR({0})", colSpecifier);
+                }
                 //else
                 //{
                     // MySQL doesn't have any cast to sting types at this stage

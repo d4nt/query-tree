@@ -1,11 +1,12 @@
 ---
 title: "Snowflake: Engine dialect and unit tests"
-status: todo
+status: in-progress
 priority: p2
 initiative: release
 phase: 6
 use_case: Connect a database
 tags: [engine, database, snowflake]
+branch: claude/epic-newton-5vhdua
 created: 2026-12-17
 ---
 

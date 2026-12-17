@@ -1,10 +1,11 @@
 ---
 title: "Add Snowflake as a database type"
-status: todo
+status: wontfix
 priority: p2
 initiative: release
 phase: 6
 created: 2026-11-30
+updated: 2026-12-17
 use_case: Connect a database
 tags: [engine, database, snowflake]
 ---
@@ -49,3 +50,4 @@ big for one PR: split at start (e.g. Engine dialect + tests; introspection + con
 ## Notes
 
 - 2026-11-30: created at the maintainer's request.
+- 2026-12-17: too big for one PR; split into `snowflake-engine-dialect-and-unit-tests`, `snowflake-connection-model-driver-introspection-and-api`, `snowflake-authentication-and-connection-form` (decision `which-snowflake-authentication-methods-to-support`) and `snowflake-real-account-verification-and-docs`. This file is kept as the umbrella; marked wontfix so it leaves the queue.

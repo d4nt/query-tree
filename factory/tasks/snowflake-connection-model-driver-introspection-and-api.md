@@ -1,13 +1,15 @@
 ---
 title: "Snowflake: connection model, driver, introspection and API"
-status: todo
+status: in-progress
 priority: p2
 initiative: release
 phase: 6
 use_case: Connect a database
 tags: [web, api, database, snowflake]
 depends_on: [snowflake-engine-dialect-and-unit-tests]
+branch: task/snowflake-connection-model-driver-introspection-and-api
 created: 2026-12-17
+updated: 2026-12-17
 ---
 
 ## Context
@@ -37,3 +39,4 @@ supported method (password via `IPasswordManager`); further methods belong to
 
 - 2026-12-17: split out of `snowflake-support`.
 - 2026-12-17: follow-ups from PR #69 (Engine dialect) added as criteria: the web `DatabaseType` value and the `:N` parameter mapping.
+- 2026-12-17: started on branch `task/snowflake-connection-model-driver-introspection-and-api`.

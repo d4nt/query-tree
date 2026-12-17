@@ -128,7 +128,8 @@ namespace QueryTree.Engine
         /// Snowflake has no <c>@name</c> placeholders: its drivers bind <c>?</c> or numbered
         /// <c>:1</c>, <c>:2</c>, … placeholders. Snowflake SQL uses <c>:1</c>-style names (1-based,
         /// in the order the values were added); the parameter name is the placeholder text, as
-        /// for the other dialects (the driver takes the number after the colon).
+        /// for the other dialects. Snowflake.Data binds by the name without the colon (<c>1</c>,
+        /// <c>2</c>, …): the web app's <c>DbManager.CreateCommand</c> drops it.
         /// </summary>
         public const string SnowflakeParameterPrefix = ":";
 

@@ -9,7 +9,9 @@ namespace QueryTree.Engine
     {
         MySQL = 0,
         PostgreSQL = 3,
-        SQLServer = 1
+        SQLServer = 1,
+        // Values are stored in saved connections: never renumber. 2 is left unused.
+        Snowflake = 4
     }
     
     /// <summary>One ORDER BY term: a column of the node (Column_n) and its direction.</summary>
@@ -114,6 +116,34 @@ namespace QueryTree.Engine
             }
         }
 
+        // Snowflake type names as INFORMATION_SCHEMA.COLUMNS reports them (NUMBER, FLOAT, TEXT,
+        // TIMESTAMP_NTZ, ...), their synonyms, and the names the Snowflake .NET driver reports
+        // for result columns (FIXED, REAL). Case-insensitive.
+        private static readonly HashSet<string> SnowflakeNumberTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "NUMBER", "DECIMAL", "NUMERIC", "INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "BYTEINT",
+            "FLOAT", "FLOAT4", "FLOAT8", "DOUBLE", "DOUBLE PRECISION", "REAL", "FIXED"
+        };
+
+        /// <summary>Semi-structured and spatial types: read as text (TO_VARCHAR) by Data Table nodes.</summary>
+        private static readonly HashSet<string> SnowflakeSemiStructuredTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "VARIANT", "OBJECT", "ARRAY", "GEOGRAPHY", "GEOMETRY"
+        };
+
+        private static readonly HashSet<string> SnowflakeTextTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "VARCHAR", "CHAR", "CHARACTER", "CHAR VARYING", "CHARACTER VARYING", "NCHAR", "NVARCHAR", "NVARCHAR2",
+            "NCHAR VARYING", "STRING", "TEXT",
+            "VARIANT", "OBJECT", "ARRAY", "GEOGRAPHY", "GEOMETRY"
+        };
+
+        private static readonly HashSet<string> SnowflakeDateTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "DATE", "DATETIME", "TIME", "TIMESTAMP", "TIMESTAMP_NTZ", "TIMESTAMP_LTZ", "TIMESTAMP_TZ",
+            "TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE"
+        };
+
         protected bool IsNumberType(string colType)
         {
             var numericDataTypes = new List<string>() { "INTEGER", "INT", "SMALLINT", "TINYINT", "MEDIUMINT", "BIGINT", "DECIMAL", "NUMERIC", "FLOAT", "DOUBLE", "REAL", "MONEY", "SMALLMONEY", "DOUBLE PRECISION", "SMALLSERIAL", "SERIAL", "BIGSERIAL" };
@@ -125,6 +155,8 @@ namespace QueryTree.Engine
                 case DatabaseType.SQLServer:
                 case DatabaseType.MySQL:
                     return numericDataTypes.Contains(colType.ToUpper());
+                case DatabaseType.Snowflake:
+                    return SnowflakeNumberTypes.Contains(colType);
             }
 
             return false;
@@ -142,6 +174,8 @@ namespace QueryTree.Engine
                 case DatabaseType.SQLServer:
                 case DatabaseType.MySQL:
                     return quotedTypes.Contains(colType.ToUpper());
+                case DatabaseType.Snowflake:
+                    return SnowflakeTextTypes.Contains(colType);
             }
 
             return false;
@@ -156,6 +190,7 @@ namespace QueryTree.Engine
                 case DatabaseType.PostgreSQL:
                 case DatabaseType.SQLServer:
                 case DatabaseType.MySQL:
+                case DatabaseType.Snowflake:
                     return quotedTypes.Contains(colType.ToUpper());
             }
 
@@ -179,6 +214,8 @@ namespace QueryTree.Engine
 				case DatabaseType.SQLServer:
 				case DatabaseType.MySQL:
 					return dateTypes.Contains(colType.ToUpper());
+				case DatabaseType.Snowflake:
+					return SnowflakeDateTypes.Contains(colType);
 			}
 
 			return false;
@@ -194,6 +231,8 @@ namespace QueryTree.Engine
 				case DatabaseType.SQLServer:
 				case DatabaseType.MySQL:
 					return castToStringTypes.Contains(colType.ToUpper());
+				case DatabaseType.Snowflake:
+					return SnowflakeSemiStructuredTypes.Contains(colType);
 			}
 
 			return false;
@@ -279,6 +318,26 @@ namespace QueryTree.Engine
                     query.AppendFormat(" LIMIT {0:D}, {1:D}", startRow, rowCount);
                 }
             }
+            else if (DatabaseType == DatabaseType.Snowflake)
+            {
+                // One CTE per node, like SQL Server / PostgreSQL, but paged with LIMIT/OFFSET.
+                // The ORDER BY terms are qualified with the node's alias so an output column
+                // named like "COLUMN_1" (unquoted Column_1 folds to that) can't capture them.
+                // node_x / Column_n are unquoted everywhere, so they all fold to UPPER alike.
+                IList<NodeBase> nodes = new List<NodeBase>();
+                FetchOrderedDependencies(nodes);
+                query.Append(BuildWithSql(nodes));
+                query.AppendFormat("SELECT {0} FROM {1} ORDER BY {2}",
+                    GetSelectColumns(),
+                    GetNodeAlias(),
+                    GetSortColumns(GetNodeAlias()));
+
+                if (startRow.HasValue && rowCount.HasValue)
+                {
+                    query.AppendFormat(" LIMIT {0} OFFSET {1}",
+                        SqlDialect.Integer(rowCount.Value), SqlDialect.Integer(startRow.Value));
+                }
+            }
             else if (DatabaseType == DatabaseType.SQLServer || DatabaseType == DatabaseType.PostgreSQL)
             {
                 IList<NodeBase> nodes = new List<NodeBase>();
@@ -316,11 +375,18 @@ namespace QueryTree.Engine
             return query.ToString();
         }
 
+        /// <summary>
+        /// SQL Server, PostgreSQL and Snowflake define each node as a CTE (<c>WITH node_x AS (...)</c>)
+        /// and refer to it by alias; MySQL nests each input as an inline view.
+        /// </summary>
+        private bool UsesCtes =>
+            DatabaseType == DatabaseType.SQLServer || DatabaseType == DatabaseType.PostgreSQL || DatabaseType == DatabaseType.Snowflake;
+
         public string GetCountQuerySql()
         {
             var query = new StringBuilder();
         
-            if (DatabaseType == DatabaseType.SQLServer || DatabaseType == DatabaseType.PostgreSQL)
+            if (UsesCtes)
             {
 				IList<NodeBase> nodes = new List<NodeBase>();
 				FetchOrderedDependencies(nodes);
@@ -334,7 +400,7 @@ namespace QueryTree.Engine
 
         internal string GetDependencySql()
         {
-            if (DatabaseType == DatabaseType.SQLServer || DatabaseType == DatabaseType.PostgreSQL)
+            if (UsesCtes)
             {
                 return GetNodeAlias();
             }

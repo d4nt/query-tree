@@ -101,12 +101,22 @@ namespace QueryTree.Engine
         }
 
         /// <summary>
-        /// PostgreSQL has no LIKE/ILIKE for numbers, dates, booleans, enums or XML: the filter
-        /// column is cast to text first. SQL Server and MySQL convert implicitly.
+        /// PostgreSQL and Snowflake have no LIKE/ILIKE for numbers, dates, booleans, enums, XML
+        /// or semi-structured values: the filter column is cast to text first. SQL Server and
+        /// MySQL convert implicitly.
         /// </summary>
         private bool CastsToText(string columnType) =>
-            DatabaseType == DatabaseType.PostgreSQL && IsLikeOperator
+            (DatabaseType == DatabaseType.PostgreSQL || DatabaseType == DatabaseType.Snowflake) && IsLikeOperator
             && (!IsTextType(columnType) || IsCaseTyoStringType(columnType));
+
+        /// <summary>
+        /// PostgreSQL and Snowflake compare text case-sensitively (no case-insensitive default
+        /// collation as on SQL Server / MySQL), so a case-insensitive filter needs ILIKE / LOWER.
+        /// </summary>
+        private bool HasCaseSensitiveText =>
+            DatabaseType == DatabaseType.PostgreSQL || DatabaseType == DatabaseType.Snowflake;
+
+        private bool UsesIlike => HasCaseSensitiveText && !CaseSensitive;
 
         private bool IsLikeOperator =>
             Operator == FilterOperator.StartsWith || Operator == FilterOperator.EndsWith ||
@@ -118,12 +128,12 @@ namespace QueryTree.Engine
             Operator == FilterOperator.LessThan || Operator == FilterOperator.LessThanOrEqualTo;
 
         /// <summary>
-        /// PostgreSQL text comparisons are case-sensitive, unlike SQL Server's CI collation:
+        /// PostgreSQL and Snowflake text comparisons are case-sensitive, unlike SQL Server's CI collation:
         /// a case-insensitive =, &lt;&gt;, &gt;, &gt;=, &lt; or &lt;= lowers both sides (the
         /// filter column and the value or compare column). LIKE operators use ILIKE instead.
         /// </summary>
         private bool LowersBothSides(string columnType) =>
-            DatabaseType == DatabaseType.PostgreSQL && IsTextType(columnType) && !CaseSensitive
+            HasCaseSensitiveText && IsTextType(columnType) && !CaseSensitive
             && IsComparisonOperator;
 
         private static readonly HashSet<string> TrueWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "1", "YES", "TRUE" };
@@ -156,7 +166,7 @@ namespace QueryTree.Engine
             }
             else if (IsBoolType(columnType))
             {
-                if (DatabaseType == DatabaseType.PostgreSQL)
+                if (DatabaseType == DatabaseType.PostgreSQL || DatabaseType == DatabaseType.Snowflake)
                 {
                     return TrueWords.Contains(value.Trim()) ? "TRUE" : "FALSE";
                 }
@@ -200,6 +210,10 @@ namespace QueryTree.Engine
                 var filterColumnSpecifier = string.Format("{0}.Column_{1:D} ",
                                                           firstInput.GetNodeAlias(),
                                                           FilterColumnIndex);
+                // Snowflake: whole days between today and the value's date, as SQL Server's
+                // DATEDIFF(d, GETDATE(), x) counts them (day boundaries crossed).
+                var snowflakeDays = string.Format("DATEDIFF(day, CURRENT_DATE(), CAST({0} AS DATE))", filterColumnSpecifier.TrimEnd());
+                const string snowflakeMonthNow = "(MONTH(CURRENT_TIMESTAMP()) + 12 * YEAR(CURRENT_TIMESTAMP()))";
                 switch (Operator)
                 {
                     case FilterOperator.ThisMonth:
@@ -210,6 +224,10 @@ namespace QueryTree.Engine
                         else if (DatabaseType == DatabaseType.MySQL)
                         {
                             sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - (MONTH(NOW()) + 12 * YEAR(NOW())) = 0", filterColumnSpecifier);
+                        }
+                        else if (DatabaseType == DatabaseType.Snowflake)
+                        {
+                            sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - {1} = 0", filterColumnSpecifier, snowflakeMonthNow);
                         }
                         else
                         {
@@ -226,6 +244,10 @@ namespace QueryTree.Engine
                         {
                             sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - (MONTH(NOW()) + 12 * YEAR(NOW())) = 1", filterColumnSpecifier);
                         }
+                        else if (DatabaseType == DatabaseType.Snowflake)
+                        {
+                            sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - {1} = 1", filterColumnSpecifier, snowflakeMonthNow);
+                        }
                         else
                         {
                             sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - (MONTH(GETDATE()) + 12 * YEAR(GETDATE())) = 1", filterColumnSpecifier);
@@ -240,6 +262,10 @@ namespace QueryTree.Engine
                         else if (DatabaseType == DatabaseType.MySQL)
                         {
                             sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - (MONTH(NOW()) + 12 * YEAR(NOW())) = -1", filterColumnSpecifier);
+                        }
+                        else if (DatabaseType == DatabaseType.Snowflake)
+                        {
+                            sql += string.Format("(MONTH({0}) + 12 * YEAR({0})) - {1} = -1", filterColumnSpecifier, snowflakeMonthNow);
                         }
                         else
                         {
@@ -259,6 +285,9 @@ namespace QueryTree.Engine
                             case DatabaseType.MySQL:
                                 sql += string.Format("{0} BETWEEN NOW() - INTERVAL 24 HOUR AND NOW()", filterColumnSpecifier);
                                 break;
+                            case DatabaseType.Snowflake:
+                                sql += string.Format("{0} BETWEEN DATEADD(hour, -24, CURRENT_TIMESTAMP()) AND CURRENT_TIMESTAMP()", filterColumnSpecifier);
+                                break;
                         }
                         break;
 
@@ -273,6 +302,9 @@ namespace QueryTree.Engine
                                 break;
                             case DatabaseType.MySQL:
                                 sql += string.Format("{0} BETWEEN NOW() AND NOW() + INTERVAL 24 HOUR", filterColumnSpecifier);
+                                break;
+                            case DatabaseType.Snowflake:
+                                sql += string.Format("{0} BETWEEN CURRENT_TIMESTAMP() AND DATEADD(hour, 24, CURRENT_TIMESTAMP())", filterColumnSpecifier);
                                 break;
                         }
                         break;
@@ -289,6 +321,9 @@ namespace QueryTree.Engine
                             case DatabaseType.MySQL:
                                 sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN -7 AND -1", filterColumnSpecifier);
                                 break;
+                            case DatabaseType.Snowflake:
+                                sql += snowflakeDays + " BETWEEN -7 AND -1";
+                                break;
                         }
                         break;
 
@@ -304,6 +339,9 @@ namespace QueryTree.Engine
                             case DatabaseType.MySQL:
                                 sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN 0 AND 6", filterColumnSpecifier);
                                 break;
+                            case DatabaseType.Snowflake:
+                                sql += snowflakeDays + " BETWEEN 0 AND 6";
+                                break;
                         }
                         break;
                     case FilterOperator.Last90Days:
@@ -317,6 +355,9 @@ namespace QueryTree.Engine
                                 break;
                             case DatabaseType.MySQL:
                                 sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN -90 AND -1", filterColumnSpecifier);
+                                break;
+                            case DatabaseType.Snowflake:
+                                sql += snowflakeDays + " BETWEEN -90 AND -1";
                                 break;
                         }
 
@@ -332,6 +373,9 @@ namespace QueryTree.Engine
                                 break;
                             case DatabaseType.MySQL:
                                 sql += string.Format("DATEDIFF({0}, NOW()) BETWEEN 0 AND 89", filterColumnSpecifier);
+                                break;
+                            case DatabaseType.Snowflake:
+                                sql += snowflakeDays + " BETWEEN 0 AND 89";
                                 break;
                         }
 
@@ -352,6 +396,9 @@ namespace QueryTree.Engine
                             case DatabaseType.MySQL:
                                 sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN {from} AND -1";
                                 break;
+                            case DatabaseType.Snowflake:
+                                sql += $"{snowflakeDays} BETWEEN {from} AND -1";
+                                break;
                         }
                         break;
                     case FilterOperator.NextNDays:
@@ -368,6 +415,9 @@ namespace QueryTree.Engine
                             case DatabaseType.MySQL:
                                 sql += $"DATEDIFF({filterColumnSpecifier}, NOW()) BETWEEN 0 AND {to}";
                                 break;
+                            case DatabaseType.Snowflake:
+                                sql += $"{snowflakeDays} BETWEEN 0 AND {to}";
+                                break;
                         }
                         break;
                     default:
@@ -377,7 +427,7 @@ namespace QueryTree.Engine
                         }
                         else if (CastsToText(columnTypes[FilterColumnIndex.Value]))
                         {
-                            sql += string.Format("CAST({0} AS text) ", filterColumnSpecifier.TrimEnd());
+                            sql += string.Format(DatabaseType == DatabaseType.Snowflake ? "CAST({0} AS VARCHAR) " : "CAST({0} AS text) ", filterColumnSpecifier.TrimEnd());
                         }
                         else
                         {
@@ -450,7 +500,7 @@ namespace QueryTree.Engine
                                     sql += string.Format("< {0}", compareValue);
                                     break;
                                 case FilterOperator.StartsWith:
-                                    if (DatabaseType == DatabaseType.PostgreSQL && !CaseSensitive)
+                                    if (UsesIlike)
                                     {
                                         sql += string.Format("ILIKE {0}", compareValue);
                                     }
@@ -461,7 +511,7 @@ namespace QueryTree.Engine
 
                                     break;
                                 case FilterOperator.Contains:
-                                    if (DatabaseType == DatabaseType.PostgreSQL && !CaseSensitive)
+                                    if (UsesIlike)
                                     {
                                         sql += string.Format("ILIKE {0}", compareValue);
                                     }
@@ -472,7 +522,7 @@ namespace QueryTree.Engine
 
                                     break;
                                 case FilterOperator.DoesNotContain:
-                                    if (DatabaseType == DatabaseType.PostgreSQL && !CaseSensitive)
+                                    if (UsesIlike)
                                     {
                                         sql += string.Format("NOT ILIKE {0}", compareValue);
                                     }
@@ -483,7 +533,7 @@ namespace QueryTree.Engine
 
                                     break;
                                 case FilterOperator.EndsWith:
-                                    if (DatabaseType == DatabaseType.PostgreSQL && !CaseSensitive)
+                                    if (UsesIlike)
                                     {
                                         sql += string.Format("ILIKE {0}", compareValue);
                                     }

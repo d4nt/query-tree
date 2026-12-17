@@ -131,7 +131,7 @@ namespace QueryTree.Engine
 
         private string GetGroupByStr(int columnIndex, GroupByFunction groupByFunction)
         {
-            // SQL Server and MySQL have MONTH()/YEAR(); PostgreSQL only has EXTRACT
+            // SQL Server, MySQL and Snowflake have MONTH()/YEAR(); PostgreSQL only has EXTRACT
             // (previously grouping by month/year failed there: "function month(date) does not exist").
             if (groupByFunction == GroupByFunction.Month)
             {
@@ -265,6 +265,7 @@ namespace QueryTree.Engine
                         ? string.Format("CAST(CAST({0} AS NUMERIC) AS DOUBLE PRECISION)", column)
                         : string.Format("CAST({0} AS DOUBLE PRECISION)", column);
                 case DatabaseType.SQLServer:
+                case DatabaseType.Snowflake:
                     return string.Format("CAST({0} AS FLOAT)", column);
                 default:
                     // MySQL's AVG never truncates (integers and decimals average to an exact
@@ -324,6 +325,11 @@ namespace QueryTree.Engine
                     if (DatabaseType == DatabaseType.PostgreSQL)
                     {
                         aggStr = string.Format("percentile_cont(0.5) WITHIN GROUP (ORDER BY {0})", value);
+                    }
+                    else if (DatabaseType == DatabaseType.Snowflake)
+                    {
+                        // Snowflake has a MEDIAN aggregate (NULLs ignored; NULL for no values).
+                        aggStr = string.Format("MEDIAN({0})", value);
                     }
                     else
                     {

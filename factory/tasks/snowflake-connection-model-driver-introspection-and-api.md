@@ -30,7 +30,10 @@ supported method (password via `IPasswordManager`); further methods belong to
 - [ ] Introspection returns tables/columns in a stable order and declared foreign keys
 - [ ] Test connection and query execution through `DbManager` use `GetCommand` (bind parameters)
 - [ ] `docs/api.md` updated
+- [ ] `Snowflake = 4` added to `Web/Enums/DatabaseType.cs` (existing values not renumbered; 2 stays unused), matching the Engine enum
+- [ ] `EngineCommand.Parameters` keys `:1…:N` (Snowflake dialect) mapped to Snowflake.Data parameters (the driver may need the colon stripped), with a test
 
 ## Notes
 
 - 2026-12-17: split out of `snowflake-support`.
+- 2026-12-17: follow-ups from PR #69 (Engine dialect) added as criteria: the web `DatabaseType` value and the `:N` parameter mapping.

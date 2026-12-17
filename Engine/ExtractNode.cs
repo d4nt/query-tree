@@ -154,6 +154,12 @@ namespace QueryTree.Engine
                 // dates. (This branch used to sit inside the SQL Server block, so it never ran.)
                 columnSpecifier = string.Format(CultureInfo.InvariantCulture, "cast({0} as text)", columnSpecifier);
             }
+            else if (DatabaseType == DatabaseType.Snowflake && !IsTextType(input1ColTypes[InputColumnIndex]))
+            {
+                // Snowflake's string functions don't take numbers or dates either. Dates are
+                // rendered in the session's output format.
+                columnSpecifier = string.Format(CultureInfo.InvariantCulture, "CAST({0} AS VARCHAR)", columnSpecifier);
+            }
 
             var newColumnDefinition = columnSpecifier;
 
@@ -161,8 +167,10 @@ namespace QueryTree.Engine
             {
                 var locateFunc = "LOCATE";
 
-                if (DatabaseType == DatabaseType.SQLServer)
+                if (DatabaseType == DatabaseType.SQLServer || DatabaseType == DatabaseType.Snowflake)
                 {
+                    // Snowflake's CHARINDEX(search, text[, start]) is SQL Server's: 1-based,
+                    // absolute positions, 0 when not found.
                     locateFunc = "CHARINDEX";
                 }
                 else if (DatabaseType == DatabaseType.PostgreSQL)

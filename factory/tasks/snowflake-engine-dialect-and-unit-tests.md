@@ -1,12 +1,14 @@
 ---
 title: "Snowflake: Engine dialect and unit tests"
-status: in-progress
+status: done
 priority: p2
 initiative: release
 phase: 6
 use_case: Connect a database
 tags: [engine, database, snowflake]
 branch: claude/epic-newton-5vhdua
+pr: 69
+updated: 2026-12-17
 created: 2026-12-17
 ---
 
@@ -22,12 +24,13 @@ parameter style. Keep `Engine/` free of web/EF dependencies.
 
 ## Acceptance criteria
 
-- [ ] `DatabaseType.Snowflake` exists; existing enum numeric values are unchanged (saved JSON)
-- [ ] SQL generation for every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append) under Snowflake, with unit tests
-- [ ] Identifier quoting and alias case handling tested, including a hostile name (closing quote escaped)
-- [ ] Values go through bind parameters as for the other dialects (no concatenation of user text)
-- [ ] `AGENTS.md` mentions the new dialect where it lists them
+- [x] `DatabaseType.Snowflake` exists; existing enum numeric values are unchanged (saved JSON)
+- [x] SQL generation for every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append) under Snowflake, with unit tests
+- [x] Identifier quoting and alias case handling tested, including a hostile name (closing quote escaped)
+- [x] Values go through bind parameters as for the other dialects (no concatenation of user text)
+- [x] `AGENTS.md` mentions the new dialect where it lists them
 
 ## Notes
 
 - 2026-12-17: split out of `snowflake-support`.
+- 2026-12-17: implemented on PR #69. Follow-up for the driver slice: add Snowflake = 4 to Web/Enums/DatabaseType.cs; bind keys are `:N` (driver may need the colon stripped); SQL not yet run against real Snowflake.

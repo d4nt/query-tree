@@ -8,7 +8,7 @@ use_case: Connect a database
 tags: [web, api, database, snowflake]
 depends_on: [snowflake-engine-dialect-and-unit-tests]
 branch: task/snowflake-connection-model-driver-introspection-and-api
-pr: 0
+pr: 70
 created: 2026-12-17
 updated: 2026-12-17
 ---

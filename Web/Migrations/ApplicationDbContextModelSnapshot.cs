@@ -224,6 +224,9 @@ namespace QueryTree.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Account")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("TEXT");
 
@@ -243,6 +246,12 @@ namespace QueryTree.Migrations
 
                     b.Property<int>("Port")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SchemaName")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Server")
                         .IsRequired()
@@ -274,6 +283,9 @@ namespace QueryTree.Migrations
 
                     b.Property<string>("Username")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Warehouse")
                         .HasColumnType("TEXT");
 
                     b.HasKey("DatabaseConnectionID");

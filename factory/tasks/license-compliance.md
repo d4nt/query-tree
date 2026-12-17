@@ -24,3 +24,4 @@ haven't been audited since the stack changed.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
+- 2026-12-17: `Snowflake.Data` 6.6.0 added (Snowflake driver, `snowflake-connection-model-driver-introspection-and-api`): Apache-2.0. Its transitive packages, from their nuspecs: Apache-2.0 (AWSSDK.S3, AWSSDK.Core, Apache.Arrow, Google.Cloud.Storage.V1, Google.Apis.*), MIT (Azure.Storage.Blobs, Azure.Storage.Common, Azure.Core, BouncyCastle.Cryptography, Mono.Unix, Newtonsoft.Json, System.IdentityModel.Tokens.Jwt, TimeZoneConverter), BSD-2-Clause (Tomlyn.Signed). All permit distribution with LGPLv3 QueryTree; Apache-2.0 packages that ship a NOTICE need it in the third-party notices file (criterion 3).

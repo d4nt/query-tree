@@ -6,7 +6,7 @@ initiative: release
 created: 2026-12-06
 updated: 2026-12-18
 branch: task/redirect-legacy-email-links-to-spa-routes
-pr: PRNUM
+pr: 71
 ---
 
 ## Context

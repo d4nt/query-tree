@@ -1,9 +1,12 @@
 ---
 title: "Redirect legacy email links to SPA routes"
-status: todo
+status: done
 priority: p2
 initiative: release
 created: 2026-12-06
+updated: 2026-12-18
+branch: task/redirect-legacy-email-links-to-spa-routes
+pr: PRNUM
 ---
 
 ## Context
@@ -12,10 +15,11 @@ Scheduled emails created in the legacy UI hold `/legacy/Queries/Details/{id}` (o
 
 ## Acceptance criteria
 
-- [ ] The SPA redirects `/legacy/Queries/Details/:id` and `/Queries/Details/:id` to `/reports/:id`, with a unit or e2e test
-- [ ] Alternatively (or as well), stored jobs are re-registered with `SpaLinks` URLs
+- [x] The SPA redirects `/legacy/Queries/Details/:id` and `/Queries/Details/:id` to `/reports/:id`, with a unit or e2e test
+- [x] Alternatively (or as well), stored jobs are re-registered with `SpaLinks` URLs — not applicable: the send-time rewrite (`SpaLinks.UpgradeLegacyLink`) plus the SPA redirect cover stored jobs
 
 ## Notes
 
 - 2026-12-06: created.
 - 2026-12-09: partly covered by `migration-guide`: scheduled emails sent from legacy Hangfire jobs now rewrite `/Queries/Details/{id}` to `/reports/{id}` at send time (`SpaLinks.UpgradeLegacyLink`). Links in emails sent before the upgrade (and `/legacy/...` links) still need the SPA redirect.
+- 2026-12-18: SPA routes `/legacy/Queries/Details/:id` and `/Queries/Details/:id` redirect to `/reports/:id` (`LegacyReportRedirect`, `lib/legacyLinks.ts`, unit tests). Takes effect on merge.

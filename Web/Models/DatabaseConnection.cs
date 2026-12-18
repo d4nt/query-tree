@@ -60,6 +60,23 @@ namespace QueryTree.Models
         [Display(Name = "Database Name")]
         public string DatabaseName { get; set; }
 
+        /// <summary>
+        /// Snowflake only: the account identifier (<c>orgname-accountname</c>, or a legacy locator
+        /// such as <c>xy12345.us-east-2.aws</c>). Snowflake has no host/port: <see cref="Server"/>
+        /// holds <c>&lt;account&gt;.snowflakecomputing.com</c> and <see cref="Port"/> 443, for display.
+        /// </summary>
+        public string Account { get; set; }
+
+        /// <summary>Snowflake only: the virtual warehouse queries run on.</summary>
+        public string Warehouse { get; set; }
+
+        /// <summary>Snowflake only: the session's schema (tables in it are listed without a schema prefix).</summary>
+        [Display(Name = "Schema")]
+        public string SchemaName { get; set; }
+
+        /// <summary>Snowflake only, optional: the role the session uses (null: the user's default role).</summary>
+        public string Role { get; set; }
+
         [DataType(DataType.MultilineText)]
         public string Description { get; set; }
 

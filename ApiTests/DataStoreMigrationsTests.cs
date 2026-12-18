@@ -51,6 +51,7 @@ namespace QueryTree.ApiTests
             Assert.Contains("CREATE TABLE [AspNetRoles]", script);
             Assert.Contains("[Id] nvarchar(450) NOT NULL", script);
             Assert.Contains("[SshHostKeyFingerprint] nvarchar(max) NULL", script);
+            Assert.Contains("ALTER TABLE [DatabaseConnections] ADD [Account] nvarchar(max) NULL", script);
             Assert.DoesNotMatch(new Regex(@"\]\s+(TEXT|INTEGER|REAL|BLOB|ntext|text)\b", RegexOptions.IgnoreCase), script);
             Assert.DoesNotContain("Sqlite:", script);
         }
@@ -62,6 +63,7 @@ namespace QueryTree.ApiTests
             var script = sqlite.GetService<IMigrator>().GenerateScript();
             Assert.Contains("\"Id\" TEXT NOT NULL", script);
             Assert.Contains("ALTER TABLE \"DatabaseConnections\" ADD \"SshHostKeyFingerprint\" TEXT NULL", script);
+            Assert.Contains("ALTER TABLE \"DatabaseConnections\" ADD \"Account\" TEXT NULL", script);
             Assert.DoesNotContain("nvarchar", script);
         }
     }

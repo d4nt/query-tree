@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Snowflake.Data.Client;
 
 
 namespace QueryTree.Managers
@@ -155,6 +156,13 @@ namespace QueryTree.Managers
                 {
                     return existingDbTable;
                 }
+            }
+
+            if (type == DatabaseType.Snowflake)
+            {
+                var snowflakeModel = GetSnowflakeDbModel(conn, databaseName);
+                _cache.Set(key, snowflakeModel, DateTime.Now.AddHours(1));
+                return snowflakeModel;
             }
 
             DbCommand cmd = null;
@@ -319,10 +327,6 @@ namespace QueryTree.Managers
 
         private static void SetDbForeignKeys(DbModel dbModel, DatabaseType type, DbConnection conn, int connectionId, string databaseName)
         {
-            var columnLookup = dbModel.Tables.SelectMany(t => t.Columns)
-                                      .Select(c => c as Models.DbColumn)
-                                      .ToDictionary(c => new DbColumnReference(c.Table.Schema, c.Table.Name, c.Name));
-
             DbCommand cmd = null;
             switch (type)
             {
@@ -409,6 +413,21 @@ namespace QueryTree.Managers
                 }
             }
 
+            ApplyForeignKeys(dbModel, fkData);
+        }
+
+        /// <summary>
+        /// Links each child column of <paramref name="fkData"/> (child, parent) to its parent column
+        /// when both are in <paramref name="dbModel"/>, then guesses the rest by name: a column
+        /// <c>&lt;table&gt;_id</c> / <c>&lt;table&gt;id</c> references that table's first column
+        /// (same schema).
+        /// </summary>
+        private static void ApplyForeignKeys(DbModel dbModel, IEnumerable<Tuple<DbColumnReference, DbColumnReference>> fkData)
+        {
+            var columnLookup = dbModel.Tables.SelectMany(t => t.Columns)
+                                      .Select(c => c as Models.DbColumn)
+                                      .ToDictionary(c => new DbColumnReference(c.Table.Schema, c.Table.Name, c.Name));
+
             foreach(var fk in fkData)
             {
                 if (columnLookup.ContainsKey(fk.Item1) && columnLookup.ContainsKey(fk.Item2))
@@ -440,6 +459,181 @@ namespace QueryTree.Managers
             }
         }
 
+        // ------------------------------------------------------------------ Snowflake introspection
+
+        /// <summary>
+        /// Columns of every table and view in the session's database (all schemas but
+        /// INFORMATION_SCHEMA), in a stable order: schema, table, then the columns' declared
+        /// order (<c>ORDINAL_POSITION</c>). Node settings address columns by index, so the order
+        /// must not change between loads (AGENTS.md); adding a column only appends to its table.
+        /// </summary>
+        internal const string SnowflakeColumnsSql =
+            "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, ORDINAL_POSITION "
+            + "FROM INFORMATION_SCHEMA.COLUMNS "
+            + "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA' "
+            + "ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION";
+
+        /// <summary>
+        /// Snowflake's INFORMATION_SCHEMA has no KEY_COLUMN_USAGE: declared (informational) keys
+        /// come from SHOW commands, for the session's database (no name in the SQL text).
+        /// </summary>
+        internal const string SnowflakePrimaryKeysSql = "SHOW PRIMARY KEYS IN DATABASE";
+        internal const string SnowflakeImportedKeysSql = "SHOW IMPORTED KEYS IN DATABASE";
+
+        private DbModel GetSnowflakeDbModel(DbConnection conn, string databaseName)
+        {
+            string currentSchema;
+            using (var cmd = CreateCommand(DatabaseType.Snowflake, conn, "SELECT CURRENT_SCHEMA()"))
+            {
+                var value = cmd.ExecuteScalar();
+                currentSchema = value == null || value == DBNull.Value ? null : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            // Each result is read in full before the next command runs.
+            System.Data.DataTable columns;
+            using (var cmd = CreateCommand(DatabaseType.Snowflake, conn, SnowflakeColumnsSql))
+            using (var reader = cmd.ExecuteReader())
+            {
+                columns = Buffer(reader);
+            }
+            var primaryKeys = TryReadSnowflakeKeys(conn, SnowflakePrimaryKeysSql);
+            var importedKeys = TryReadSnowflakeKeys(conn, SnowflakeImportedKeysSql);
+
+            using var columnsReader = columns.CreateDataReader();
+            using var primaryKeysReader = primaryKeys?.CreateDataReader();
+            using var importedKeysReader = importedKeys?.CreateDataReader();
+            return ReadSnowflakeModel(databaseName, currentSchema, columnsReader, primaryKeysReader, importedKeysReader);
+        }
+
+        /// <summary>
+        /// Keys are informational in Snowflake (and SHOW needs privileges a reporting role may
+        /// lack): when they can't be read the tables are still listed, with joins guessed by name.
+        /// </summary>
+        private System.Data.DataTable TryReadSnowflakeKeys(DbConnection conn, string sql)
+        {
+            try
+            {
+                using var cmd = CreateCommand(DatabaseType.Snowflake, conn, sql);
+                using var reader = cmd.ExecuteReader();
+                return Buffer(reader);
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "Could not read Snowflake keys ({Sql}); continuing without them", sql);
+                return null;
+            }
+        }
+
+        /// <summary>A reader's rows, kept in memory (every column as object, named as the reader names it).</summary>
+        private static System.Data.DataTable Buffer(DbDataReader reader)
+        {
+            var table = new System.Data.DataTable();
+            for (int i = 0; i < reader.FieldCount; i++)
+                table.Columns.Add(reader.GetName(i), typeof(object));
+            var values = new object[reader.FieldCount];
+            while (reader.Read())
+            {
+                reader.GetValues(values);
+                table.Rows.Add(values);
+            }
+            return table;
+        }
+
+        /// <summary>
+        /// Builds the database model from Snowflake's introspection results (readers as returned by
+        /// <see cref="SnowflakeColumnsSql"/>, <see cref="SnowflakePrimaryKeysSql"/> and
+        /// <see cref="SnowflakeImportedKeysSql"/>; the key readers may be null). Tables in
+        /// <paramref name="currentSchema"/> (the connection's schema) are shown by name alone,
+        /// others as <c>SCHEMA.TABLE</c>, both as introspected (the Engine quotes each part).
+        /// Rows are sorted here too, so the column order doesn't depend on the server's collation.
+        /// </summary>
+        internal static DbModel ReadSnowflakeModel(string databaseName, string currentSchema, DbDataReader columns, DbDataReader primaryKeys, DbDataReader importedKeys)
+        {
+            var rows = new List<(string Schema, string Table, string Column, string DataType, long Ordinal)>();
+            while (columns.Read())
+            {
+                rows.Add((
+                    columns.IsDBNull(0) ? null : columns.GetString(0),
+                    columns.IsDBNull(1) ? null : columns.GetString(1),
+                    columns.IsDBNull(2) ? null : columns.GetString(2),
+                    columns.IsDBNull(3) ? null : columns.GetString(3),
+                    columns.IsDBNull(4) ? 0 : Convert.ToInt64(columns.GetValue(4), System.Globalization.CultureInfo.InvariantCulture)));
+            }
+
+            var keyColumns = new HashSet<DbColumnReference>();
+            if (primaryKeys != null)
+            {
+                int schema = Ordinal(primaryKeys, "schema_name"), table = Ordinal(primaryKeys, "table_name"), column = Ordinal(primaryKeys, "column_name");
+                while (primaryKeys.Read())
+                {
+                    keyColumns.Add(new DbColumnReference(Text(primaryKeys, schema), Text(primaryKeys, table), Text(primaryKeys, column)));
+                }
+            }
+
+            var result = new DbModel { Name = databaseName };
+            foreach (var table in rows.GroupBy(r => (r.Schema, r.Table))
+                                      .OrderBy(g => g.Key.Schema, StringComparer.Ordinal)
+                                      .ThenBy(g => g.Key.Table, StringComparer.Ordinal))
+            {
+                var dbTable = new DbTable
+                {
+                    Schema = table.Key.Schema,
+                    Name = table.Key.Table,
+                    DisplayName = table.Key.Schema == null || table.Key.Schema == currentSchema
+                        ? table.Key.Table
+                        : table.Key.Schema + "." + table.Key.Table,
+                };
+                foreach (var row in table.OrderBy(r => r.Ordinal).ThenBy(r => r.Column, StringComparer.Ordinal))
+                {
+                    dbTable.Columns.Add(new QueryTree.Models.DbColumn
+                    {
+                        Table = dbTable,
+                        Name = row.Column,
+                        DataType = row.DataType,
+                        IsPrimaryKey = keyColumns.Contains(new DbColumnReference(row.Schema, row.Table, row.Column)),
+                    });
+                }
+                result.Tables.Add(dbTable);
+            }
+
+            var fkData = new List<Tuple<DbColumnReference, DbColumnReference>>();
+            if (importedKeys != null)
+            {
+                int fkSchema = Ordinal(importedKeys, "fk_schema_name"), fkTable = Ordinal(importedKeys, "fk_table_name"), fkColumn = Ordinal(importedKeys, "fk_column_name");
+                int pkSchema = Ordinal(importedKeys, "pk_schema_name"), pkTable = Ordinal(importedKeys, "pk_table_name"), pkColumn = Ordinal(importedKeys, "pk_column_name");
+                int fkDatabase = Ordinal(importedKeys, "fk_database_name"), pkDatabase = Ordinal(importedKeys, "pk_database_name");
+                while (importedKeys.Read())
+                {
+                    // Only keys between tables of this database (the model has no others).
+                    if (databaseName != null && (!SameDatabase(Text(importedKeys, fkDatabase), databaseName) || !SameDatabase(Text(importedKeys, pkDatabase), databaseName)))
+                        continue;
+                    fkData.Add(Tuple.Create(
+                        new DbColumnReference(Text(importedKeys, fkSchema), Text(importedKeys, fkTable), Text(importedKeys, fkColumn)),
+                        new DbColumnReference(Text(importedKeys, pkSchema), Text(importedKeys, pkTable), Text(importedKeys, pkColumn))));
+                }
+            }
+
+            ApplyForeignKeys(result, fkData);
+            return result;
+
+            // SHOW output names its columns in lower case; look them up in any case. -1: missing.
+            static int Ordinal(DbDataReader reader, string name)
+            {
+                for (int i = 0; i < reader.FieldCount; i++)
+                    if (string.Equals(reader.GetName(i), name, StringComparison.OrdinalIgnoreCase)) return i;
+                return -1;
+            }
+
+            static string Text(DbDataReader reader, int ordinal) =>
+                ordinal < 0 || reader.IsDBNull(ordinal) ? null : Convert.ToString(reader.GetValue(ordinal), System.Globalization.CultureInfo.InvariantCulture);
+
+            // The configured name may be unquoted (folded to upper case by Snowflake); a missing
+            // database column (null) doesn't exclude the key.
+            static bool SameDatabase(string reported, string configured) =>
+                reported == null || string.Equals(reported, configured, StringComparison.Ordinal)
+                || string.Equals(reported, configured.ToUpperInvariant(), StringComparison.Ordinal);
+        }
+
         public bool CheckConnection(DatabaseConnection connection)
         {
             bool result = false;
@@ -463,6 +657,9 @@ namespace QueryTree.Managers
                         // reported as unreachable.
                         cmd = CreateCommand(connection.Type, conn, "SELECT version()");
                         break;
+                    case DatabaseType.Snowflake:
+                        cmd = CreateCommand(connection.Type, conn, "SELECT CURRENT_VERSION()");
+                        break;
                     default:
                         throw new NotSupportedException($"No status check for database type {connection.Type}.");
                 }
@@ -484,7 +681,8 @@ namespace QueryTree.Managers
             if (connection.UseSsh)
                 credentials = new SshProxyCredentials(_passwordManager, connection);
             bool ok = TryUseDbConnection(connection.Type, connection.Server, connection.Port, connection.UseSsh, connection.SshServer, connection.SshPort, credentials,
-                connection.SshHostKeyFingerprint, connection.Username, password, connection.DatabaseName, action, out error, out string hostKeyFingerprint);
+                connection.SshHostKeyFingerprint, connection.Username, password, connection.DatabaseName, action, out error, out string hostKeyFingerprint,
+                SnowflakeSettings.From(connection));
 
             // Trust on first use: the tunnel accepted the key its server presented, so the
             // connection trusts that key from now on (even if the database step then failed).
@@ -527,12 +725,19 @@ namespace QueryTree.Managers
         /// <paramref name="action"/>. The SSH server must present the host key
         /// <paramref name="trustedHostKeyFingerprint"/> names (null: any key, trust on first use);
         /// <paramref name="hostKeyFingerprint"/> is the key the tunnel accepted (null without SSH
-        /// or when the tunnel failed).
+        /// or when the tunnel failed). <paramref name="snowflake"/>: the account, warehouse, schema
+        /// and role of a Snowflake connection (which has no server/port and no SSH tunnel).
         /// </summary>
-        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, Action<DbConnection> action, out string error, out string hostKeyFingerprint)
+        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, Action<DbConnection> action, out string error, out string hostKeyFingerprint, SnowflakeSettings snowflake = null)
         {
             error = null;
             hostKeyFingerprint = null;
+            if (type == DatabaseType.Snowflake && useSsh)
+            {
+                // The API refuses this; a stored row that says otherwise isn't tunnelled either.
+                error = "SSH tunnels aren't supported for Snowflake connections.";
+                return false;
+            }
             string accepted = null;
             bool databaseAccessDenied = false;
             try
@@ -545,7 +750,7 @@ namespace QueryTree.Managers
                             proxy =>
                             {
                                 accepted = proxy.HostKeyFingerprint;
-                                using (var conn = GetDbConnection(type, proxy.ProxyServer, proxy.ProxyPort, username, password, databaseName))
+                                using (var conn = GetDbConnection(type, proxy.ProxyServer, proxy.ProxyPort, username, password, databaseName, null))
                                 {
                                     action(conn);
                                 }
@@ -558,7 +763,7 @@ namespace QueryTree.Managers
                 }
                 else
                 {
-                    using (var conn = GetDbConnection(type, server, port, username, password, databaseName))
+                    using (var conn = GetDbConnection(type, server, port, username, password, databaseName, snowflake))
                     {
                         action(conn);
                         return true;
@@ -597,14 +802,14 @@ namespace QueryTree.Managers
             return error == null;
         }
 
-        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort,  SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, out string error)
+        public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort,  SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, out string error, SnowflakeSettings snowflake = null)
         {
-            return TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, trustedHostKeyFingerprint, username, password, databaseName, conn => { return; }, out error, out _);
+            return TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, trustedHostKeyFingerprint, username, password, databaseName, conn => { return; }, out error, out _, snowflake);
         }
 
-        private static DbConnection GetDbConnection(DatabaseType type, string server, int port, string username, string password, string databaseName)
+        private static DbConnection GetDbConnection(DatabaseType type, string server, int port, string username, string password, string databaseName, SnowflakeSettings snowflake)
         {
-            var conn = new DbConnectionFactory().Create(type, server, port, username, password, databaseName);
+            var conn = new DbConnectionFactory().Create(type, server, port, username, password, databaseName, snowflake);
             conn?.Open();
             return conn;
         }
@@ -620,7 +825,9 @@ namespace QueryTree.Managers
         /// <summary>
         /// A command for SQL the Engine generated: its text plus the user-typed values bound as
         /// string parameters. PostgreSQL parameters are sent untyped so the server infers the
-        /// type from the comparison, as it would for a quoted literal.
+        /// type from the comparison, as it would for a quoted literal. Snowflake placeholders are
+        /// <c>:1</c>, <c>:2</c>, …: Snowflake.Data binds a parameter by its name exactly as given
+        /// and the server matches <c>:1</c> to the binding named <c>1</c>, so the colon is dropped.
         /// </summary>
         public static DbCommand CreateCommand(DatabaseType type, DbConnection conn, Engine.EngineCommand engineCommand)
         {
@@ -628,7 +835,7 @@ namespace QueryTree.Managers
             foreach (var parameter in engineCommand.Parameters)
             {
                 var p = cmd.CreateParameter();
-                p.ParameterName = parameter.Key;
+                p.ParameterName = ParameterName(type, parameter.Key);
                 p.DbType = System.Data.DbType.String;
                 p.Value = parameter.Value;
                 if (p is NpgsqlParameter npgsqlParameter)
@@ -638,6 +845,17 @@ namespace QueryTree.Managers
                 cmd.Parameters.Add(p);
             }
             return cmd;
+        }
+
+        /// <summary>The driver's name for the Engine's bind parameter <paramref name="placeholder"/>.</summary>
+        internal static string ParameterName(DatabaseType type, string placeholder)
+        {
+            if (type == DatabaseType.Snowflake && placeholder != null
+                && placeholder.StartsWith(Engine.SqlValues.SnowflakeParameterPrefix, StringComparison.Ordinal))
+            {
+                return placeholder.Substring(Engine.SqlValues.SnowflakeParameterPrefix.Length);
+            }
+            return placeholder;
         }
 
         // Sometimes DbDataReader.GetDataTypeName returns a length specifier, which isn't useful
@@ -863,10 +1081,34 @@ namespace QueryTree.Managers
     /// </summary>
     public sealed class DbConnectionFactory
     {
-        public string ConnectionString(DatabaseType type, string server, int port, string username, string password, string databaseName)
+        /// <summary>
+        /// Seconds Snowflake.Data may spend opening a connection. Its own default makes an
+        /// unreachable account hold a request thread for about 90 seconds.
+        /// </summary>
+        internal const int SnowflakeConnectionTimeoutSeconds = 20;
+
+        /// <summary>
+        /// The provider connection string. Snowflake's names its account, warehouse, schema and
+        /// role (<paramref name="snowflake"/>; <paramref name="server"/> and <paramref name="port"/>
+        /// are unused) and never the password: <see cref="Create"/> hands that to the driver as a
+        /// <see cref="System.Security.SecureString"/>.
+        /// </summary>
+        public string ConnectionString(DatabaseType type, string server, int port, string username, string password, string databaseName, SnowflakeSettings snowflake = null)
         {
             switch (type)
             {
+                case DatabaseType.Snowflake:
+                    {
+                        var builder = new SnowflakeDbConnectionStringBuilder();
+                        builder["account"] = snowflake?.Account ?? "";
+                        builder["connection_timeout"] = SnowflakeConnectionTimeoutSeconds;
+                        builder["user"] = username ?? "";
+                        if (!string.IsNullOrWhiteSpace(databaseName)) builder["db"] = databaseName;
+                        if (!string.IsNullOrWhiteSpace(snowflake?.Schema)) builder["schema"] = snowflake.Schema;
+                        if (!string.IsNullOrWhiteSpace(snowflake?.Warehouse)) builder["warehouse"] = snowflake.Warehouse;
+                        if (!string.IsNullOrWhiteSpace(snowflake?.Role)) builder["role"] = snowflake.Role;
+                        return builder.ConnectionString;
+                    }
                 case DatabaseType.MySQL:
                     return new MySqlConnectionStringBuilder
                     {
@@ -902,16 +1144,34 @@ namespace QueryTree.Managers
             }
         }
 
-        public DbConnection Create(DatabaseType type, string server, int port, string username, string password, string databaseName)
+        public DbConnection Create(DatabaseType type, string server, int port, string username, string password, string databaseName, SnowflakeSettings snowflake = null)
         {
-            var connectionString = ConnectionString(type, server, port, username, password, databaseName);
+            var connectionString = ConnectionString(type, server, port, username, password, databaseName, snowflake);
             switch (type)
             {
+                case DatabaseType.Snowflake:
+                    return new SnowflakeDbConnection(connectionString)
+                    {
+                        Password = new System.Net.NetworkCredential("", password ?? "").SecurePassword
+                    };
                 case DatabaseType.MySQL: return new MySqlConnection(connectionString);
                 case DatabaseType.PostgreSQL: return new NpgsqlConnection(connectionString);
                 case DatabaseType.SQLServer: return new SqlConnection(connectionString);
                 default: return null;
             }
         }
+    }
+
+    /// <summary>
+    /// What a Snowflake connection needs besides user, password and database (Snowflake has no
+    /// host/port: the account identifier names the endpoint). Role is optional.
+    /// </summary>
+    public sealed record SnowflakeSettings(string Account, string Warehouse, string Schema, string Role)
+    {
+        /// <summary>The settings stored on <paramref name="connection"/>; null unless it is a Snowflake one.</summary>
+        public static SnowflakeSettings From(DatabaseConnection connection) =>
+            connection?.Type == DatabaseType.Snowflake
+                ? new SnowflakeSettings(connection.Account, connection.Warehouse, connection.SchemaName, connection.Role)
+                : null;
     }
 }

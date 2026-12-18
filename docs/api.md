@@ -158,7 +158,16 @@ carry `referencesTable` / `referencesColumn`:
     "referencesTable": "customers", "referencesColumn": "customer_id" } ] }]
 ```
 
-SSH tunnels are honoured for PostgreSQL and MySQL connections only.
+For Snowflake the tables come from `INFORMATION_SCHEMA.COLUMNS` of the connection's database
+(every schema but `INFORMATION_SCHEMA`), ordered by schema, table and the columns' declared
+order (`ORDINAL_POSITION`, so adding a column doesn't move the others). Tables in the connection's
+`schema` are named alone (`ORDERS`), others as `SCHEMA.TABLE`, in the case Snowflake reports.
+Primary keys and declared foreign keys come from `SHOW PRIMARY KEYS` / `SHOW IMPORTED KEYS`
+(informational in Snowflake); if the role can't read them the tables are still listed, and
+foreign keys are guessed by name (`<table>_id`) as for the other databases.
+
+SSH tunnels are honoured for PostgreSQL and MySQL connections only (ignored for SQL Server; a
+Snowflake body with `"useSsh": true` is a `400 validation` error on create, update and test).
 
 **SSH host keys (trust on first use).** A connection's responses carry
 `sshHostKeyFingerprint`: the SSH server's host key that the connection trusts, as
@@ -228,10 +237,43 @@ Connection body (create/update):
 ```
 
 Responses add `id`, `organisationName`, `ownedByMyOrganisation`, `createdOn`, `permissions` and
-`sshHostKeyFingerprint` (read-only, see *SSH host keys* above; it isn't accepted in the body).
+`sshHostKeyFingerprint` (read-only, see *SSH host keys* above; it isn't accepted in the body),
+and `account`, `warehouse`, `schema`, `role` (`null` except on Snowflake connections).
 
-`type` ∈ `sqlserver` | `postgresql` | `mysql` | `ssh`. On responses the password is
-**never** returned; a `passwordConfigured` boolean indicates whether one is set.
+`type` ∈ `sqlserver` | `postgresql` | `mysql` | `snowflake`. On responses the password is
+**never** returned (omitted on update or test: the stored one is kept / used). Secrets are
+stored through the configured password manager (`docs/password-manager.md`).
+
+**Snowflake** has no server, port or SSH tunnel; it connects by account identifier:
+
+```json
+{
+  "name": "Warehouse",
+  "type": "snowflake",
+  "account": "myorg-myaccount",
+  "warehouse": "REPORTING_WH",
+  "databaseName": "SALES",
+  "schema": "PUBLIC",
+  "role": "REPORTER",
+  "username": "report_user",
+  "password": "s3cret",
+  "useSsh": false
+}
+```
+
+- `account`: the account identifier (`orgname-accountname`, or a legacy locator such as
+  `xy12345.us-east-2.aws`), not the host name; letters, digits, `-`, `_` and `.` only.
+- `username` and `account` are required, also to test; `name`, `databaseName`, `warehouse`
+  and `schema` are required to save; `role` is optional (the user's default role).
+- `username`, `databaseName`, `warehouse`, `schema` and `role` may not contain quotes, `;` or
+  control characters (at most 255 characters). Unquoted names are folded to upper case by
+  Snowflake, as in SQL.
+- `server` and `port` are ignored: responses show `<account>.snowflakecomputing.com` and `443`.
+- Every invalid field is listed in the error's `details`, e.g.
+  `{ "error": { "code": "validation", "details": { "account": ["account is required for Snowflake."] } } }`.
+- Authentication is by password for now (key pair and other methods: see
+  `factory/tasks/snowflake-authentication-and-connection-form.md`). Report values are bound as
+  numbered parameters (`:1`, `:2`, …), as for the other databases.
 
 ### Queries
 

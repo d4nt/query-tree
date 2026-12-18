@@ -43,6 +43,10 @@ namespace QueryTree.Api
         int Port,
         string Username,
         string DatabaseName,
+        string? Account,
+        string? Warehouse,
+        string? Schema,
+        string? Role,
         string? Description,
         bool UseSsh,
         bool UseSshKey,
@@ -61,7 +65,8 @@ namespace QueryTree.Api
     /// POST /connections/test. Passwords are optional on update and test: omitted means
     /// "keep / use the stored secret". <see cref="ConnectionId"/> is for testing edits to a
     /// saved connection (its stored secrets and SSH key may then be used); <see cref="Name"/>
-    /// isn't needed to test.
+    /// isn't needed to test. <see cref="Account"/>, <see cref="Warehouse"/>, <see cref="Schema"/>
+    /// and <see cref="Role"/> are for Snowflake (which has no server/port and no SSH tunnel).
     /// </summary>
     public sealed record ConnectionRequest(
         string? Name,
@@ -78,7 +83,11 @@ namespace QueryTree.Api
         string? SshUsername,
         string? SshPassword,
         int? SshKeyId,
-        int? ConnectionId = null);
+        int? ConnectionId = null,
+        string? Account = null,
+        string? Warehouse = null,
+        string? Schema = null,
+        string? Role = null);
 
     public sealed record ConnectionTestResultDto(bool Ok, string? Error);
     public sealed record ConnectionStatusDto(string Status);

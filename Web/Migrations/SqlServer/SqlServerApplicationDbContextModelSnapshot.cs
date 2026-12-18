@@ -237,6 +237,9 @@ namespace QueryTree.Migrations.SqlServer
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DatabaseConnectionID"));
 
+                    b.Property<string>("Account")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
@@ -256,6 +259,12 @@ namespace QueryTree.Migrations.SqlServer
 
                     b.Property<int>("Port")
                         .HasColumnType("int");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SchemaName")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Server")
                         .IsRequired()
@@ -287,6 +296,9 @@ namespace QueryTree.Migrations.SqlServer
 
                     b.Property<string>("Username")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Warehouse")
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("DatabaseConnectionID");

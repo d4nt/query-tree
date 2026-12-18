@@ -35,6 +35,8 @@
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="MySql.Data" Version="26.10.0" />
     <PackageReference Include="Hangfire" Version="1.8.25" />
+    <!-- Snowflake's official ADO.NET driver: Apache-2.0 (recorded in factory/tasks/license-compliance.md). -->
+    <PackageReference Include="Snowflake.Data" Version="6.6.0" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">

@@ -152,6 +152,7 @@ namespace QueryTree.ApiTests
             Assert.Equal("bit", Type("DatabaseConnections", "UseSsh"));
             Assert.Equal("datetime2", Type("Queries", "CreatedOn"));
             Assert.Equal("nvarchar", Type("DatabaseConnections", "SshHostKeyFingerprint"));
+            Assert.Equal("nvarchar", Type("DatabaseConnections", "Account"));
             Assert.Contains(columns, c => c.Table == "HangFire.Job");
         }
 

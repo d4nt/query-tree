@@ -184,8 +184,13 @@ namespace QueryTree.Api
                 ? existing.SshHostKeyFingerprint
                 : null;
 
+            // Snowflake names are used trimmed, as they would be saved.
+            string? username = valid.Snowflake != null ? request.Username?.Trim() : request.Username;
+            string? databaseName = valid.Snowflake != null ? request.DatabaseName?.Trim() : request.DatabaseName;
+
             bool ok = _dbManager.TryUseDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
-                request.SshServer, request.SshPort, credentials, trustedHostKey, request.Username, password, request.DatabaseName, out string? error);
+                request.SshServer, request.SshPort, credentials, trustedHostKey, username, password, databaseName, out string? error,
+                valid.Snowflake);
 
             return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
         }
@@ -253,13 +258,30 @@ namespace QueryTree.Api
 
         // --------------------------------------------------------------------- helpers
 
-        /// <summary>A validated connection request: the parsed type and the SSH settings to store.</summary>
-        private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey);
+        /// <summary>
+        /// A validated connection request: the parsed type, the SSH settings to store and, for
+        /// Snowflake, its account settings (trimmed).
+        /// </summary>
+        private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey, SnowflakeSettings? Snowflake = null);
+
+        /// <summary>Snowflake connects to <c>&lt;account&gt;.snowflakecomputing.com</c> over HTTPS.</summary>
+        private const string SnowflakeHostSuffix = ".snowflakecomputing.com";
+        private const int SnowflakePort = 443;
+        private const int MaxSnowflakeNameLength = 255;
+
+        /// <summary>
+        /// An account identifier (<c>orgname-accountname</c>, or a locator such as
+        /// <c>xy12345.us-east-2.aws</c>): it becomes part of a host name, so only letters, digits,
+        /// <c>-</c>, <c>_</c> and <c>.</c>.
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex SnowflakeAccountPattern =
+            new(@"^[A-Za-z0-9][A-Za-z0-9._-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The rules shared by create, update and test: required fields, a known type, SSH
-        /// tunnelling only for MySQL / PostgreSQL, and an SSH key the
-        /// caller uploaded or the one already configured on <paramref name="existing"/>.
+        /// tunnelling only for MySQL / PostgreSQL (refused outright for Snowflake), an SSH key the
+        /// caller uploaded or the one already configured on <paramref name="existing"/>, and the
+        /// Snowflake fields (<see cref="TryValidateSnowflake"/>).
         /// </summary>
         private bool TryValidate(ConnectionRequest request, DatabaseConnection? existing,
             out ValidConnection valid, out IActionResult invalid, bool requireNames = true)
@@ -267,12 +289,15 @@ namespace QueryTree.Api
             valid = null!;
             invalid = null!;
 
-            if (string.IsNullOrWhiteSpace(request.Server) ||
-                !ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type) ||
+            bool knownType = ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type);
+            if (knownType && type == DatabaseType.Snowflake)
+                return TryValidateSnowflake(request, requireNames, out valid, out invalid);
+
+            if (string.IsNullOrWhiteSpace(request.Server) || !knownType ||
                 (requireNames && (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.DatabaseName))))
             {
                 invalid = Validation(requireNames
-                    ? "name, type, server and databaseName are required and type must be one of: mysql, sqlserver, postgresql."
+                    ? "name, type, server and databaseName are required and type must be one of: mysql, sqlserver, postgresql, snowflake."
                     : "server and a valid type are required.");
                 return false;
             }
@@ -297,6 +322,67 @@ namespace QueryTree.Api
             return true;
         }
 
+        /// <summary>
+        /// Snowflake: no server/port (the account identifier names the endpoint) and no SSH tunnel
+        /// (refused, not silently dropped). account and username are always required; name,
+        /// databaseName, warehouse and schema too when saving; role is optional. The names go into
+        /// the driver's connection string, whose parser doesn't honour quoting for every keyword
+        /// (a quoted database, schema, warehouse or role name is cut at its first ';'), so they may
+        /// not contain quotes, ';' or control characters.
+        /// </summary>
+        private bool TryValidateSnowflake(ConnectionRequest request, bool requireNames,
+            out ValidConnection valid, out IActionResult invalid)
+        {
+            valid = null!;
+            invalid = null!;
+            var errors = new Dictionary<string, string[]>();
+            void Fail(string field, string message) => errors[field] = new[] { message };
+
+            if (request.UseSsh)
+                Fail("useSsh", "SSH tunnels aren't supported for Snowflake.");
+
+            string? account = request.Account?.Trim();
+            if (string.IsNullOrEmpty(account))
+                Fail("account", "account is required for Snowflake.");
+            else if (account.EndsWith(SnowflakeHostSuffix, StringComparison.OrdinalIgnoreCase))
+                Fail("account", "account is the account identifier (e.g. myorg-myaccount), not the host name.");
+            else if (account.Length > MaxSnowflakeNameLength || !SnowflakeAccountPattern.IsMatch(account))
+                Fail("account", "account may only contain letters, digits, '-', '_' and '.'.");
+
+            if (requireNames && string.IsNullOrWhiteSpace(request.Name))
+                Fail("name", "name is required.");
+
+            CheckName("username", request.Username, required: true);
+            CheckName("databaseName", request.DatabaseName, requireNames);
+            CheckName("warehouse", request.Warehouse, requireNames);
+            CheckName("schema", request.Schema, requireNames);
+            CheckName("role", request.Role, required: false);
+
+            if (errors.Count > 0)
+            {
+                invalid = ValidationDetails(string.Join(" ", errors.Values.Select(v => v[0])), errors);
+                return false;
+            }
+
+            valid = new ValidConnection(DatabaseType.Snowflake, UseSsh: false, SshKey: null,
+                new SnowflakeSettings(account!, Blank(request.Warehouse), Blank(request.Schema), Blank(request.Role)));
+            return true;
+
+            void CheckName(string field, string? value, bool required)
+            {
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    if (required) Fail(field, $"{field} is required for Snowflake.");
+                }
+                else if (value.Trim().Length > MaxSnowflakeNameLength)
+                    Fail(field, $"{field} may be at most {MaxSnowflakeNameLength} characters.");
+                else if (value.Any(c => c == '"' || c == '\'' || c == ';' || char.IsControl(c)))
+                    Fail(field, $"{field} may not contain quotes, ';' or control characters.");
+            }
+
+            static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
         private ConnectionDto ToDto(DatabaseConnection c) => new(
             c.DatabaseConnectionID,
             c.Name,
@@ -305,6 +391,10 @@ namespace QueryTree.Api
             c.Port,
             c.Username,
             c.DatabaseName,
+            c.Type == DatabaseType.Snowflake ? c.Account : null,
+            c.Type == DatabaseType.Snowflake ? c.Warehouse : null,
+            c.Type == DatabaseType.Snowflake ? c.SchemaName : null,
+            c.Type == DatabaseType.Snowflake ? c.Role : null,
             c.Description,
             c.UseSsh,
             c.UseSshKey,
@@ -332,11 +422,30 @@ namespace QueryTree.Api
 
             c.Name = request.Name!.Trim();
             c.Type = valid.Type;
-            c.Server = request.Server!.Trim();
-            c.Port = request.Port;
-            c.Username = request.Username;
             c.DatabaseName = request.DatabaseName!.Trim();
             c.Description = request.Description;
+
+            if (valid.Snowflake is { } snowflake)
+            {
+                // No host/port of its own: Server/Port show the endpoint the account names.
+                c.Server = snowflake.Account + SnowflakeHostSuffix;
+                c.Port = SnowflakePort;
+                c.Username = request.Username!.Trim();
+                c.Account = snowflake.Account;
+                c.Warehouse = snowflake.Warehouse;
+                c.SchemaName = snowflake.Schema;
+                c.Role = snowflake.Role;
+            }
+            else
+            {
+                c.Server = request.Server!.Trim();
+                c.Port = request.Port;
+                c.Username = request.Username;
+                c.Account = null;
+                c.Warehouse = null;
+                c.SchemaName = null;
+                c.Role = null;
+            }
 
             c.UseSsh = valid.UseSsh;
             c.SshServer = valid.UseSsh ? request.SshServer : null;

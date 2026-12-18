@@ -38,7 +38,7 @@
     <!-- Snowflake's official ADO.NET driver: Apache-2.0 (recorded in factory/tasks/license-compliance.md). -->
     <PackageReference Include="Snowflake.Data" Version="6.6.0" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
-    <PackageReference Include="MailKit" Version="5.1.0" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

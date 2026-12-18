@@ -210,8 +210,8 @@ behave differently:
   `RunHangfire=false`, remove the schedules you no longer want (frequency *None* in the schedule
   dialog), then restart without it.
 - Emails from schedules made in the old version link to the new report page (`/reports/5`). Links
-  in emails sent *before* the upgrade point at the old pages (`/Queries/Details/5`), which no
-  longer exist.
+  in emails sent *before* the upgrade (`/Queries/Details/5`, or `/legacy/Queries/Details/5`)
+  still work: they redirect to `/reports/5`, after sign-in if needed.
 - Times are still UTC, as before. See [Scheduling reports](scheduling.md).
 
 ## Rolling back

@@ -11,6 +11,7 @@ import { ConnectionFormPage } from './pages/connections/ConnectionFormPage';
 import { ConnectionHubPage } from './pages/connections/ConnectionHubPage';
 import { ReportPage } from './pages/reports/ReportPage';
 import { EditReportRedirect } from './pages/reports/EditReportRedirect';
+import { LegacyReportRedirect } from './pages/reports/LegacyReportRedirect';
 import { TeamPage } from './pages/team/TeamPage';
 import { InvitationsPage } from './pages/team/InvitationsPage';
 import { AccountPage } from './pages/account/AccountPage';
@@ -76,6 +77,8 @@ export const router = createBrowserRouter(
       <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+      <Route path="/legacy/Queries/Details/:id" element={<LegacyReportRedirect />} />
+      <Route path="/Queries/Details/:id" element={<LegacyReportRedirect />} />
 
       <Route element={<RequireAuth><Shell /></RequireAuth>}>
         <Route index element={<HomePage />} />

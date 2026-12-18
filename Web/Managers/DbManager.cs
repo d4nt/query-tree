@@ -1082,6 +1082,12 @@ namespace QueryTree.Managers
     public sealed class DbConnectionFactory
     {
         /// <summary>
+        /// Seconds Snowflake.Data may spend opening a connection. Its own default makes an
+        /// unreachable account hold a request thread for about 90 seconds.
+        /// </summary>
+        internal const int SnowflakeConnectionTimeoutSeconds = 20;
+
+        /// <summary>
         /// The provider connection string. Snowflake's names its account, warehouse, schema and
         /// role (<paramref name="snowflake"/>; <paramref name="server"/> and <paramref name="port"/>
         /// are unused) and never the password: <see cref="Create"/> hands that to the driver as a
@@ -1095,6 +1101,7 @@ namespace QueryTree.Managers
                     {
                         var builder = new SnowflakeDbConnectionStringBuilder();
                         builder["account"] = snowflake?.Account ?? "";
+                        builder["connection_timeout"] = SnowflakeConnectionTimeoutSeconds;
                         builder["user"] = username ?? "";
                         if (!string.IsNullOrWhiteSpace(databaseName)) builder["db"] = databaseName;
                         if (!string.IsNullOrWhiteSpace(snowflake?.Schema)) builder["schema"] = snowflake.Schema;

@@ -336,6 +336,7 @@ namespace QueryTree.ApiTests
             Assert.Equal("R=1", parsed["role"]);
             Assert.False(parsed.ContainsKey("password"));
             Assert.False(parsed.ContainsKey("host"));
+            Assert.Equal(DbConnectionFactory.SnowflakeConnectionTimeoutSeconds.ToString(), parsed["connection_timeout"].ToString());
 
             // No role: the user's default role (no key at all).
             var noRole = new SnowflakeDbConnectionStringBuilder

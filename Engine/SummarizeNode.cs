@@ -106,7 +106,18 @@ namespace QueryTree.Engine
             return columnName;
         }
 
-        public string GetAggStr(int columnIndex, AggregationFunction aggFunction)
+        private static bool IsIntegerType(string columnType)
+        {
+            switch (columnType.ToUpperInvariant())
+            {
+                case "INT": case "INTEGER": case "SMALLINT": case "TINYINT": case "BIGINT": case "MEDIUMINT":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public string GetAggStr(int columnIndex, AggregationFunction aggFunction, string columnType = null)
         {
             switch (aggFunction)
             {
@@ -119,6 +130,12 @@ namespace QueryTree.Engine
                 case AggregationFunction.Maximum:
                     return string.Format("MAX(Column_{0:D})", columnIndex);
                 case AggregationFunction.Average:
+                    // SQL Server's AVG of an integer column is integer division (2.5 -> 2), and
+                    // AVG over bigint can overflow; averaging as FLOAT keeps the fraction.
+                    if (DatabaseType == DatabaseType.SQLServer && columnType != null && IsIntegerType(columnType))
+                    {
+                        return string.Format("AVG(CAST(Column_{0:D} AS FLOAT))", columnIndex);
+                    }
                     return string.Format("AVG(Column_{0:D})", columnIndex);
                 case AggregationFunction.Median:
                     // Not a plain aggregate on SQL Server or MySQL: it needs window columns
@@ -347,7 +364,9 @@ namespace QueryTree.Engine
                 }
                 else
                 {
-                    aggStr = GetAggStr(columnIndex, aggFunction);
+                    var aggType = aggFunction == AggregationFunction.Average && columnIndex >= 0 && columnIndex < inputColumnTypes.Count
+                        ? inputColumnTypes[columnIndex] : null;
+                    aggStr = GetAggStr(columnIndex, aggFunction, aggType);
                 }
 
                 selectCols.Add(string.Format("{0} AS Column_{1:D}", aggStr, selectCols.Count));

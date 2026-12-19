@@ -6,6 +6,7 @@ initiative: api
 phase: 2
 tags: [api, docs]
 branch: task/openapi-document
+pr: 76
 created: 2026-11-30
 updated: 2026-12-19
 ---

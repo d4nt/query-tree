@@ -494,6 +494,26 @@ namespace QueryTree.Engine.Tests
             Assert.Contains(" GROUP BY Column_3", sql);
         }
 
+        [Theory]
+        [InlineData(SS, "AVG(CAST(Column_1 AS FLOAT)),AVG(CAST(Column_2 AS FLOAT))")]
+        [InlineData(PG, "AVG(Column_1),AVG(Column_2)")]
+        [InlineData(MY, "AVG(Column_1),AVG(Column_2)")]
+        public void AverageOfSummarizeOutputsKeepsTheFraction(DatabaseType d, string averages)
+        {
+            // A Count or a Sum of an int is still an int on SQL Server, so Average over a
+            // Summarize output must not rely on the "double" the Summarize reports.
+            var sql = Sql(d, "avg", Employees,
+                Node("cnt", "Summarize", "Inputs", new[] { "e" }, "GroupByColumnIndexes", new[] { 1 }, "GroupByFunctions", new string[] { null },
+                    "AggColumnIndexes", new[] { 0, 0 }, "AggFunctions", new[] { "1", "2" }),
+                Node("avg", "Summarize", "Inputs", new[] { "cnt" }, "GroupByColumnIndexes", new int[0], "GroupByFunctions", new string[0],
+                    "AggColumnIndexes", new[] { 1, 2 }, "AggFunctions", new[] { "5", "5" }));
+
+            foreach (var avg in averages.Split(new[] { ",AVG" }, StringSplitOptions.None).Select((a, i) => i == 0 ? a : "AVG" + a))
+            {
+                Assert.Contains(avg + " AS Column_", sql);
+            }
+        }
+
         [Fact]
         public void SummarizeMetadata()
         {

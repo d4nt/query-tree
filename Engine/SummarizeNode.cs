@@ -106,11 +106,14 @@ namespace QueryTree.Engine
             return columnName;
         }
 
-        private static bool IsIntegerType(string columnType)
+        // Types whose SQL Server AVG already keeps the fraction (and cannot overflow like bigint).
+        // Anything else, including the "double" a Summarize reports for its own outputs (a Count
+        // or a Sum of an int is still an int in SQL Server), is averaged as FLOAT.
+        private static bool KeepsFractionInAverage(string columnType)
         {
             switch (columnType.ToUpperInvariant())
             {
-                case "INT": case "INTEGER": case "SMALLINT": case "TINYINT": case "BIGINT": case "MEDIUMINT":
+                case "DECIMAL": case "NUMERIC": case "MONEY": case "SMALLMONEY": case "FLOAT": case "REAL":
                     return true;
                 default:
                     return false;
@@ -132,7 +135,7 @@ namespace QueryTree.Engine
                 case AggregationFunction.Average:
                     // SQL Server's AVG of an integer column is integer division (2.5 -> 2), and
                     // AVG over bigint can overflow; averaging as FLOAT keeps the fraction.
-                    if (DatabaseType == DatabaseType.SQLServer && columnType != null && IsIntegerType(columnType))
+                    if (DatabaseType == DatabaseType.SQLServer && columnType != null && !KeepsFractionInAverage(columnType) && !IsTextType(columnType))
                     {
                         return string.Format("AVG(CAST(Column_{0:D} AS FLOAT))", columnIndex);
                     }

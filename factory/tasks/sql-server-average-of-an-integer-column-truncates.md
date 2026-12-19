@@ -24,3 +24,4 @@ against SQL Server 2022 while checking `fix-engine-median-aggregation`.
 
 - 2026-12-07: created.
 - 2026-12-19: SQL Server `AVG` of an integer-typed column is now `AVG(CAST(col AS FLOAT))` (same cast as the median); other dialects and types unchanged. Unit tests updated; live check outstanding.
+- 2026-12-19 (round 2): answered D1: SQL Server `AVG` now casts to FLOAT for every input type except decimal/numeric/money/smallmoney/float/real and text, so Average over a Summarize output (Count, Sum of an int, reported as `double`) keeps the fraction; new test `AverageOfSummarizeOutputsKeepsTheFraction`. D2 (live SQL Server) still outstanding: no Docker daemon in the scheduled cloud run; needs `docker/live-db-tests.sh` with an INT-column Average assertion, run by the maintainer or a run with Docker.

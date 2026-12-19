@@ -1,6 +1,7 @@
 ---
 title: "SQL Server Average of an integer column truncates"
 status: done
+pr: 74
 branch: task/sql-server-average-of-an-integer-column-truncates
 updated: 2026-12-19
 priority: p2

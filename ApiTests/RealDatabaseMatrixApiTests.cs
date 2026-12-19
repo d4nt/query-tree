@@ -640,6 +640,65 @@ namespace QueryTree.ApiTests
                 Assert.True(Math.Abs(expected[i].Median - rows[i].Median) < 0.01m, $"month {expected[i].Month} median: expected {expected[i].Median}, got {rows[i].Median}");
             }
         }
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_AverageOfIntegerColumn_KeepsTheFraction(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var items = ColumnNames(tables, "order_items");
+
+            // seed: order_items.quantity = ((order_id + k) % 4) + 1 for k in {0, 1}, orders 1..240:
+            // an INT column whose average is 2.5 (SQL Server's AVG of an int would give 2)
+            var plain = Nodes(
+                new JsonObject { ["Id"] = "oi", ["Type"] = "Data Table", ["Table"] = "order_items" },
+                new JsonObject
+                {
+                    ["Id"] = "avg", ["Type"] = "Summarize", ["Inputs"] = new JsonArray("oi"),
+                    ["GroupByColumnIndexes"] = new JsonArray(), ["GroupByFunctions"] = new JsonArray(),
+                    ["AggFunctions"] = new JsonArray("5"), ["AggColumnIndexes"] = new JsonArray(Index(items, "quantity"))
+                });
+            var results = await PreviewAsync(id, plain, "avg");
+            _output.WriteLine(results.ToJsonString());
+            var cell = (JsonArray)results.GetValue<JsonArray>("rows")[0];
+            Assert.True(Math.Abs(Dec(cell[0]) - 2.5m) < 0.001m, $"average quantity: expected 2.5, got {cell[0]}");
+
+            // Average of a Summarize output (a Count, then a Sum of an int): orders 1..7 give 14 rows
+            // over 8 products, so the average count is 1.75
+            foreach (var (agg, aggColumn) in new[] { ("1", "order_id"), ("2", "quantity") })
+            {
+                var chained = Nodes(
+                    new JsonObject { ["Id"] = "oi", ["Type"] = "Data Table", ["Table"] = "order_items" },
+                    new JsonObject
+                    {
+                        ["Id"] = "few", ["Type"] = "Filter", ["Inputs"] = new JsonArray("oi"),
+                        ["FilterColumnIndex"] = Index(items, "order_id"), ["Operator"] = "LessThanOrEqualTo", ["FilterValue1"] = "7"
+                    },
+                    new JsonObject
+                    {
+                        ["Id"] = "per", ["Type"] = "Summarize", ["Inputs"] = new JsonArray("few"),
+                        ["GroupByColumnIndexes"] = new JsonArray(Index(items, "product_id")), ["GroupByFunctions"] = new JsonArray("1"),
+                        ["AggFunctions"] = new JsonArray(agg), ["AggColumnIndexes"] = new JsonArray(Index(items, aggColumn))
+                    },
+                    new JsonObject
+                    {
+                        ["Id"] = "avg", ["Type"] = "Summarize", ["Inputs"] = new JsonArray("per"),
+                        ["GroupByColumnIndexes"] = new JsonArray(), ["GroupByFunctions"] = new JsonArray(),
+                        ["AggFunctions"] = new JsonArray("5"), ["AggColumnIndexes"] = new JsonArray(1)
+                    });
+
+                var rows = Enumerable.Range(1, 7).SelectMany(o => new[] { 0, 1 }.Select(k => (Product: ((o + k) % 8) + 1, Quantity: ((o + k) % 4) + 1))).ToList();
+                var perProduct = rows.GroupBy(r => r.Product).Select(g => agg == "1" ? (decimal)g.Count() : g.Sum(r => r.Quantity)).ToList();
+                var expected = perProduct.Average();
+
+                var chainedResults = await PreviewAsync(id, chained, "avg");
+                _output.WriteLine(chainedResults.ToJsonString());
+                var row = (JsonArray)chainedResults.GetValue<JsonArray>("rows")[0];
+                Assert.True(Math.Abs(Dec(row[0]) - expected) < 0.001m, $"average of per-product {(agg == "1" ? "count" : "sum")}: expected {expected}, got {row[0]}");
+            }
+        }
     }
 
     /// <summary>

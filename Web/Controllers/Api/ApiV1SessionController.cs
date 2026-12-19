@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using QueryTree.Managers;
@@ -8,6 +9,7 @@ using QueryTree.Models;
 namespace QueryTree.Api
 {
     /// <summary>Session + anti-forgery token endpoints for the SPA.</summary>
+    [Tags("Session")]
     public sealed class ApiV1SessionController : ApiV1Controller
     {
         public ApiV1SessionController(
@@ -19,6 +21,7 @@ namespace QueryTree.Api
 
         /// <summary>Current user + organisation, or 401 when signed out.</summary>
         [HttpGet("/api/v1/session")]
+        [ProducesResponseType<SessionDto>(StatusCodes.Status200OK)]
         public IActionResult Session()
         {
             var user = Me;
@@ -37,10 +40,11 @@ namespace QueryTree.Api
         /// </summary>
         [HttpGet("/api/v1/antiforgery")]
         [AllowAnonymous]
+        [ProducesResponseType<AntiforgeryTokenDto>(StatusCodes.Status200OK)]
         public IActionResult Antiforgery(IAntiforgery antiforgery)
         {
             var tokens = antiforgery.GetAndStoreTokens(HttpContext);
-            return Ok(new { token = tokens.RequestToken });
+            return Ok(new AntiforgeryTokenDto(tokens.RequestToken));
         }
     }
 }

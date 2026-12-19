@@ -11,7 +11,7 @@ namespace QueryTree.Managers
     /// <summary>
     /// The emails about a user's own account (confirm your address, reset your password):
     /// the Identity token, the SPA link and the message text in one place. Links are built
-    /// against <paramref name="request"/> so they carry the host and any sub-folder.
+    /// against the request passed to each method so they carry the host and any sub-folder.
     /// </summary>
     public class AccountEmails
     {

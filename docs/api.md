@@ -4,6 +4,29 @@ A versioned JSON API (`/api/v1`) covering the same domain the web app exposes:
 connections, queries, schedules, organisations and invitations. It is designed to
 power a modern SPA frontend, but any HTTP client can use it.
 
+## OpenAPI document
+
+An [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document describing every `/api/v1`
+endpoint is served at **`/api/v1/openapi.json`** (under the sub-folder too, if
+`Customization:BaseUri` is set). Point a client generator or an API explorer at it.
+
+- It is generated from the controllers at runtime (`Microsoft.AspNetCore.OpenApi`,
+  `Web/Api/ApiOpenApi.cs`), so routes, request and response shapes, and status codes can't drift
+  from the code. It also describes the conventions below: the error envelope on every error
+  status, camelCase JSON, the accepted names of enumeration fields, the sign-in cookie, and the
+  `X-XSRF-TOKEN` header that every POST, PUT and DELETE needs (the `cookie` and `antiforgery`
+  security schemes).
+- It is served in the **Development** environment only, unless you set `OpenApi:Enabled` to
+  `true` (or `false` to turn it off in Development); like `/settings` it needs no sign-in.
+- **Which is authoritative**: the OpenAPI document, for what exists and its shapes (paths,
+  methods, fields, status codes). This page explains how to use them: sign-in and anti-forgery
+  flows, access rules, the query definition and examples. If the two disagree about a shape,
+  the document is right and this page needs fixing.
+
+`ApiTests/OpenApiDocumentApiTests.cs` checks that the document lists every controller route, that
+each operation carries the conventions, and that every status the authorisation matrix observes
+is documented.
+
 ## Conventions
 
 - **Base URL**: `/api/v1`
@@ -23,7 +46,7 @@ power a modern SPA frontend, but any HTTP client can use it.
   }
   ```
 
-  `details` is only present for validation errors.
+  `details` is only set for validation errors (otherwise it is absent or `null`).
 
 ### Error codes
 
@@ -84,6 +107,7 @@ with `error.code = "antiforgery"`. No mutating route is exempt (not even `auth/l
 | GET    | `/session`         | Current user, org, permissions     |
 | GET    | `/antiforgery`     | Returns a token + sets the cookie (anonymous) |
 | GET    | `/settings`        | Branding + feature flags (anonymous): `systemName`, `systemLogo`, `extraCss`, `allowAdvancedQuery` |
+| GET    | `/openapi.json`    | The [OpenAPI document](#openapi-document) (anonymous; Development only unless `OpenApi:Enabled`) |
 
 ### Auth (anonymous)
 

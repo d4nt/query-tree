@@ -78,6 +78,8 @@ namespace QueryTree.ApiTests
             // ---------------------------------------------------------- anonymous endpoints
             new("GET", "/api/v1/antiforgery", _ => "/api/v1/antiforgery", NoBody, E(200, 200, 200, 200, 200, 200, 200)),
             new("GET", "/api/v1/settings", _ => "/api/v1/settings", NoBody, E(200, 200, 200, 200, 200, 200, 200)),
+            // The OpenAPI document (mapped in Development, as the tests run): it describes the API, not anyone's data.
+            new("GET", "/api/v1/openapi.json", _ => "/api/v1/openapi.json", NoBody, E(200, 200, 200, 200, 200, 200, 200)),
             new("POST", "/api/v1/auth/login", _ => "/api/v1/auth/login",
                 _ => Json(new { email = "nobody@example.com", password = "wrong", rememberMe = false }),
                 E(400, 400, 400, 400, 400, 400, 400)),

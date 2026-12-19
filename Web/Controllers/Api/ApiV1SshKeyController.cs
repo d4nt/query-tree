@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -18,6 +19,7 @@ namespace QueryTree.Api
     /// The key bytes are stored encrypted via the password manager; the DB row only
     /// keeps metadata.
     /// </summary>
+    [Tags("SSH keys")]
     public sealed class ApiV1SshKeyController : ApiV1Controller
     {
         private readonly IPasswordManager _passwords;
@@ -33,6 +35,7 @@ namespace QueryTree.Api
 
         /// <summary>SSH key files the current user has uploaded.</summary>
         [HttpGet("/api/v1/ssh-keys")]
+        [ProducesResponseType<List<SshKeyDto>>(StatusCodes.Status200OK)]
         public IActionResult List()
         {
             var user = Me;
@@ -40,7 +43,7 @@ namespace QueryTree.Api
             var keys = Db.SshKeyFiles
                 .Where(k => k.CreatedBy.Id == user.Id)
                 .OrderByDescending(k => k.CreatedOn)
-                .Select(k => new { k.Id, k.Filename, k.CreatedOn })
+                .Select(k => new SshKeyDto(k.Id, k.Filename, k.CreatedOn))
                 .ToList();
 
             return Ok(keys);
@@ -52,6 +55,8 @@ namespace QueryTree.Api
         /// files are rejected with a 400 validation error.
         /// </summary>
         [HttpPost("/api/v1/ssh-keys")]
+        [ProducesResponseType<SshKeyCreatedDto>(StatusCodes.Status201Created)]
+        [ApiFileUpload("file")]
         public async Task<IActionResult> Upload()
         {
             var user = Me;
@@ -89,7 +94,7 @@ namespace QueryTree.Api
 
             _passwords.SetSecret(SecretKeys.SshKeyFile(keyFile.Id), Convert.ToBase64String(data));
 
-            return CreatedAtAction(nameof(List), new { }, new { keyFile.Id, keyFile.Filename });
+            return CreatedAtAction(nameof(List), new { }, new SshKeyCreatedDto(keyFile.Id, keyFile.Filename));
         }
 
         private static bool IsValidSshKey(byte[] data)

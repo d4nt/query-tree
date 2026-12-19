@@ -15,6 +15,7 @@ namespace QueryTree.Api
     /// Schedule a query for periodic email delivery (Hangfire-backed).
     /// PUT with frequency "none" removes the schedule.
     /// </summary>
+    [Tags("Schedules")]
     public sealed class ApiV1ScheduleController : ApiV1Controller
     {
         private readonly ScheduleManager _scheduleManager;
@@ -35,6 +36,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/queries/{id:int}/schedule")]
+        [ProducesResponseType<ScheduleDto>(StatusCodes.Status200OK)]
         public IActionResult Get(int id)
         {
             var query = LoadQuery(id, DatabaseAccess.View);
@@ -50,6 +52,8 @@ namespace QueryTree.Api
         /// 422 <c>invalid_definition</c> or 502 <c>upstream_error</c>.
         /// </summary>
         [HttpPost("/api/v1/queries/{id:int}/schedule/test")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ApiErrors(StatusCodes.Status422UnprocessableEntity, StatusCodes.Status502BadGateway)]
         public IActionResult SendTest(int id)
         {
             var query = LoadQuery(id, DatabaseAccess.View);
@@ -74,6 +78,8 @@ namespace QueryTree.Api
         }
 
         [HttpPut("/api/v1/queries/{id:int}/schedule")]
+        [ProducesResponseType<ScheduleDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult Put(int id, [FromBody] ScheduleRequest request)
         {
             var query = LoadQuery(id, DatabaseAccess.BuildReports);

@@ -11,6 +11,10 @@
     <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/d4nt/query-tree</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <!-- XML doc comments become the OpenAPI document's summaries and descriptions (Web/Api/ApiOpenApi.cs);
+         public members need no comment (CS1591), nor every parameter (CS1573). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <!-- The React SPA's sources (and node_modules) live in Client/; only its build output,
          copied into wwwroot/ by `npm run build:deploy`, belongs in the published app. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
@@ -21,6 +25,7 @@
   <ItemGroup>
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />

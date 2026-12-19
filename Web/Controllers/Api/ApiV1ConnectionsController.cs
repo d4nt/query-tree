@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,6 +14,7 @@ namespace QueryTree.Api
     /// <summary>
     /// CRUD + introspection for database connections.
     /// </summary>
+    [Tags("Connections")]
     public sealed class ApiV1ConnectionsController : ApiV1Controller
     {
         private readonly IPasswordManager _passwords;
@@ -32,6 +34,7 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- list
 
         [HttpGet("/api/v1/connections")]
+        [ProducesResponseType<List<ConnectionSummaryDto>>(StatusCodes.Status200OK)]
         public IActionResult List()
         {
             string myId = Me.Id;
@@ -71,6 +74,7 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- detail
 
         [HttpGet("/api/v1/connections/{id:int}")]
+        [ProducesResponseType<ConnectionDto>(StatusCodes.Status200OK)]
         public IActionResult Detail(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.View);
@@ -82,6 +86,7 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- create
 
         [HttpPost("/api/v1/connections")]
+        [ProducesResponseType<ConnectionDto>(StatusCodes.Status201Created)]
         public IActionResult Create([FromBody] ConnectionRequest request)
         {
             if (!TryValidate(request, existing: null, out var valid, out var invalid))
@@ -106,6 +111,7 @@ namespace QueryTree.Api
         // -------------------------------------------------------------------- update
 
         [HttpPut("/api/v1/connections/{id:int}")]
+        [ProducesResponseType<ConnectionDto>(StatusCodes.Status200OK)]
         public IActionResult Update(int id, [FromBody] ConnectionRequest request)
         {
             var connection = LoadConnection(id, DatabaseAccess.Admin);
@@ -126,6 +132,7 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- delete
 
         [HttpDelete("/api/v1/connections/{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult Delete(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.Admin);
@@ -144,6 +151,8 @@ namespace QueryTree.Api
         // ---------------------------------------------------------------------- test
 
         [HttpPost("/api/v1/connections/test")]
+        [ProducesResponseType<ConnectionTestResultDto>(StatusCodes.Status200OK)]
+        [ApiErrors(StatusCodes.Status404NotFound)]
         public IActionResult Test([FromBody] ConnectionRequest request)
         {
             // Editing a saved connection: blank secrets mean "use the stored one".
@@ -202,6 +211,7 @@ namespace QueryTree.Api
         /// the server presents (trust on first use). For a server whose key really changed.
         /// </summary>
         [HttpDelete("/api/v1/connections/{id:int}/ssh-host-key")]
+        [ProducesResponseType<ConnectionDto>(StatusCodes.Status200OK)]
         public IActionResult ResetSshHostKey(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.Admin);
@@ -216,6 +226,7 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- status
 
         [HttpGet("/api/v1/connections/{id:int}/status")]
+        [ProducesResponseType<ConnectionStatusDto>(StatusCodes.Status200OK)]
         public IActionResult Status(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.View);
@@ -227,6 +238,8 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- tables
 
         [HttpGet("/api/v1/connections/{id:int}/tables")]
+        [ProducesResponseType<List<TableDto>>(StatusCodes.Status200OK)]
+        [ApiErrors(StatusCodes.Status502BadGateway)]
         public IActionResult Tables(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.View);

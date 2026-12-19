@@ -1,11 +1,13 @@
 ---
 title: Publish an OpenAPI document for /api/v1
-status: todo
+status: in-progress
 priority: p3
 initiative: api
 phase: 2
 tags: [api, docs]
+branch: task/openapi-document
 created: 2026-11-30
+updated: 2026-12-19
 ---
 
 ## Context
@@ -27,3 +29,4 @@ header) must be described in it, not just the happy-path shapes.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 2, deferred items).
+- 2026-12-19: started on branch `task/openapi-document`.

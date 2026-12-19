@@ -3,13 +3,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <UserSecretsId>aspnet-QueryTree-46E61BB7-4239-4527-BA0C-1B66D664CC58</UserSecretsId>
     <Version>0.0.0</Version>
-    <Authors>D4 Software Ltd</Authors>
-    <Company>D4 Software Ltd</Company>
+    <Authors>Daniel Thompson and QueryTree contributors</Authors>
+    <Company>Daniel Thompson</Company>
     <Description>An ad-hoc reporting web application that works with any Microsoft SQL Server, MySQL or PostgreSQL database.</Description>
-    <Copyright>D4 Software Ltd</Copyright>
-    <PackageProjectUrl>https://github.com/d4software/QueryTree</PackageProjectUrl>
-    <PackageLicenseUrl>https://github.com/d4software/QueryTree/blob/master/LICENSE</PackageLicenseUrl>
-    <RepositoryUrl>https://github.com/d4software/QueryTree/</RepositoryUrl>
+    <Copyright>Copyright (C) 2012-2019 D4 Software Ltd; Copyright (C) 2020-2026 Daniel Thompson; and other QueryTree contributors</Copyright>
+    <PackageProjectUrl>https://github.com/d4nt/query-tree</PackageProjectUrl>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/d4nt/query-tree</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <!-- The React SPA's sources (and node_modules) live in Client/; only its build output,
          copied into wwwroot/ by `npm run build:deploy`, belongs in the published app. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>

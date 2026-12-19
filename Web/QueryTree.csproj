@@ -6,7 +6,7 @@
     <Authors>D4 Software Ltd</Authors>
     <Company>D4 Software Ltd</Company>
     <Description>An ad-hoc reporting web application that works with any Microsoft SQL Server, MySQL or PostgreSQL database.</Description>
-    <Copyright>D4 Software Ltd</Copyright>
+    <Copyright>Copyright (C) 2012-2019 D4 Software Ltd; Copyright (C) 2026 Daniel Thompson</Copyright>
     <PackageProjectUrl>https://github.com/d4software/QueryTree</PackageProjectUrl>
     <PackageLicenseUrl>https://github.com/d4software/QueryTree/blob/master/LICENSE</PackageLicenseUrl>
     <RepositoryUrl>https://github.com/d4software/QueryTree/</RepositoryUrl>

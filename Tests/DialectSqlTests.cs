@@ -451,7 +451,8 @@ namespace QueryTree.Engine.Tests
 
             var groupBy = $"{month},{year},Column_1";
             var others = $"SELECT {month} AS Column_0,{year} AS Column_1,Column_1 AS Column_2,COUNT(*) AS Column_3," +
-                         "SUM(Column_2) AS Column_4,MIN(Column_2) AS Column_5,MAX(Column_2) AS Column_6,AVG(Column_2) AS Column_7,";
+                         "SUM(Column_2) AS Column_4,MIN(Column_2) AS Column_5,MAX(Column_2) AS Column_6," +
+                         (d == SS ? "AVG(CAST(Column_2 AS FLOAT))" : "AVG(Column_2)") + " AS Column_7,";
             string body;
             if (d == PG)
             {
@@ -493,6 +494,26 @@ namespace QueryTree.Engine.Tests
             Assert.Contains(" GROUP BY Column_3", sql);
         }
 
+        [Theory]
+        [InlineData(SS, "AVG(CAST(Column_1 AS FLOAT)),AVG(CAST(Column_2 AS FLOAT))")]
+        [InlineData(PG, "AVG(Column_1),AVG(Column_2)")]
+        [InlineData(MY, "AVG(Column_1),AVG(Column_2)")]
+        public void AverageOfSummarizeOutputsKeepsTheFraction(DatabaseType d, string averages)
+        {
+            // A Count or a Sum of an int is still an int on SQL Server, so Average over a
+            // Summarize output must not rely on the "double" the Summarize reports.
+            var sql = Sql(d, "avg", Employees,
+                Node("cnt", "Summarize", "Inputs", new[] { "e" }, "GroupByColumnIndexes", new[] { 1 }, "GroupByFunctions", new string[] { null },
+                    "AggColumnIndexes", new[] { 0, 0 }, "AggFunctions", new[] { "1", "2" }),
+                Node("avg", "Summarize", "Inputs", new[] { "cnt" }, "GroupByColumnIndexes", new int[0], "GroupByFunctions", new string[0],
+                    "AggColumnIndexes", new[] { 1, 2 }, "AggFunctions", new[] { "5", "5" }));
+
+            foreach (var avg in averages.Split(new[] { ",AVG" }, StringSplitOptions.None).Select((a, i) => i == 0 ? a : "AVG" + a))
+            {
+                Assert.Contains(avg + " AS Column_", sql);
+            }
+        }
+
         [Fact]
         public void SummarizeMetadata()
         {
@@ -521,6 +542,12 @@ namespace QueryTree.Engine.Tests
             Assert.Equal("MIN(Column_4)", summarize.GetAggStr(4, AggregationFunction.Minimum));
             Assert.Equal("MAX(Column_4)", summarize.GetAggStr(4, AggregationFunction.Maximum));
             Assert.Equal("AVG(Column_4)", summarize.GetAggStr(4, AggregationFunction.Average));
+            Assert.Equal("AVG(Column_4)", summarize.GetAggStr(4, AggregationFunction.Average, "int"));
+            // SQL Server only: integer division would truncate (and bigint can overflow).
+            var ss = new SummarizeNode { DatabaseType = DatabaseType.SQLServer };
+            Assert.Equal("AVG(CAST(Column_4 AS FLOAT))", ss.GetAggStr(4, AggregationFunction.Average, "bigint"));
+            Assert.Equal("AVG(Column_4)", ss.GetAggStr(4, AggregationFunction.Average, "decimal"));
+            Assert.Equal("AVG(Column_4)", ss.GetAggStr(4, AggregationFunction.Average));
             // Median needs window columns on SQL Server / MySQL, so only GetQuerySql writes it.
             Assert.Throws<InvalidOperationException>(() => summarize.GetAggStr(4, AggregationFunction.Median));
             Assert.Equal("Column_4", summarize.GetAggStr(4, (AggregationFunction)99));

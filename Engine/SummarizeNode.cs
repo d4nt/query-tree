@@ -106,7 +106,21 @@ namespace QueryTree.Engine
             return columnName;
         }
 
-        public string GetAggStr(int columnIndex, AggregationFunction aggFunction)
+        // Types whose SQL Server AVG already keeps the fraction (and cannot overflow like bigint).
+        // Anything else, including the "double" a Summarize reports for its own outputs (a Count
+        // or a Sum of an int is still an int in SQL Server), is averaged as FLOAT.
+        private static bool KeepsFractionInAverage(string columnType)
+        {
+            switch (columnType.ToUpperInvariant())
+            {
+                case "DECIMAL": case "NUMERIC": case "MONEY": case "SMALLMONEY": case "FLOAT": case "REAL":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public string GetAggStr(int columnIndex, AggregationFunction aggFunction, string columnType = null)
         {
             switch (aggFunction)
             {
@@ -119,6 +133,12 @@ namespace QueryTree.Engine
                 case AggregationFunction.Maximum:
                     return string.Format("MAX(Column_{0:D})", columnIndex);
                 case AggregationFunction.Average:
+                    // SQL Server's AVG of an integer column is integer division (2.5 -> 2), and
+                    // AVG over bigint can overflow; averaging as FLOAT keeps the fraction.
+                    if (DatabaseType == DatabaseType.SQLServer && columnType != null && !KeepsFractionInAverage(columnType) && !IsTextType(columnType))
+                    {
+                        return string.Format("AVG(CAST(Column_{0:D} AS FLOAT))", columnIndex);
+                    }
                     return string.Format("AVG(Column_{0:D})", columnIndex);
                 case AggregationFunction.Median:
                     // Not a plain aggregate on SQL Server or MySQL: it needs window columns
@@ -347,7 +367,9 @@ namespace QueryTree.Engine
                 }
                 else
                 {
-                    aggStr = GetAggStr(columnIndex, aggFunction);
+                    var aggType = aggFunction == AggregationFunction.Average && columnIndex >= 0 && columnIndex < inputColumnTypes.Count
+                        ? inputColumnTypes[columnIndex] : null;
+                    aggStr = GetAggStr(columnIndex, aggFunction, aggType);
                 }
 
                 selectCols.Add(string.Format("{0} AS Column_{1:D}", aggStr, selectCols.Count));

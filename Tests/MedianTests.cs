@@ -75,7 +75,7 @@ namespace QueryTree.Engine.Tests
             else
             {
                 Assert.Contains($"SELECT Column_2 AS Column_0,COUNT(*) AS Column_1,{WindowMedian(d, 0, 0)} AS Column_2,SUM(Column_0) AS Column_3," +
-                    $"{WindowMedian(d, 1, 2)} AS Column_4,AVG(Column_0) AS Column_5 " +
+                    $"{WindowMedian(d, 1, 2)} AS Column_4,{(d == SS ? "AVG(CAST(Column_0 AS FLOAT))" : "AVG(Column_0)")} AS Column_5 " +
                     $"FROM (SELECT node_e.*,{Windows(0, 0, "Column_2")},{Windows(1, 2, "Column_2")} FROM ", sql);
                 Assert.EndsWith(") AS table_m GROUP BY Column_2", Body(d, sql));
             }

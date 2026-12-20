@@ -1,6 +1,7 @@
 // Critical flows (from the Phase 3 plan):
 //   register → connect a database → build a report (wizard + visual builder) → schedule it.
 // Runs against the seeded sample schema in docker/seed/postgres (customers / orders / …).
+import { generateKeyPairSync } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -214,3 +215,82 @@ test('reports are listed on the database and the session survives a fresh login'
   await page.goto(connectionUrl);
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
 });
+
+// Snowflake: no account is needed for the form itself. Nothing here signs in to Snowflake (a
+// wrong passphrase is refused before any connection is tried); the live checks belong to
+// snowflake-real-account-verification-and-docs.
+test('the Snowflake connection form: account fields and key pair sign-in', async ({ page }) => {
+  const passphrase = `e2e-${run}`;
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase },
+  });
+  const keyFile = (name: string, text: string) => ({ name, mimeType: 'application/x-pem-file', buffer: Buffer.from(text) });
+
+  await signIn(page);
+  await page.goto('/databases/new');
+  await page.getByRole('radio', { name: /Snowflake/ }).click();
+
+  // Account-based: no host, port or SSH tunnel.
+  await expect(page.getByLabel('Server host')).toHaveCount(0);
+  await expect(page.getByLabel('Port')).toHaveCount(0);
+  await expect(page.getByText('SSH tunnelling is available for PostgreSQL and MySQL connections')).toBeVisible();
+
+  await page.getByLabel('Connection name').fill('Snowflake Sales');
+  await page.getByLabel('Account identifier').fill('myorg-myaccount.snowflakecomputing.com');
+  await page.getByLabel('Username').fill('svc_reports');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByText('not the host name')).toBeVisible();
+  await expect(page.getByText('Enter the warehouse.')).toBeVisible();
+
+  await page.getByLabel('Account identifier').fill('myorg-myaccount');
+  await page.getByLabel('Warehouse').fill('REPORTING_WH');
+  await page.getByRole('textbox', { name: 'Database', exact: true }).fill('SALES');
+  await page.getByLabel('Schema').fill('PUBLIC');
+  await page.getByLabel('Role').fill('REPORTER');
+
+  // Key pair: the public key is the wrong file; the encrypted private key needs its passphrase.
+  await page.getByRole('radio', { name: 'Key pair' }).click();
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.getByLabel('Private key file').setInputFiles(keyFile('rsa_key.pub', publicKey));
+  await expect(page.getByText('That is a public key')).toBeVisible();
+  await page.getByLabel('Private key file').setInputFiles(keyFile('rsa_key.p8', privateKey));
+  await expect(page.getByText('rsa_key.p8 · sent when you test or save')).toBeVisible();
+  await expect(page.getByText('The key is encrypted: enter its passphrase.')).toBeVisible();
+
+  // A wrong passphrase is refused by the server before it tries to connect, next to the field.
+  await page.getByLabel('Key passphrase').fill('not-the-passphrase');
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByText("The passphrase doesn't open the private key").first()).toBeVisible();
+
+  await page.getByLabel('Key passphrase').fill(passphrase);
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByRole('heading', { name: 'Snowflake Sales' })).toBeVisible();
+  await expect(page.getByText('myorg-myaccount.snowflakecomputing.com').first()).toBeVisible();
+  const snowflakeUrl = new URL(page.url()).pathname;
+
+  // The details name the account settings and the sign-in, never the key.
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await expect(page.getByText('REPORTING_WH')).toBeVisible();
+  await expect(page.getByText('private key stored encrypted')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('PRIVATE KEY');
+
+  // Editing keeps the stored key; switching back to a password needs one.
+  await page.goto(`${snowflakeUrl}/edit`);
+  await expect(page.getByLabel('Account identifier')).toHaveValue('myorg-myaccount');
+  await expect(page.getByLabel('Role')).toHaveValue('REPORTER');
+  await expect(page.getByRole('radio', { name: 'Key pair' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('A key is stored. Choose a file only to replace it.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Password' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Enter the password.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Key pair' }).click();
+  await page.getByLabel('Warehouse').fill('BIG_WH');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('heading', { name: 'Snowflake Sales' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await expect(page.getByText('BIG_WH')).toBeVisible();
+  await expect(page.getByText('private key stored encrypted')).toBeVisible();
+});
+

@@ -5,71 +5,27 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { connectionChanged, qk, useConnection } from '../../lib/queries';
-import type { Connection, ConnectionPayload, ConnectionTestResult, DbType } from '../../lib/types';
+import type { ConnectionTestResult, DbType } from '../../lib/types';
 import { usePageTitle } from '../../state/session';
 import { Topbar } from '../../layout/Shell';
 import { Alert, Badge, Button, ErrorAlert, Field, Input, Loading, Segmented, Select, Toggle, useToast } from '../../components/ui';
 import { IconArrowLeft, IconCheck, IconUpload } from '../../components/icons';
 import { DB_TYPES, dbType } from '../../lib/util';
+import {
+  EMPTY_CONNECTION_FORM,
+  chooseType as withType,
+  connectionPayload,
+  connectionTarget,
+  formFromConnection,
+  isEncryptedPrivateKey,
+  isSnowflake,
+  privateKeyFileProblem,
+  sshSupported,
+  validateConnectionForm,
+} from '../../lib/connectionForm';
+import type { ConnectionFormErrors, ConnectionFormState, EditingConnection } from '../../lib/connectionForm';
 
-interface FormState {
-  type: DbType;
-  name: string;
-  description: string;
-  server: string;
-  port: string;
-  databaseName: string;
-  username: string;
-  password: string;
-  useSsh: boolean;
-  sshServer: string;
-  sshPort: string;
-  sshUsername: string;
-  sshAuth: 'password' | 'key';
-  sshPassword: string;
-  sshKeyId: number | null;
-}
-
-const EMPTY: FormState = {
-  type: 'postgresql',
-  name: '',
-  description: '',
-  server: '',
-  port: '5432',
-  databaseName: '',
-  username: '',
-  password: '',
-  useSsh: false,
-  sshServer: '',
-  sshPort: '22',
-  sshUsername: '',
-  sshAuth: 'password',
-  sshPassword: '',
-  sshKeyId: null,
-};
-
-function fromConnection(c: Connection): FormState {
-  return {
-    type: DB_TYPES.some((t) => t.value === c.type) ? c.type : 'postgresql',
-    name: c.name,
-    description: c.description ?? '',
-    server: c.server,
-    port: String(c.port),
-    databaseName: c.databaseName,
-    username: c.username,
-    password: '',
-    useSsh: c.useSsh,
-    sshServer: c.sshServer ?? '',
-    sshPort: String(c.sshPort ?? 22),
-    sshUsername: c.sshUsername ?? '',
-    sshAuth: c.useSshKey ? 'key' : 'password',
-    sshPassword: '',
-    sshKeyId: c.sshKeyId,
-  };
-}
-
-/** SSH tunnels are supported for PostgreSQL and MySQL connections only (server-side rule). */
-const sshSupported = (type: string) => type !== 'sqlserver';
+type FormState = ConnectionFormState;
 
 export function ConnectionFormPage() {
   const params = useParams();
@@ -84,18 +40,29 @@ export function ConnectionFormPage() {
   const existing = useConnection(isEdit ? editingId! : undefined);
   const keys = useQuery({ queryKey: qk.sshKeys, queryFn: endpoints.sshKeys });
 
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormState>(EMPTY_CONNECTION_FORM);
   const [loaded, setLoaded] = useState(!isEdit);
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
+  const [errors, setErrors] = useState<ConnectionFormErrors>({});
   const [test, setTest] = useState<(ConnectionTestResult & { ms: number; at: string }) | null>(null);
   const portTouched = useRef(isEdit);
 
   useEffect(() => {
     if (existing.data && !loaded) {
-      setForm(fromConnection(existing.data));
+      setForm(formFromConnection(existing.data));
+      // A Snowflake connection has no port of its own: the next type's default applies.
+      portTouched.current = !isSnowflake(existing.data.type);
       setLoaded(true);
     }
   }, [existing.data, loaded]);
+
+  // A server-side field error is about the values sent: editing the form clears it.
+  const resetMutations = useRef<() => void>(() => {});
+  useEffect(() => resetMutations.current(), [form]);
+
+  const editing: EditingConnection | null = existing.data
+    ? { type: existing.data.type, authMethod: existing.data.authMethod, useSsh: existing.data.useSsh, useSshKey: existing.data.useSshKey }
+    : null;
+  const hasStoredKey = editing != null && isSnowflake(editing.type) && editing.authMethod === 'keypair';
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
@@ -104,57 +71,31 @@ export function ConnectionFormPage() {
   };
 
   function chooseType(type: DbType) {
-    setForm((f) => ({
-      ...f,
-      type,
-      // Follow the default port until the user picks their own.
-      port: portTouched.current ? f.port : String(dbType(type).port),
-      useSsh: sshSupported(type) ? f.useSsh : false,
-    }));
+    // The port follows the type's default until the user picks their own.
+    setForm((f) => withType(f, type, portTouched.current));
     setTest(null);
   }
 
   function validate(forSave: boolean): boolean {
-    const e: Partial<Record<keyof FormState, string>> = {};
-    if (forSave && !form.name.trim()) e.name = 'Give the connection a name.';
-    if (!form.server.trim()) e.server = 'Enter the server host.';
-    const port = Number(form.port);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) e.port = 'Enter a port between 1 and 65535.';
-    if (!form.databaseName.trim()) e.databaseName = 'Enter the database name.';
-    if (!form.username.trim()) e.username = 'Enter the username.';
-    if (!isEdit && !form.password) e.password = 'Enter the password.';
-    if (form.useSsh) {
-      if (!form.sshServer.trim()) e.sshServer = 'Enter the SSH server.';
-      const sp = Number(form.sshPort);
-      if (!Number.isInteger(sp) || sp < 1 || sp > 65535) e.sshPort = 'Enter a valid port.';
-      if (!form.sshUsername.trim()) e.sshUsername = 'Enter the SSH username.';
-      if (form.sshAuth === 'key' && form.sshKeyId == null) e.sshKeyId = 'Choose or upload a private key.';
-      const hadPassword = isEdit && existing.data?.useSsh && !existing.data.useSshKey;
-      if (form.sshAuth === 'password' && !form.sshPassword && !hadPassword) e.sshPassword = 'Enter the SSH password.';
-    }
+    const e = validateConnectionForm(form, forSave, editing);
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
-  function payload(): ConnectionPayload {
-    const ssh = form.useSsh && sshSupported(form.type);
-    return {
-      name: form.name.trim(),
-      type: form.type,
-      server: form.server.trim(),
-      port: Number(form.port),
-      username: form.username.trim(),
-      databaseName: form.databaseName.trim(),
-      description: form.description.trim() || null,
-      // On edit, a blank password keeps the stored one.
-      password: form.password || (isEdit ? null : ''),
-      useSsh: ssh,
-      sshServer: ssh ? form.sshServer.trim() : null,
-      sshPort: ssh ? Number(form.sshPort) : null,
-      sshUsername: ssh ? form.sshUsername.trim() : null,
-      sshPassword: ssh && form.sshAuth === 'password' ? form.sshPassword || null : null,
-      sshKeyId: ssh && form.sshAuth === 'key' ? form.sshKeyId : null,
-    };
+  const payload = () => connectionPayload(form, isEdit);
+
+  /** Reads the chosen private key file into the form (its text is sent when testing or saving). */
+  async function choosePrivateKey(file: File) {
+    const text = file.size > 64 * 1024 ? 'x'.repeat(64 * 1024) : await file.text();
+    const problem = privateKeyFileProblem(text);
+    if (problem) {
+      setForm((f) => ({ ...f, privateKey: '', privateKeyFilename: '' }));
+      setErrors((e) => ({ ...e, privateKey: problem }));
+    } else {
+      setForm((f) => ({ ...f, privateKey: text, privateKeyFilename: file.name, privateKeyPassphrase: '' }));
+      setErrors((e) => ({ ...e, privateKey: undefined, privateKeyPassphrase: undefined }));
+    }
+    setTest(null);
   }
 
   const testMutation = useMutation({
@@ -162,7 +103,7 @@ export function ConnectionFormPage() {
       const started = performance.now();
       const { name: _n, ...body } = payload();
       const result = await endpoints.testConnection({ ...body, connectionId: editingId ?? undefined });
-      return { ...result, ms: Math.round(performance.now() - started), at: `${body.server}:${body.port}` };
+      return { ...result, ms: Math.round(performance.now() - started), at: connectionTarget(form) };
     },
     onSuccess: (r) => setTest(r),
     onError: (e) => setTest({ ok: false, error: errorMessage(e, 'Test failed'), ms: 0, at: '' }),
@@ -186,6 +127,11 @@ export function ConnectionFormPage() {
     },
   });
 
+  resetMutations.current = () => {
+    if (save.isError) save.reset();
+    if (testMutation.isError) testMutation.reset();
+  };
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (validate(true)) save.mutate();
@@ -205,6 +151,11 @@ export function ConnectionFormPage() {
 
   const t = dbType(form.type);
   const saveError = save.error instanceof ApiError ? save.error : null;
+  const snowflake = isSnowflake(form.type);
+  // The server's field errors (error.details) show next to their fields as well.
+  const serverError = saveError ?? (testMutation.error instanceof ApiError ? testMutation.error : null);
+  const fieldError = (k: keyof FormState) => errors[k] ?? serverError?.field(k);
+  const keyEncrypted = isEncryptedPrivateKey(form.privateKey);
 
   return (
     <main className="page page-form">
@@ -232,13 +183,23 @@ export function ConnectionFormPage() {
       {test?.ok && (
         <Alert tone="success" title="Connection successful" className="mb-18" action={test.ms ? <Badge tone="success">{test.ms} ms</Badge> : undefined}>
           Reached <span className="mono">{test.at}</span>
-          {form.useSsh && ' over SSH tunnel'} · database <span className="mono">{form.databaseName}</span>. Credentials are encrypted when you save.
+          {form.useSsh && !snowflake && ' over SSH tunnel'} · database <span className="mono">{form.databaseName}</span>
+          {snowflake && form.warehouse.trim() && (
+            <>
+              {' '}· warehouse <span className="mono">{form.warehouse.trim()}</span>
+            </>
+          )}
+          . Credentials are encrypted when you save.
         </Alert>
       )}
       {test && !test.ok && (
         <Alert tone="danger" title="Couldn't connect" className="mb-18">
           <span className="mono">{test.error || 'The database rejected the connection.'}</span>
-          <div style={{ marginTop: 4 }}>Check the host, port, credentials{form.useSsh ? ' and SSH settings' : ''}.</div>
+          <div style={{ marginTop: 4 }}>
+            {snowflake
+              ? `Check the account identifier, user, ${form.authMethod === 'keypair' ? 'private key (and its public key on the Snowflake user)' : 'password'}, warehouse and role.`
+              : `Check the host, port, credentials${form.useSsh ? ' and SSH settings' : ''}.`}
+          </div>
         </Alert>
       )}
       {saveError && <div className="mb-18"><ErrorAlert error={saveError} title="The connection wasn't saved" /></div>}
@@ -259,7 +220,7 @@ export function ConnectionFormPage() {
               <div>
                 <div className={`db-icon ${dt.cls}`}>{dt.short}</div>
                 <div className="t">{dt.label}</div>
-                <div className="d">Default port {dt.port}</div>
+                <div className="d">{isSnowflake(dt.value) ? 'Account identifier' : `Default port ${dt.port}`}</div>
               </div>
             </button>
           ))}
@@ -267,59 +228,180 @@ export function ConnectionFormPage() {
 
         <h2 className="form-section-title">2 · Connection details</h2>
         <div className="select-row">
-          <Field label="Connection name" required error={errors.name} hint="What people will see in the list. Change it anytime.">
-            {(id) => <Input id={id} value={form.name} onChange={(e) => set('name', e.target.value)} invalid={!!errors.name} placeholder="e.g. Sales & Orders" />}
+          <Field label="Connection name" required error={fieldError('name')} hint="What people will see in the list. Change it anytime.">
+            {(id) => <Input id={id} value={form.name} onChange={(e) => set('name', e.target.value)} invalid={!!fieldError('name')} placeholder="e.g. Sales & Orders" />}
           </Field>
           <Field label="Description">
             {(id) => <Input id={id} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Optional — e.g. what it's used for" />}
           </Field>
         </div>
-        <div className="select-row">
-          <Field label="Server host" required error={errors.server}>
-            {(id) => <Input id={id} value={form.server} onChange={(e) => set('server', e.target.value)} invalid={!!errors.server} placeholder="db.example.internal" autoComplete="off" />}
-          </Field>
-          <Field label="Port" required error={errors.port}>
-            {(id) => (
-              <Input
-                id={id}
-                inputMode="numeric"
-                value={form.port}
-                onChange={(e) => {
-                  portTouched.current = true;
-                  set('port', e.target.value.replace(/[^\d]/g, ''));
-                }}
-                invalid={!!errors.port}
+        {snowflake ? (
+          <>
+            <div className="select-row">
+              <Field
+                label="Account identifier"
+                required
+                error={fieldError('account')}
+                hint={<>As in <span className="mono">https://&lt;account&gt;.snowflakecomputing.com</span>, e.g. <span className="mono">myorg-myaccount</span>.</>}
+              >
+                {(id) => <Input id={id} value={form.account} onChange={(e) => set('account', e.target.value)} invalid={!!fieldError('account')} placeholder="myorg-myaccount" autoComplete="off" spellCheck={false} />}
+              </Field>
+              <Field label="Warehouse" required error={fieldError('warehouse')} hint="The virtual warehouse reports run on.">
+                {(id) => <Input id={id} value={form.warehouse} onChange={(e) => set('warehouse', e.target.value)} invalid={!!fieldError('warehouse')} placeholder="REPORTING_WH" autoComplete="off" spellCheck={false} />}
+              </Field>
+            </div>
+            <div className="select-row">
+              <Field label="Database" required error={fieldError('databaseName')}>
+                {(id) => <Input id={id} value={form.databaseName} onChange={(e) => set('databaseName', e.target.value)} invalid={!!fieldError('databaseName')} placeholder="SALES" autoComplete="off" spellCheck={false} />}
+              </Field>
+              <Field label="Schema" required error={fieldError('schema')} hint="Its tables are listed without a schema prefix.">
+                {(id) => <Input id={id} value={form.schema} onChange={(e) => set('schema', e.target.value)} invalid={!!fieldError('schema')} placeholder="PUBLIC" autoComplete="off" spellCheck={false} />}
+              </Field>
+            </div>
+            <div className="select-row">
+              <Field label="Username" required error={fieldError('username')}>
+                {(id) => <Input id={id} value={form.username} onChange={(e) => set('username', e.target.value)} invalid={!!fieldError('username')} autoComplete="off" spellCheck={false} />}
+              </Field>
+              <Field label="Role" error={fieldError('role')} hint="Optional — blank uses the user's default role.">
+                {(id) => <Input id={id} value={form.role} onChange={(e) => set('role', e.target.value)} invalid={!!fieldError('role')} placeholder="REPORTER" autoComplete="off" spellCheck={false} />}
+              </Field>
+            </div>
+            <div className="select-row">
+              <div className="field">
+                <label>Authentication</label>
+                <div>
+                  <Segmented
+                    label="Snowflake authentication"
+                    value={form.authMethod}
+                    onChange={(v) => set('authMethod', v)}
+                    options={[
+                      { value: 'password', label: 'Password' },
+                      { value: 'keypair', label: 'Key pair' },
+                    ]}
+                  />
+                </div>
+                {fieldError('authMethod') ? (
+                  <span className="error" role="alert">{fieldError('authMethod')}</span>
+                ) : (
+                  <span className="hint">Key pair is what Snowflake recommends for service users.</span>
+                )}
+              </div>
+            </div>
+            {form.authMethod === 'keypair' ? (
+              <div className="select-row">
+                <Field
+                  label="Private key file"
+                  required={!hasStoredKey}
+                  error={fieldError('privateKey')}
+                  hint={
+                    form.privateKeyFilename
+                      ? `${form.privateKeyFilename} · sent when you test or save, then stored encrypted.`
+                      : hasStoredKey
+                        ? 'A key is stored. Choose a file only to replace it.'
+                        : <>The RSA private key (<span className="mono">.p8</span>) whose public key is set on the Snowflake user.</>
+                  }
+                >
+                  {(id) => (
+                    <div className="key-row">
+                      <Input
+                        id={`${id}-name`}
+                        readOnly
+                        value={form.privateKeyFilename || (hasStoredKey ? 'Stored key (unchanged)' : '')}
+                        placeholder="No file chosen"
+                        invalid={!!fieldError('privateKey')}
+                        aria-label="Chosen file"
+                      />
+                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                        <IconUpload />
+                        Choose file
+                        <input
+                          id={id}
+                          type="file"
+                          className="sr-only"
+                          accept=".p8,.pem,.key,application/x-pem-file"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void choosePrivateKey(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </Field>
+                <Field
+                  label="Key passphrase"
+                  required={keyEncrypted}
+                  error={fieldError('privateKeyPassphrase')}
+                  hint={
+                    form.privateKey
+                      ? keyEncrypted
+                        ? 'The key is encrypted: enter its passphrase.'
+                        : 'The key is not encrypted: no passphrase needed.'
+                      : hasStoredKey
+                        ? 'Kept with the stored key. Choose the key again to change it.'
+                        : 'Only for an encrypted key.'
+                  }
+                >
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="password"
+                      autoComplete="new-password"
+                      value={form.privateKeyPassphrase}
+                      onChange={(e) => set('privateKeyPassphrase', e.target.value)}
+                      invalid={!!fieldError('privateKeyPassphrase')}
+                      disabled={!form.privateKey || !keyEncrypted}
+                    />
+                  )}
+                </Field>
+              </div>
+            ) : (
+              <PasswordField
+                value={form.password}
+                onChange={(v) => set('password', v)}
+                error={fieldError('password')}
+                keeps={isEdit && editing?.authMethod !== 'keypair'}
               />
             )}
-          </Field>
-        </div>
-        <div className="select-row">
-          <Field label="Database name" required error={errors.databaseName}>
-            {(id) => <Input id={id} value={form.databaseName} onChange={(e) => set('databaseName', e.target.value)} invalid={!!errors.databaseName} autoComplete="off" />}
-          </Field>
-          <Field label="Username" required error={errors.username}>
-            {(id) => <Input id={id} value={form.username} onChange={(e) => set('username', e.target.value)} invalid={!!errors.username} autoComplete="off" />}
-          </Field>
-        </div>
-        <Field
-          label="Password"
-          required={!isEdit}
-          error={errors.password}
-          hint={isEdit ? 'Leave blank to keep the current password.' : 'Encrypted (AES-GCM) before it is stored. Never shown again.'}
-          style={{ maxWidth: 320 }}
-        >
-          {(id) => (
-            <Input
-              id={id}
-              type="password"
-              autoComplete="new-password"
+          </>
+        ) : (
+          <>
+            <div className="select-row">
+              <Field label="Server host" required error={fieldError('server')}>
+                {(id) => <Input id={id} value={form.server} onChange={(e) => set('server', e.target.value)} invalid={!!fieldError('server')} placeholder="db.example.internal" autoComplete="off" />}
+              </Field>
+              <Field label="Port" required error={fieldError('port')}>
+                {(id) => (
+                  <Input
+                    id={id}
+                    inputMode="numeric"
+                    value={form.port}
+                    onChange={(e) => {
+                      portTouched.current = true;
+                      set('port', e.target.value.replace(/[^\d]/g, ''));
+                    }}
+                    invalid={!!fieldError('port')}
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="select-row">
+              <Field label="Database name" required error={fieldError('databaseName')}>
+                {(id) => <Input id={id} value={form.databaseName} onChange={(e) => set('databaseName', e.target.value)} invalid={!!fieldError('databaseName')} autoComplete="off" />}
+              </Field>
+              <Field label="Username" required error={fieldError('username')}>
+                {(id) => <Input id={id} value={form.username} onChange={(e) => set('username', e.target.value)} invalid={!!fieldError('username')} autoComplete="off" />}
+              </Field>
+            </div>
+            <PasswordField
               value={form.password}
-              onChange={(e) => set('password', e.target.value)}
-              invalid={!!errors.password}
-              placeholder={isEdit ? '••••••••  (unchanged)' : ''}
+              onChange={(v) => set('password', v)}
+              error={fieldError('password')}
+              keeps={isEdit && editing?.authMethod !== 'keypair'}
             />
-          )}
-        </Field>
+          </>
+        )}
 
         <h2 className="form-section-title">
           3 · SSH tunnel <Badge>Optional</Badge>
@@ -405,7 +487,7 @@ export function ConnectionFormPage() {
           </>
         ) : (
           <p className="faint" style={{ fontSize: 12.5, marginBottom: 16 }}>
-            SSH tunnelling is available for PostgreSQL and MySQL connections.
+            SSH tunnelling is available for PostgreSQL and MySQL connections{snowflake ? ' (Snowflake is reached over HTTPS)' : ''}.
           </p>
         )}
 
@@ -430,5 +512,30 @@ export function ConnectionFormPage() {
         </div>
       </form>
     </main>
+  );
+}
+
+/** The database password: on edit, blank keeps the stored one (when there is one). */
+function PasswordField({ value, onChange, error, keeps }: { value: string; onChange: (v: string) => void; error?: string; keeps: boolean }) {
+  return (
+    <Field
+      label="Password"
+      required={!keeps}
+      error={error}
+      hint={keeps ? 'Leave blank to keep the current password.' : 'Encrypted (AES-GCM) before it is stored. Never shown again.'}
+      style={{ maxWidth: 320 }}
+    >
+      {(id) => (
+        <Input
+          id={id}
+          type="password"
+          autoComplete="new-password"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          invalid={!!error}
+          placeholder={keeps ? '••••••••  (unchanged)' : ''}
+        />
+      )}
+    </Field>
   );
 }

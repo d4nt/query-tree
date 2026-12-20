@@ -6,6 +6,7 @@ initiative: engine-review
 phase: 4
 tags: [engine, builder]
 branch: task/cross-join-support
+pr: 77
 created: 2026-11-30
 updated: 2026-12-20
 ---
@@ -35,3 +36,4 @@ engine should emit a true `CROSS JOIN` with no columns, then expose it in the bu
   `joinUsesColumns`) and leaves the column settings in place, so the saved shape is unchanged and
   `SchemaVersion` stays as it is. Not run against live databases (no Docker in this environment):
   the real-database matrix has no Cross case yet.
+- 2026-12-20: PR #77 opened; evidence posted.

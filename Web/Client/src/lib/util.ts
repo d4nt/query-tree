@@ -134,6 +134,8 @@ export const DB_TYPES: { value: DbType; label: string; short: string; dialect: s
   { value: 'sqlserver', label: 'Microsoft SQL Server', short: 'MSSQL', dialect: 'MSSQL', port: 1433, cls: 'db-mssql' },
   { value: 'postgresql', label: 'PostgreSQL', short: 'PG', dialect: 'PostgreSQL', port: 5432, cls: 'db-pg' },
   { value: 'mysql', label: 'MySQL', short: 'MY', dialect: 'MySQL', port: 3306, cls: 'db-mysql' },
+  // No host/port of its own: the account identifier names <account>.snowflakecomputing.com:443.
+  { value: 'snowflake', label: 'Snowflake', short: 'SF', dialect: 'Snowflake', port: 443, cls: 'db-snowflake' },
 ];
 
 export function dbType(value: string) {

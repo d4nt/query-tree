@@ -24,7 +24,10 @@ export interface AppSettings {
   allowAdvancedQuery: boolean;
 }
 
-export type DbType = 'sqlserver' | 'postgresql' | 'mysql';
+export type DbType = 'sqlserver' | 'postgresql' | 'mysql' | 'snowflake';
+
+/** How QueryTree signs in to a database: a password, or (Snowflake only) an RSA key pair. */
+export type AuthMethod = 'password' | 'keypair';
 
 export interface ConnectionPermissions {
   canModifyQuery: boolean;
@@ -52,6 +55,13 @@ export interface ConnectionSummary {
 }
 
 export interface Connection extends ConnectionSummary {
+  /** Snowflake only (null otherwise): the account identifier, e.g. "myorg-myaccount". */
+  account: string | null;
+  warehouse: string | null;
+  schema: string | null;
+  /** Snowflake only, optional: null means the user's default role. */
+  role: string | null;
+  authMethod: AuthMethod;
   useSshKey: boolean;
   sshServer: string | null;
   sshPort: number | null;
@@ -71,6 +81,16 @@ export interface ConnectionPayload {
   databaseName: string;
   description?: string | null;
   password?: string | null;
+  /** Snowflake fields (ignored for the other types). */
+  account?: string | null;
+  warehouse?: string | null;
+  schema?: string | null;
+  role?: string | null;
+  authMethod?: AuthMethod;
+  /** Key pair: the text of the private key file (write-only; null keeps the stored key). */
+  privateKey?: string | null;
+  /** Key pair: the passphrase of an encrypted private key (sent with a new key only). */
+  privateKeyPassphrase?: string | null;
   useSsh: boolean;
   sshServer?: string | null;
   sshPort?: number | null;

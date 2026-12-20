@@ -382,15 +382,36 @@ function DetailsTab({ connection: c }: { connection: Connection }) {
       <div className="card card-pad">
         <h3 style={{ marginBottom: 14 }}>Connection</h3>
         <KV
-          items={[
-            ['Type', t.label],
-            ['Server', <span className="mono">{c.server}</span>],
-            ['Port', c.port],
-            ['Database', <span className="mono">{c.databaseName}</span>],
-            ['Username', <span className="mono">{c.username}</span>],
-            ['Password', <span className="faint">Stored encrypted · never shown</span>],
-            ['Description', c.description || <span className="faint">—</span>],
-          ]}
+          items={
+            c.type === 'snowflake'
+              ? [
+                  ['Type', t.label],
+                  ['Account', <span className="mono">{c.account}</span>],
+                  ['Warehouse', <span className="mono">{c.warehouse}</span>],
+                  ['Database', <span className="mono">{c.databaseName}</span>],
+                  ['Schema', <span className="mono">{c.schema}</span>],
+                  ['Role', c.role ? <span className="mono">{c.role}</span> : <span className="faint">User's default role</span>],
+                  ['Username', <span className="mono">{c.username}</span>],
+                  [
+                    'Authentication',
+                    c.authMethod === 'keypair' ? (
+                      <span>Key pair <span className="faint">· private key stored encrypted · never shown</span></span>
+                    ) : (
+                      <span>Password <span className="faint">· stored encrypted · never shown</span></span>
+                    ),
+                  ],
+                  ['Description', c.description || <span className="faint">—</span>],
+                ]
+              : [
+                  ['Type', t.label],
+                  ['Server', <span className="mono">{c.server}</span>],
+                  ['Port', c.port],
+                  ['Database', <span className="mono">{c.databaseName}</span>],
+                  ['Username', <span className="mono">{c.username}</span>],
+                  ['Password', <span className="faint">Stored encrypted · never shown</span>],
+                  ['Description', c.description || <span className="faint">—</span>],
+                ]
+          }
         />
       </div>
       <div className="card card-pad">

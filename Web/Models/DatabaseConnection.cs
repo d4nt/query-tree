@@ -77,6 +77,14 @@ namespace QueryTree.Models
         /// <summary>Snowflake only, optional: the role the session uses (null: the user's default role).</summary>
         public string Role { get; set; }
 
+        /// <summary>
+        /// How QueryTree signs in: a password (every type), or for Snowflake a key pair. The
+        /// password, private key and passphrase are secrets in the <c>IPasswordManager</c>
+        /// (<c>SecretKeys</c>), never columns here.
+        /// </summary>
+        [Display(Name = "Authentication")]
+        public DatabaseAuthMethod AuthMethod { get; set; }
+
         [DataType(DataType.MultilineText)]
         public string Description { get; set; }
 

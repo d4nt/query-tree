@@ -115,8 +115,8 @@ use it when QueryTree is reachable through the proxy alone.
 
 ## Stored secrets
 
-QueryTree stores the passwords of the databases you connect, SSH passwords and uploaded SSH private
-keys. The built-in password manager encrypts each one with AES-GCM and keeps it in the `Secrets`
+QueryTree stores the passwords of the databases you connect, SSH passwords, uploaded SSH private
+keys and the private keys (and passphrases) of Snowflake connections that sign in with a key pair. The built-in password manager encrypts each one with AES-GCM and keeps it in the `Secrets`
 table; see [Building a password manager](password-manager.md) for the format and for storing them
 elsewhere.
 
@@ -130,12 +130,13 @@ elsewhere.
   backups that hold both as you would the passwords themselves.
 - **The API never returns a stored secret.** Connection responses include the server, user name
   and SSH settings, but never a password or key. To change a password you type a new one; leaving
-  it blank keeps the stored one. Uploaded SSH keys are listed by file name only.
+  it blank keeps the stored one. Uploaded SSH keys are listed by file name only; a Snowflake
+  private key isn't listed at all (the connection only says it signs in with a key pair).
 - **Logs never include a secret.** Connection errors are logged and shown with the database
   driver's message, which names the user but not the password.
 
 The ApiTests check the last two points: `ApiTests/SecretsApiTests.cs` stores a password, an SSH
-password and an SSH key, calls every API endpoint, and fails if any of them (or the key file, the
+password, an SSH key and a Snowflake private key and passphrase, calls every API endpoint, and fails if any of them (or the key file, the
 encrypted values, a password hash or a security stamp) appears in a response or in the log.
 
 ## SSH host keys

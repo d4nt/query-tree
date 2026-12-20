@@ -5,6 +5,7 @@
 - [Building reports](reports.md): the guided wizard, the report page and Excel export
 - [The visual node builder](advanced.md)
 - [Auto-join and the database model](autojoin.md)
+- [Connecting Snowflake](snowflake.md): account fields and key pair sign-in
 - [Scheduling reports](scheduling.md)
 - [Sharing databases and reports](sharing.md)
 - [Team management](teams.md)

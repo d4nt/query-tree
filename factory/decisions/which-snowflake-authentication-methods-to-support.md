@@ -1,6 +1,6 @@
 ---
 title: "Which Snowflake authentication methods to support"
-status: decided
+status: implemented
 tasks: [snowflake-authentication-and-connection-form]
 created: 2026-12-17
 decided: 2026-12-20
@@ -32,3 +32,10 @@ Option 1, **password + key pair**, chosen by the maintainer on 2026-12-20, as re
 legacy password accounts and the key-pair service-user setup Snowflake recommends, and reuses the SSH
 key upload/storage pattern (private key and optional passphrase stored through `IPasswordManager`).
 OAuth is out of scope; it becomes a follow-up task only if requested.
+
+## Consequences
+
+Implemented by `snowflake-authentication-and-connection-form` (2026-12-20): `authMethod`
+`password` | `keypair` on Snowflake connections; the private key (PEM) and optional passphrase are
+per-connection secrets in the password manager, sent write-only with the connection request
+rather than through the SSH key upload route (a Snowflake key belongs to one Snowflake user).

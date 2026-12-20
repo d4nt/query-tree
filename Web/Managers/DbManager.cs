@@ -676,13 +676,18 @@ namespace QueryTree.Managers
         /// <summary>Opens the connection's database (over SSH if configured) and runs <paramref name="action"/>. Virtual for tests.</summary>
         public virtual bool TryUseDbConnection(DatabaseConnection connection, Action<DbConnection> action, out string error)
         {
-            string password = _passwordManager.GetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
+            // A Snowflake key pair connection signs in with its stored private key, not a password.
+            var snowflake = SnowflakeSettings.From(connection);
+            bool keyPair = snowflake != null && connection.AuthMethod == DatabaseAuthMethod.KeyPair;
+            if (keyPair)
+                snowflake = snowflake with { KeyPair = SnowflakeKeyPair.Load(_passwordManager, connection.DatabaseConnectionID) };
+            string password = keyPair ? null : _passwordManager.GetSecret(SecretKeys.DatabasePassword(connection.DatabaseConnectionID));
             SshProxyCredentials credentials = null;
             if (connection.UseSsh)
                 credentials = new SshProxyCredentials(_passwordManager, connection);
             bool ok = TryUseDbConnection(connection.Type, connection.Server, connection.Port, connection.UseSsh, connection.SshServer, connection.SshPort, credentials,
                 connection.SshHostKeyFingerprint, connection.Username, password, connection.DatabaseName, action, out error, out string hostKeyFingerprint,
-                SnowflakeSettings.From(connection));
+                snowflake);
 
             // Trust on first use: the tunnel accepted the key its server presented, so the
             // connection trusts that key from now on (even if the database step then failed).
@@ -1091,7 +1096,10 @@ namespace QueryTree.Managers
         /// The provider connection string. Snowflake's names its account, warehouse, schema and
         /// role (<paramref name="snowflake"/>; <paramref name="server"/> and <paramref name="port"/>
         /// are unused) and never the password: <see cref="Create"/> hands that to the driver as a
-        /// <see cref="System.Security.SecureString"/>.
+        /// <see cref="System.Security.SecureString"/>. With a key pair
+        /// (<see cref="SnowflakeSettings.KeyPair"/>) it selects the driver's <c>snowflake_jwt</c>
+        /// authenticator and carries the private key and passphrase, which the driver only takes
+        /// from the connection string (it masks both in its own logs); QueryTree never logs it.
         /// </summary>
         public string ConnectionString(DatabaseType type, string server, int port, string username, string password, string databaseName, SnowflakeSettings snowflake = null)
         {
@@ -1107,6 +1115,14 @@ namespace QueryTree.Managers
                         if (!string.IsNullOrWhiteSpace(snowflake?.Schema)) builder["schema"] = snowflake.Schema;
                         if (!string.IsNullOrWhiteSpace(snowflake?.Warehouse)) builder["warehouse"] = snowflake.Warehouse;
                         if (!string.IsNullOrWhiteSpace(snowflake?.Role)) builder["role"] = snowflake.Role;
+                        if (snowflake?.KeyPair is { } keyPair)
+                        {
+                            // The builder quotes the values; the driver's parser reads them back
+                            // whole ('=' and newlines included: SnowflakeConnectionApiTests).
+                            builder["authenticator"] = "snowflake_jwt";
+                            builder["private_key"] = keyPair.PrivateKey ?? "";
+                            if (keyPair.Passphrase != null) builder["private_key_pwd"] = keyPair.Passphrase;
+                        }
                         return builder.ConnectionString;
                     }
                 case DatabaseType.MySQL:
@@ -1150,10 +1166,10 @@ namespace QueryTree.Managers
             switch (type)
             {
                 case DatabaseType.Snowflake:
-                    return new SnowflakeDbConnection(connectionString)
-                    {
-                        Password = new System.Net.NetworkCredential("", password ?? "").SecurePassword
-                    };
+                    var snowflakeConnection = new SnowflakeDbConnection(connectionString);
+                    if (snowflake?.KeyPair == null)
+                        snowflakeConnection.Password = new System.Net.NetworkCredential("", password ?? "").SecurePassword;
+                    return snowflakeConnection;
                 case DatabaseType.MySQL: return new MySqlConnection(connectionString);
                 case DatabaseType.PostgreSQL: return new NpgsqlConnection(connectionString);
                 case DatabaseType.SQLServer: return new SqlConnection(connectionString);
@@ -1165,9 +1181,13 @@ namespace QueryTree.Managers
     /// <summary>
     /// What a Snowflake connection needs besides user, password and database (Snowflake has no
     /// host/port: the account identifier names the endpoint). Role is optional.
+    /// <see cref="KeyPair"/>: key pair authentication (null: the password).
     /// </summary>
     public sealed record SnowflakeSettings(string Account, string Warehouse, string Schema, string Role)
     {
+        /// <summary>The private key (and passphrase) to sign in with instead of a password; null for password sign-in.</summary>
+        public SnowflakeKeyPair KeyPair { get; init; }
+
         /// <summary>The settings stored on <paramref name="connection"/>; null unless it is a Snowflake one.</summary>
         public static SnowflakeSettings From(DatabaseConnection connection) =>
             connection?.Type == DatabaseType.Snowflake

@@ -30,7 +30,7 @@ namespace QueryTree.ApiTests
         private static readonly HashSet<string> ForbiddenProperties = new(StringComparer.OrdinalIgnoreCase)
         {
             "password", "sshPassword", "passwordHash", "securityStamp", "concurrencyStamp",
-            "secret", "secretData", "sshKey", "privateKey", "keyData",
+            "secret", "secretData", "sshKey", "privateKey", "keyData", "privateKeyPassphrase", "passphrase",
         };
 
         // ------------------------------------------------------------------ every endpoint
@@ -65,7 +65,8 @@ namespace QueryTree.ApiTests
 
         /// <summary>
         /// Gives the world's database a stored password and an SSH tunnel with a stored password
-        /// and an uploaded key, and returns every string that must never be sent back.
+        /// and an uploaded key (and, as if it had been a Snowflake key pair connection, a stored
+        /// private key and passphrase), and returns every string that must never be sent back.
         /// </summary>
         private static Dictionary<string, string> SeedSecrets(SecurityHarness harness, SecurityWorld world)
         {
@@ -75,6 +76,7 @@ namespace QueryTree.ApiTests
             string sshPassword = $"ssh-pw-{Guid.NewGuid():N}";
             string pem = NewPrivateKeyPem();
             string keyBase64 = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(pem));
+            string snowflakeKey = NewEncryptedPkcs8Pem(SnowflakePassphrase);
 
             int keyId = factory.WithDb(db =>
             {
@@ -98,6 +100,8 @@ namespace QueryTree.ApiTests
                 passwords.SetSecret(SecretKeys.DatabasePassword(world.ConnectionId), dbPassword);
                 passwords.SetSecret(SecretKeys.SshPassword(world.ConnectionId), sshPassword);
                 passwords.SetSecret(SecretKeys.SshKeyFile(keyId), keyBase64);
+                passwords.SetSecret(SecretKeys.SnowflakePrivateKey(world.ConnectionId), snowflakeKey);
+                passwords.SetSecret(SecretKeys.SnowflakePrivateKeyPassphrase(world.ConnectionId), SnowflakePassphrase);
             }
 
             var forbidden = new Dictionary<string, string>
@@ -106,6 +110,8 @@ namespace QueryTree.ApiTests
                 ["SSH password"] = sshPassword,
                 ["SSH key (Base64)"] = keyBase64,
                 ["SSH key (PEM body)"] = PemBodyLine(pem),
+                ["Snowflake private key (PEM body)"] = PemBodyLine(snowflakeKey),
+                ["Snowflake key passphrase"] = SnowflakePassphrase,
                 ["key file"] = Convert.ToBase64String(System.IO.File.ReadAllBytes(System.IO.Path.Combine(factory.WorkDir, "test.key"))),
             };
             AddStoredCredentials(factory, forbidden, member.Id, harness.User(Persona.Admin).Id);
@@ -128,8 +134,17 @@ namespace QueryTree.ApiTests
             string token = await TestingAuth.LoginAsync(client, factory, user);
 
             string pem = NewPrivateKeyPem();
+            string snowflakeKey = NewEncryptedPkcs8Pem(SnowflakePassphrase);
+            string newSnowflakeKey = NewEncryptedPkcs8Pem("second-" + SnowflakePassphrase);
+            string testedSnowflakeKey = NewEncryptedPkcs8Pem("tested-" + SnowflakePassphrase);
             var forbidden = new Dictionary<string, string>
             {
+                ["Snowflake private key (PEM body)"] = PemBodyLine(snowflakeKey),
+                ["new Snowflake private key (PEM body)"] = PemBodyLine(newSnowflakeKey),
+                ["tested Snowflake private key (PEM body)"] = PemBodyLine(testedSnowflakeKey),
+                ["Snowflake key passphrase"] = SnowflakePassphrase,
+                ["new Snowflake key passphrase"] = "second-" + SnowflakePassphrase,
+                ["tested Snowflake key passphrase"] = "tested-" + SnowflakePassphrase,
                 ["database password"] = $"db-pw-{Guid.NewGuid():N}",
                 ["SSH password"] = $"ssh-pw-{Guid.NewGuid():N}",
                 ["new database password"] = $"db-pw2-{Guid.NewGuid():N}",
@@ -182,6 +197,42 @@ namespace QueryTree.ApiTests
             await Send(HttpMethod.Post, "/api/v1/connections/test", JsonContent.Create(Body(null, connectionId: byPassword)));
             await Send(HttpMethod.Post, "/api/v1/connections/test", JsonContent.Create(Body(null, sshKeyId: keyId, connectionId: byKey)));
             await Send(HttpMethod.Post, "/api/v1/connections/test", JsonContent.Create(Body(forbidden["tested database password"], forbidden["SSH password"])));
+
+            // Snowflake with a key pair: create, replace the key, and test and check the status with
+            // the stored key (given a wrong passphrase first, so the driver fails on it before any
+            // network) and with one typed in.
+            object SnowflakeBody(string privateKey, string passphrase, int? connectionId = null) => new
+            {
+                connectionId, name = "Secret Snowflake", type = "snowflake", account = "qt-secrets-test", warehouse = "WH",
+                databaseName = "SALES", schema = "PUBLIC", username = "svc", useSsh = false,
+                authMethod = "keypair", privateKey, privateKeyPassphrase = passphrase,
+            };
+            var createSnowflake = await Send(HttpMethod.Post, "/api/v1/connections", JsonContent.Create(SnowflakeBody(snowflakeKey, SnowflakePassphrase)));
+            Assert.Equal(System.Net.HttpStatusCode.Created, createSnowflake.StatusCode);
+            int byKeyPair = (await createSnowflake.Content.ReadFromJsonAsync<JsonObject>()).GetValue<int>("id");
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/v1/connections/{byKeyPair}",
+                JsonContent.Create(SnowflakeBody(newSnowflakeKey, "second-" + SnowflakePassphrase)))).StatusCode);
+            // A rejected key (wrong passphrase) is refused without quoting either.
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/v1/connections/{byKeyPair}",
+                JsonContent.Create(SnowflakeBody(snowflakeKey, "second-" + SnowflakePassphrase)))).StatusCode);
+            using (var scope = factory.Services.CreateScope())
+            {
+                var passwords = scope.ServiceProvider.GetRequiredService<IPasswordManager>();
+                Assert.Equal(newSnowflakeKey, passwords.GetSecret(SecretKeys.SnowflakePrivateKey(byKeyPair)));
+                Assert.Equal("second-" + SnowflakePassphrase, passwords.GetSecret(SecretKeys.SnowflakePrivateKeyPassphrase(byKeyPair)));
+                passwords.SetSecret(SecretKeys.SnowflakePrivateKeyPassphrase(byKeyPair), "tested-" + SnowflakePassphrase);
+            }
+            var storedKeyTest = await Send(HttpMethod.Post, "/api/v1/connections/test", JsonContent.Create(SnowflakeBody(null, null, byKeyPair)));
+            var storedKeyResult = await storedKeyTest.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.False(storedKeyResult.GetValue<bool>("ok"));
+            // The driver got the stored key and passphrase (and couldn't open the key with it).
+            Assert.Contains("private key", storedKeyResult.GetValue<string>("error"), StringComparison.OrdinalIgnoreCase);
+            // A key typed in that the API refuses (it is checked before any connection is tried; a
+            // valid one would reach out to Snowflake, which these tests never do).
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/api/v1/connections/test",
+                JsonContent.Create(SnowflakeBody(testedSnowflakeKey, SnowflakePassphrase)))).StatusCode);
+            await Send(HttpMethod.Get, $"/api/v1/connections/{byKeyPair}");
+            await Send(HttpMethod.Get, $"/api/v1/connections/{byKeyPair}/status");
 
             await Send(HttpMethod.Get, "/api/v1/connections");
             await Send(HttpMethod.Get, $"/api/v1/connections/{byPassword}");
@@ -301,12 +352,29 @@ namespace QueryTree.ApiTests
             return problems;
         }
 
+        /// <summary>
+        /// Every property name in <paramref name="node"/>, except the keys of an error envelope's
+        /// <c>details</c>: those name the request fields at fault (e.g. <c>privateKeyPassphrase</c>),
+        /// and their messages are still checked for secret values above.
+        /// </summary>
         private static IEnumerable<string> PropertyNames(JsonNode node) => node switch
         {
-            JsonObject obj => obj.SelectMany(p => new[] { p.Key }.Concat(p.Value == null ? Enumerable.Empty<string>() : PropertyNames(p.Value))),
+            JsonObject obj => obj.SelectMany(p => new[] { p.Key }.Concat(
+                p.Value == null || (p.Key == "details" && obj.ContainsKey("code") && obj.ContainsKey("message"))
+                    ? Enumerable.Empty<string>()
+                    : PropertyNames(p.Value))),
             JsonArray arr => arr.Where(e => e != null).SelectMany(PropertyNames),
             _ => Enumerable.Empty<string>(),
         };
+
+        private const string SnowflakePassphrase = "sf-key-passphrase;=\"x'";
+
+        private static string NewEncryptedPkcs8Pem(string passphrase)
+        {
+            using var rsa = RSA.Create(2048);
+            return rsa.ExportEncryptedPkcs8PrivateKeyPem(passphrase,
+                new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000)) + "\n";
+        }
 
         private static string NewPrivateKeyPem()
         {

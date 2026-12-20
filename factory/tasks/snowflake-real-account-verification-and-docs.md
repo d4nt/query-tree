@@ -25,6 +25,7 @@ Summarise by month/year. Docs: README features, connection docs, `docs/dev.md`, 
 - [ ] Lateral column alias resolution verified: Summarize reuses `Column_n` as both input column and output alias (`SummarizeNode.GetQuerySql`), correct only if Snowflake resolves the FROM column ahead of an earlier select-list alias; fix the Engine if not
 - [ ] Wizard, builder, report page, Excel export and scheduled email verified on a Snowflake connection
 - [ ] Live checks of the driver slice: **Test connection** (right and wrong password), introspection on a real account (`INFORMATION_SCHEMA.COLUMNS` order, `SHOW PRIMARY KEYS` / `SHOW IMPORTED KEYS IN DATABASE` column names, `CURRENT_SCHEMA()` display names) and filter values bound as driver parameters `1..N` for `:1..:N`
+- [ ] Live **Test connection** and a report run with key pair sign-in (encrypted and unencrypted key) as well as a password
 - [ ] Docs: README features, connection docs, `docs/dev.md` (how to run the live tests)
 
 ## Notes
@@ -32,3 +33,4 @@ Summarise by month/year. Docs: README features, connection docs, `docs/dev.md`, 
 - 2026-12-17: split out of `snowflake-support`. Needs a Snowflake account and CI secrets from the maintainer.
 - 2026-12-17: follow-ups from PR #69 (Engine dialect) added as criteria: live SQL checks and lateral alias resolution.
 - 2026-12-17: follow-up from `snowflake-connection-model-driver-introspection-and-api`: its driver, introspection and parameter binding were only tested offline; live checks added as a criterion.
+- 2026-12-20: follow-up from `snowflake-authentication-and-connection-form`: key pair sign-in was only tested offline (the driver signs its login JWT); live check added as a criterion. `docs/snowflake.md` exists to extend.

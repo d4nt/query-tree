@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,6 +16,7 @@ namespace QueryTree.Api
     /// read-only; everyone else has an explicit admin / reportBuilder / reportViewer row,
     /// which may still be a pending invitation for an unregistered email address.
     /// </summary>
+    [Tags("Connection access")]
     public sealed class ApiV1ConnectionUsersController : ApiV1Controller
     {
         private readonly IOrganisationInviteManager _inviteManager;
@@ -32,6 +34,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/connections/{id:int}/users")]
+        [ProducesResponseType<List<ConnectionUserDto>>(StatusCodes.Status200OK)]
         public IActionResult List(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.Admin);
@@ -70,6 +73,8 @@ namespace QueryTree.Api
         /// pending invitation (and an email with a sign-up link).
         /// </summary>
         [HttpPut("/api/v1/connections/{id:int}/users")]
+        [ProducesResponseType<EmailSentDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult Upsert(int id, [FromBody] ConnectionUserRequest request)
         {
             var user = Me;
@@ -93,10 +98,11 @@ namespace QueryTree.Api
             bool registered = change.Account != null;
             var url = SpaUrl(registered ? SpaLinks.Connection(id) : SpaLinks.Register(email));
             bool emailSent = _inviteManager.TrySendInviteEmail(user.Email!, email, registered, url);
-            return Ok(new { emailSent });
+            return Ok(new EmailSentDto(emailSent));
         }
 
         [HttpDelete("/api/v1/connections/{id:int}/users/{email}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult Remove(int id, string email)
         {
             var connection = LoadConnection(id, DatabaseAccess.Admin);

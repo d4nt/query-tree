@@ -290,7 +290,10 @@ namespace QueryTree.ApiTests
                 if (headers.Contains(value, StringComparison.Ordinal)) problems.Add($"{where}: a header contains the {what}");
             }
 
-            if (response.Content.Headers.ContentType?.MediaType == "application/json" && body.Length > 0)
+            // The OpenAPI document names the request properties (password, sshPassword, ...) by design:
+            // it is checked for the secret values above, not for property names.
+            bool isOpenApiDocument = response.RequestMessage?.RequestUri?.AbsolutePath == QueryTree.Api.ApiOpenApi.DocumentPath;
+            if (response.Content.Headers.ContentType?.MediaType == "application/json" && body.Length > 0 && !isOpenApiDocument)
             {
                 foreach (var name in PropertyNames(JsonNode.Parse(body)).Where(ForbiddenProperties.Contains).Distinct())
                     problems.Add($"{where}: the body has a \"{name}\" property");

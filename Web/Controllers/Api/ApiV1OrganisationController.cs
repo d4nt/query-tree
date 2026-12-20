@@ -15,6 +15,7 @@ namespace QueryTree.Api
     /// Organisation membership implies
     /// admin rights; per-database access is granted via UserDatabaseConnection rows.
     /// </summary>
+    [Tags("Organisation")]
     public sealed class ApiV1OrganisationController : ApiV1Controller
     {
         private readonly IOrganisationInviteManager _inviteManager;
@@ -32,6 +33,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/organisation")]
+        [ProducesResponseType<OrganisationDetailDto>(StatusCodes.Status200OK)]
         public IActionResult Detail()
         {
             var user = Me;
@@ -47,6 +49,8 @@ namespace QueryTree.Api
 
         /// <summary>Rename the caller's organisation (every organisation member is an admin of it).</summary>
         [HttpPut("/api/v1/organisation")]
+        [ProducesResponseType<OrganisationDetailDto>(StatusCodes.Status200OK)]
+        [ApiErrors(StatusCodes.Status404NotFound)]
         public IActionResult Update([FromBody] OrganisationUpdateRequest request)
         {
             var user = Me;
@@ -64,6 +68,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/organisation/members")]
+        [ProducesResponseType<List<MemberDto>>(StatusCodes.Status200OK)]
         public IActionResult Members()
         {
             var user = Me;
@@ -142,6 +147,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/organisation/invites")]
+        [ProducesResponseType<EmailSentDto>(StatusCodes.Status201Created)]
         public IActionResult Invite([FromBody] InviteRequest request)
         {
             var user = Me;
@@ -180,10 +186,11 @@ namespace QueryTree.Api
             // The invitation is saved either way; a mail failure is reported, not fatal.
             bool emailSent = _inviteManager.TrySendInviteEmail(user.Email!, inviteEmail, registered, inviteUrl);
 
-            return StatusCode(StatusCodes.Status201Created, new { emailSent });
+            return StatusCode(StatusCodes.Status201Created, new EmailSentDto(emailSent));
         }
 
         [HttpPut("/api/v1/organisation/members/{email}")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
         public IActionResult UpdateMember(string email, [FromBody] InviteRequest request)
         {
             var user = Me;
@@ -220,6 +227,7 @@ namespace QueryTree.Api
         }
 
         [HttpDelete("/api/v1/organisation/members/{email}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult RemoveMember(string email)
         {
             var user = Me;

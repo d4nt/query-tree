@@ -11,6 +11,15 @@ namespace QueryTree.Api
     public sealed record OrganisationDto(int Id, string Name);
     public sealed record SessionDto(SessionUserDto User, OrganisationDto Organisation);
 
+    /// <summary>The anti-forgery token to send back in the X-XSRF-TOKEN header on mutations.</summary>
+    public sealed record AntiforgeryTokenDto(string Token);
+
+    /// <summary>Branding and feature flags (anonymous, so the login page can use them).</summary>
+    public sealed record SettingsDto(string SystemName, string? SystemLogo, string? ExtraCss, bool AllowAdvancedQuery);
+
+    /// <summary>Whether an invitation email went out (false when the mail server failed: the change is still saved).</summary>
+    public sealed record EmailSentDto(bool EmailSent);
+
     // ------------------------------------------------------------------ connections
 
     public sealed record ConnectionPermissionsDto(
@@ -22,7 +31,7 @@ namespace QueryTree.Api
     public sealed record ConnectionSummaryDto(
         int Id,
         string Name,
-        string Type,
+        [property: ApiEnum(typeof(Enums.DatabaseType))] string Type,
         string Server,
         int Port,
         string Username,
@@ -38,7 +47,7 @@ namespace QueryTree.Api
     public sealed record ConnectionDto(
         int Id,
         string Name,
-        string Type,
+        [property: ApiEnum(typeof(Enums.DatabaseType))] string Type,
         string Server,
         int Port,
         string Username,
@@ -70,7 +79,7 @@ namespace QueryTree.Api
     /// </summary>
     public sealed record ConnectionRequest(
         string? Name,
-        string? Type,
+        [property: ApiEnum(typeof(Enums.DatabaseType))] string? Type,
         string? Server,
         int Port,
         string? Username,
@@ -103,6 +112,10 @@ namespace QueryTree.Api
         string? ReferencesTable = null,
         string? ReferencesColumn = null);
     public sealed record TableDto(string Name, string DisplayName, List<TableColumnDto> Columns);
+
+    /// <summary>An SSH private key file the current user uploaded (the key itself is never returned).</summary>
+    public sealed record SshKeyDto(int Id, string Filename, DateTime CreatedOn);
+    public sealed record SshKeyCreatedDto(int Id, string Filename);
 
     // ------------------------------------------------------------------ queries
 
@@ -166,9 +179,9 @@ namespace QueryTree.Api
     /// and are null until known.
     /// </summary>
     public sealed record ScheduleDto(
-        string Frequency,
+        [property: ApiEnum(typeof(Enums.FrequencyScheduled))] string Frequency,
         string Time,
-        string? DayOfWeek,
+        [property: ApiEnum(typeof(System.DayOfWeek))] string? DayOfWeek,
         int? DayOfMonth,
         string Recipients,
         DateTime? NextRun = null,
@@ -176,9 +189,9 @@ namespace QueryTree.Api
         string? LastRunStatus = null);
 
     public sealed record ScheduleRequest(
-        string Frequency,
+        [property: ApiEnum(typeof(Enums.FrequencyScheduled))] string Frequency,
         string Time,
-        string? DayOfWeek,
+        [property: ApiEnum(typeof(System.DayOfWeek))] string? DayOfWeek,
         int? DayOfMonth,
         string Recipients);
 
@@ -248,7 +261,7 @@ namespace QueryTree.Api
     /// otherwise the explicit access type (admin / reportBuilder / reportViewer).
     /// </summary>
     public sealed record ConnectionUserDto(string Email, string? Name, string Role, string Status);
-    public sealed record ConnectionUserRequest(string Email, string AccessType);
+    public sealed record ConnectionUserRequest(string Email, [property: ApiEnum(typeof(UserDatabaseTypes))] string AccessType);
 
     // ------------------------------------------------------------------ builder
 

@@ -11,6 +11,7 @@ using QueryTree.Models;
 namespace QueryTree.Api
 {
     /// <summary>The signed-in user's own profile and credentials (SPA "Profile &amp; security").</summary>
+    [Tags("Account")]
     public sealed class ApiV1AccountController : ApiV1Controller
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
@@ -25,6 +26,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/account")]
+        [ProducesResponseType<AccountDto>(StatusCodes.Status200OK)]
         public IActionResult Get()
         {
             var user = Me;
@@ -34,6 +36,7 @@ namespace QueryTree.Api
         public sealed record AccountUpdateRequest(string FirstName, string LastName);
 
         [HttpPut("/api/v1/account")]
+        [ProducesResponseType<AccountDto>(StatusCodes.Status200OK)]
         public async Task<IActionResult> Update([FromBody] AccountUpdateRequest request)
         {
             var user = Me;
@@ -53,6 +56,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/account/password")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
             var user = Me;
@@ -78,6 +82,7 @@ namespace QueryTree.Api
 
         /// <summary>(Re)sends the email-confirmation link to the signed-in user.</summary>
         [HttpPost("/api/v1/account/confirmation-email")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public async Task<IActionResult> SendConfirmation([FromServices] AccountEmails accountEmails)
         {
             if (Me.EmailConfirmed) return Validation("Your email address is already confirmed.");

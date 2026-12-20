@@ -25,6 +25,7 @@ namespace QueryTree.Api
     /// Login, register, forgot-password and reset-password are rate limited per client IP
     /// (<see cref="AuthRateLimiting"/>): too many attempts are a 429 with Retry-After.
     /// </summary>
+    [Tags("Auth")]
     public sealed class ApiV1AuthController : ApiV1Controller
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
@@ -48,6 +49,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/auth/login")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimiting.LoginPolicy)]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
@@ -71,6 +73,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/auth/logout")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         public async Task<IActionResult> Logout()
         {
@@ -79,6 +82,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/auth/register")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimiting.RegisterPolicy)]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
@@ -132,6 +136,7 @@ namespace QueryTree.Api
 
         /// <summary>Always 204 — never reveals whether an account exists.</summary>
         [HttpPost("/api/v1/auth/forgot-password")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimiting.ForgotPasswordPolicy)]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
@@ -147,6 +152,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/auth/reset-password")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimiting.ResetPasswordPolicy)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
@@ -170,6 +176,7 @@ namespace QueryTree.Api
         }
 
         [HttpPost("/api/v1/auth/confirm-email")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         [AllowAnonymous]
         public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailRequest request)
         {

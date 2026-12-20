@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,6 +15,7 @@ namespace QueryTree.Api
     /// Query CRUD plus result retrieval/export.
     /// A "query" is a saved node-graph definition (Engine JSON) bound to a database connection.
     /// </summary>
+    [Tags("Reports")]
     public sealed class ApiV1QueriesController : ApiV1Controller
     {
         /// <summary>Most rows one results request returns (use start/length to page through more).</summary>
@@ -35,6 +37,7 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- list
 
         [HttpGet("/api/v1/connections/{id:int}/queries")]
+        [ProducesResponseType<List<QueryDto>>(StatusCodes.Status200OK)]
         public IActionResult List(int id)
         {
             var connection = LoadConnection(id, DatabaseAccess.View, q => q
@@ -52,6 +55,8 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- create
 
         [HttpPost("/api/v1/queries")]
+        [ProducesResponseType<QueryDto>(StatusCodes.Status201Created)]
+        [ApiErrors(StatusCodes.Status404NotFound)]
         public IActionResult Create([FromBody] QueryCreateRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Name))
@@ -85,6 +90,7 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- detail
 
         [HttpGet("/api/v1/queries/{id:int}")]
+        [ProducesResponseType<QueryDto>(StatusCodes.Status200OK)]
         public IActionResult Detail(int id)
         {
             var query = LoadQuery(id, DatabaseAccess.View);
@@ -96,6 +102,7 @@ namespace QueryTree.Api
         // ------------------------------------------------------------------- update
 
         [HttpPut("/api/v1/queries/{id:int}")]
+        [ProducesResponseType<QueryDto>(StatusCodes.Status200OK)]
         public IActionResult Update(int id, [FromBody] QueryUpdateRequest request)
         {
             var query = LoadQuery(id, DatabaseAccess.BuildReports);
@@ -123,6 +130,7 @@ namespace QueryTree.Api
         // -------------------------------------------------------------------- delete
 
         [HttpDelete("/api/v1/queries/{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult Delete(int id)
         {
             var query = LoadQuery(id, DatabaseAccess.BuildReports);
@@ -137,6 +145,8 @@ namespace QueryTree.Api
         // -------------------------------------------------------------------- results
 
         [HttpGet("/api/v1/queries/{id:int}/results")]
+        [ProducesResponseType<QueryResultsDto>(StatusCodes.Status200OK)]
+        [ApiErrors(StatusCodes.Status422UnprocessableEntity, StatusCodes.Status502BadGateway)]
         public IActionResult Results(int id, [FromQuery] int? start, [FromQuery] int? length)
         {
             var query = LoadQuery(id, DatabaseAccess.View);
@@ -151,6 +161,8 @@ namespace QueryTree.Api
         // --------------------------------------------------------------------- export
 
         [HttpGet("/api/v1/queries/{id:int}/export")]
+        [ProducesResponseType<System.IO.Stream>(StatusCodes.Status200OK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+        [ApiErrors(StatusCodes.Status422UnprocessableEntity, StatusCodes.Status502BadGateway)]
         public IActionResult Export(int id)
         {
             var query = LoadQuery(id, DatabaseAccess.View);

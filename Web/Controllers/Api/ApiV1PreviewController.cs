@@ -16,6 +16,7 @@ namespace QueryTree.Api
     /// Live preview for the report builders: runs an unsaved node graph against a
     /// connection and returns a page of results plus the SQL the engine generated.
     /// </summary>
+    [Tags("Reports")]
     public sealed class ApiV1PreviewController : ApiV1Controller
     {
         private const int MaxPreviewRows = 1000;
@@ -39,6 +40,8 @@ namespace QueryTree.Api
         /// Graph problems are 400 validation errors; database failures are 502 upstream errors.
         /// </summary>
         [HttpPost("/api/v1/connections/{id:int}/preview")]
+        [ProducesResponseType<PreviewResultsDto>(StatusCodes.Status200OK)]
+        [ApiErrors(StatusCodes.Status502BadGateway)]
         public IActionResult Preview(int id, [FromBody] PreviewRequest request)
         {
             var connection = LoadConnection(id, DatabaseAccess.BuildReports);

@@ -89,6 +89,9 @@ so the setting is now ignored: QueryTree always uses its own accounts (email and
 
 - **Email**: the mail server for invitations, password resets and scheduled reports. See
   [Configuring email](mail.md).
+- **OpenApi:Enabled**: whether the OpenAPI document of the JSON API is served at
+  `/api/v1/openapi.json`. By default it is served in the Development environment only. See
+  [the API guide](api.md#openapi-document).
 - **RateLimiting**: how many sign-in, registration and password-reset requests one IP address
   can make in a time window. See [Security settings](security.md#rate-limits).
 - **RunHangfire**: whether this instance runs the background job server that sends scheduled

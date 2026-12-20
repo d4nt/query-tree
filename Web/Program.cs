@@ -134,6 +134,9 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(options 
 // AuthRateLimiting and docs/security.md). Rejections are a 429 in the API error envelope.
 builder.Services.AddAuthRateLimiting(builder.Configuration);
 
+// The OpenAPI document for /api/v1 (Web/Api/ApiOpenApi.cs; served in Development, see docs/api.md).
+builder.Services.AddQueryTreeOpenApi();
+
 // Unhandled exceptions on /api become the standard API error JSON.
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
@@ -250,6 +253,12 @@ app.UseAuthorization();
 // per report through GET /api/v1/queries/{id}/schedule.
 // The JSON API controllers (/api/v1/..., attribute-routed). There are no server-rendered pages.
 app.MapControllers();
+// The OpenAPI document describing them, by default only in Development (OpenApi:Enabled).
+// Anonymous like /settings: it describes the API, not anyone's data.
+if (ApiOpenApi.Enabled(app.Environment, app.Configuration))
+{
+    app.MapOpenApi(ApiOpenApi.DocumentPath).AllowAnonymous();
+}
 
 // The React SPA (built into wwwroot/) is the UI: "/" and every other path that isn't an
 // API route or static file serves its index.html, and the client router takes it from there.

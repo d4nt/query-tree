@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System.Linq;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +12,7 @@ namespace QueryTree.Api
     /// (organisation invitations and pending database invitations). The rules are in
     /// <see cref="InvitationManager"/>.
     /// </summary>
+    [Tags("Invitations")]
     public sealed class ApiV1InvitationsController : ApiV1Controller
     {
         private readonly InvitationManager _invitations;
@@ -25,6 +27,7 @@ namespace QueryTree.Api
         }
 
         [HttpGet("/api/v1/invitations")]
+        [ProducesResponseType<MyInvitationsDto>(StatusCodes.Status200OK)]
         public IActionResult Mine()
         {
             var organisations = _invitations.PendingOrganisationInvites(Me)
@@ -47,19 +50,23 @@ namespace QueryTree.Api
         /// those databases behind. Other pending organisation invitations are declined.
         /// </summary>
         [HttpPost("/api/v1/invitations/organisations/{id:int}/accept")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult AcceptOrganisation(int id) =>
             _invitations.AcceptOrganisationInvite(Me, id) ? NoContent() : ResourceNotFound();
 
         [HttpPost("/api/v1/invitations/organisations/{id:int}/decline")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult DeclineOrganisation(int id) =>
             _invitations.DeclineOrganisationInvite(Me, id) ? NoContent() : ResourceNotFound();
 
         /// <summary>Take up a pending database invitation addressed to the caller's email.</summary>
         [HttpPost("/api/v1/invitations/databases/{databaseId:int}/accept")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult AcceptDatabase(int databaseId) =>
             _invitations.AcceptDatabaseInvite(Me, databaseId) ? NoContent() : ResourceNotFound();
 
         [HttpPost("/api/v1/invitations/databases/{databaseId:int}/decline")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
         public IActionResult DeclineDatabase(int databaseId) =>
             _invitations.DeclineDatabaseInvite(Me, databaseId) ? NoContent() : ResourceNotFound();
     }

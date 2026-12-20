@@ -263,7 +263,8 @@ Connection body (create/update):
 
 Responses add `id`, `organisationName`, `ownedByMyOrganisation`, `createdOn`, `permissions` and
 `sshHostKeyFingerprint` (read-only, see *SSH host keys* above; it isn't accepted in the body),
-and `account`, `warehouse`, `schema`, `role` (`null` except on Snowflake connections).
+and `account`, `warehouse`, `schema`, `role` (`null` except on Snowflake connections) and
+`authMethod` (`password`, or `keypair` for a Snowflake connection that signs in with a key pair).
 
 `type` ∈ `sqlserver` | `postgresql` | `mysql` | `snowflake`. On responses the password is
 **never** returned (omitted on update or test: the stored one is kept / used). Secrets are
@@ -296,9 +297,42 @@ stored through the configured password manager (`docs/password-manager.md`).
 - `server` and `port` are ignored: responses show `<account>.snowflakecomputing.com` and `443`.
 - Every invalid field is listed in the error's `details`, e.g.
   `{ "error": { "code": "validation", "details": { "account": ["account is required for Snowflake."] } } }`.
-- Authentication is by password for now (key pair and other methods: see
-  `factory/tasks/snowflake-authentication-and-connection-form.md`). Report values are bound as
-  numbered parameters (`:1`, `:2`, …), as for the other databases.
+- Report values are bound as numbered parameters (`:1`, `:2`, …), as for the other databases.
+
+**Snowflake authentication** is a password (`"authMethod": "password"`, the default) or a key
+pair (`"authMethod": "keypair"`), which Snowflake recommends for service users. OAuth isn't
+supported. For a key pair send the private key instead of a password:
+
+```json
+{
+  "name": "Warehouse",
+  "type": "snowflake",
+  "account": "myorg-myaccount",
+  "warehouse": "REPORTING_WH",
+  "databaseName": "SALES",
+  "schema": "PUBLIC",
+  "username": "svc_reports",
+  "authMethod": "keypair",
+  "privateKey": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFNjBgBgkqhkiG9w0BBQ0w...\n-----END ENCRYPTED PRIVATE KEY-----\n",
+  "privateKeyPassphrase": "key passphrase",
+  "useSsh": false
+}
+```
+
+- `privateKey` is the text of the RSA private key file whose public key is set on the Snowflake
+  user (`ALTER USER … SET RSA_PUBLIC_KEY`): PEM, PKCS#8 (`.p8`, as Snowflake's key pair guide
+  generates), encrypted PKCS#8 or PKCS#1, at most 16 KiB. Text around the PEM block and CRLF line
+  endings are fine. `privateKeyPassphrase` is required for an encrypted key and must open it; it
+  is ignored for an unencrypted one. Legacy OpenSSL-encrypted PKCS#1 keys (`Proc-Type` headers)
+  are refused: convert them with `openssl pkcs8 -topk8 -v2 aes256`.
+- A bad key is a `400 validation` error naming `privateKey` or `privateKeyPassphrase` in
+  `details`, checked before any connection is tried (on create, update and test).
+- Like the password, the key and passphrase are write-only and stored through the password
+  manager. On update and test, omit `privateKey` to keep / use the stored key; a new key replaces
+  the stored key **and** passphrase. `authMethod` omitted keeps the saved connection's method.
+- Switching to a key pair needs a `privateKey` (and drops the stored password); switching back
+  to `password` needs a `password` (and drops the stored key). Other database types accept only
+  `"authMethod": "password"`.
 
 ### Queries
 

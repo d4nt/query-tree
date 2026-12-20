@@ -87,8 +87,9 @@ a colleague who knows the connection details.
 ![My databases, before any database is connected](docs/images/home-empty.png)
 
 Choose SQL Server, PostgreSQL or MySQL, enter the server details (or
-route the connection through an SSH server) and click **Test connection** before saving. Use a
-read-only database login: QueryTree only ever reads.
+route the connection through an SSH server) and click **Test connection** before saving. For
+Snowflake, enter the account identifier, warehouse, database and schema, and sign in with a
+password or a key pair. Use a read-only database login: QueryTree only ever reads.
 
 ![The new database connection form, after a successful connection test](docs/images/new-connection.png)
 

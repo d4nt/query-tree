@@ -14,6 +14,8 @@ Each secret has a name and a string value:
 | `DatabasePassword_<connection id>` | the password for a database connection |
 | `SSHPassword_<connection id>` | the SSH password for a connection that uses an SSH tunnel |
 | `SshKeyFile_<key file id>` | an uploaded SSH private key file (Base64) |
+| `SnowflakePrivateKey_<connection id>` | the RSA private key (PEM text) of a Snowflake connection that signs in with a key pair |
+| `SnowflakePrivateKeyPassphrase_<connection id>` | the passphrase of that key, when it is encrypted |
 
 The names are stored data: existing installations have secrets saved under them, so keep the
 names exactly as they are (see `Web/Managers/SecretKeys.cs`).

@@ -42,7 +42,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql),
                        #   a new install on an empty SQL Server data store (SqlServerDataStoreApiTests, live),
                        #   both migration sets in step (DataStoreMigrationsTests),
-                       #   Snowflake connection fields, driver plumbing and introspection without an
+                       #   Snowflake connection fields, password/key pair sign-in (the driver signs its
+                       #   login JWT offline), driver plumbing and introspection without an
                        #   account (SnowflakeConnectionApiTests), the OpenAPI document against the mapped
                        #   routes and the matrix's statuses (OpenApiDocumentApiTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
@@ -75,11 +76,13 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
     src/lib/graph.ts   # client model of the Engine node JSON (column flow, validation,
                        #   multi-condition filters <-> engine filter chains, pure graph
                        #   edits: connect/disconnect/removeNode/insertRelated, AGG/GROUP_BY codes)
+    src/lib/connectionForm.ts # connection form state, validation and request body (all types,
+                       #   Snowflake account fields + password / key pair sign-in)
     src/lib/queries.ts # TanStack Query keys (qk), shared query hooks, cache updates after
                        #   changes (reportSaved, reportDeleted, connectionChanged, accessChanged)
     src/pages/reports/reportEditor.tsx # shared by builder + wizard: route loader, role gate, save
     src/pages/         # auth, home, connections, reports, builder (React Flow), wizard, team, account
-    tests/unit/        # node:test unit tests for lib/graph.ts + lib/sql.ts
+    tests/unit/        # node:test unit tests for lib/graph.ts, lib/sql.ts, lib/connectionForm.ts, …
     e2e/               # Playwright critical-flow tests
   Managers/            # Business logic: DbManager (SQL generation & execution),
                        #   SSHProxy (SSH tunneling; host key trust on first use via SshHostKeyTrust), PasswordManager (AES-GCM),
@@ -104,7 +107,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
-                       #   scheduling, sharing, teams, mail, customizing, docker, upgrading, password-manager, security,
+                       #   snowflake, scheduling, sharing, teams, mail, customizing, docker, upgrading, password-manager, security,
                        #   dev, api; screenshots in docs/images/
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: node:26-alpine (SPA) -> dotnet/sdk:10.0 -> dotnet/aspnet:10.0;
@@ -130,7 +133,7 @@ docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ start
 - **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores) and a versioned JSON API (`/api/v1`). No server-rendered pages: the React SPA is the only UI.
 - **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS with design tokens as custom properties (`src/styles/base.css` + `app.css`).
 - **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
-- **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL), `Snowflake.Data` (Snowflake: account identifier + warehouse/schema/role instead of host/port, no SSH; the password is passed as a `SecureString`, and Engine bind names `:N` become driver parameters `N` in `DbManager.CreateCommand`).
+- **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL), `Snowflake.Data` (Snowflake: account identifier + warehouse/schema/role instead of host/port, no SSH; sign-in by password, passed as a `SecureString`, or key pair (`DatabaseConnection.AuthMethod`; the RSA private key and passphrase are `IPasswordManager` secrets, `Web/Managers/SnowflakeKeyPair.cs`, handed to the driver's `snowflake_jwt` authenticator in the connection string), and Engine bind names `:N` become driver parameters `N` in `DbManager.CreateCommand`).
 - **SSH tunneling**: `SSH.NET` for connecting to databases over SSH (password or key file).
 - **Job scheduling / emails**: Hangfire 1.8 (with Hangfire.SQLite) + MailKit 5 for scheduled report distribution.
 - **Exports**: DocumentFormat.OpenXml for Excel export (EPPlus was removed).
@@ -141,7 +144,7 @@ docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ start
 
 ## Key Architectural Concepts
 
-- **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL, plus Snowflake = 4: Engine dialect, `Web/Enums/DatabaseType` value, driver, introspection and API fields; no SPA connection form yet) but not about the web app. Snowflake folds unquoted identifiers to UPPER: the Engine's own aliases (`node_<id>`, `table_<id>`, `Column_n`) stay unquoted everywhere so definitions and references fold alike, and schema names are always quoted as introspected. `Tests/` covers it with mock table info.
+- **Engine is framework-free**: `Engine/` turns a list of JSON node definitions (types: "Data Table", "Join", "Filter", "Sort", "Select", "Summarize", "Extract", "Append") into a typed node graph that generates/executes SQL. It knows about `DatabaseType` (MSSQL/Postgres/MySQL, plus Snowflake = 4: Engine dialect, `Web/Enums/DatabaseType` value, driver, introspection, API fields and the SPA connection form) but not about the web app. Snowflake folds unquoted identifiers to UPPER: the Engine's own aliases (`node_<id>`, `table_<id>`, `Column_n`) stay unquoted everywhere so definitions and references fold alike, and schema names are always quoted as introspected. `Tests/` covers it with mock table info.
 - **Web layer** (`Web/`) handles auth, user/connection management, and exposes the engine via `Managers/DbManager` (introspects user databases, builds the query JSON context) plus Hangfire-backed report scheduling (`Managers/ScheduleManager`).
 - **JSON API**: `/api/v1` controllers (in `Web/Controllers/Api/`, attribute-routed, `MapControllers`) wrap the managers. Conventions in `Web/Api/`: camelCase, ISO dates, a single error envelope `{ "error": { code, message, details? } }` (emitted by the exception handler, the 401 middleware, `ApiBehaviorOptions.InvalidModelStateResponseFactory`, and the controller helpers), cookie auth via the Identity sign-in, and anti-forgery on mutations (`GET /api/v1/antiforgery` + `X-XSRF-TOKEN` header). See `docs/api.md`. An OpenAPI 3.1 document generated from the controllers (`Microsoft.AspNetCore.OpenApi`, `Web/Api/ApiOpenApi.cs`) is served at `/api/v1/openapi.json` in Development (`OpenApi:Enabled` elsewhere); it is authoritative for shapes, `docs/api.md` for flows.
 - **Configuration**: `Web/appsettings.json` (+ `appsettings.{Environment}.json`), then an optional git-ignored `usersettings.json` in the content root (`Web/` from source), then environment variables (`__` between levels), then the command line (`Web/Api/HostConfiguration.cs`). The Hangfire server that sends scheduled emails runs unless `RunHangfire=false` (the ApiTests factory sets it to false); there is no `/hangfire` dashboard (install-wide, and there is no install-wide admin). Sections: `Email`, `ConnectionStrings:DefaultConnection`, `Passwords:Keyfile`, `DataProtection:KeysFolder` (ASP.NET Core data protection keys for cookies/tokens, `PersistKeysToFileSystem` + fixed application name `QueryTree`, `HostConfiguration.AddQueryTreeDataProtection`; unset = framework default, the Docker image and the ApiTests factory set it), `Customization` (SystemName, logo, extra CSS, `AllowAdvancedQuery`, `DataStore`), `RateLimiting` (per-IP limits on login/register/forgot/reset password, `Web/Api/AuthRateLimiting.cs`; 429 `rate_limited`; the ApiTests factory sets `RateLimiting:Enabled=false`, `RateLimitApiTests` turns it back on).

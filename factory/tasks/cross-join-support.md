@@ -1,11 +1,13 @@
 ---
 title: Verify and support Cross joins
-status: todo
+status: in-progress
 priority: p3
 initiative: engine-review
 phase: 4
 tags: [engine, builder]
+branch: task/cross-join-support
 created: 2026-11-30
+updated: 2026-12-20
 ---
 
 ## Context
@@ -24,3 +26,4 @@ engine should emit a true `CROSS JOIN` with no columns, then expose it in the bu
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 4).
+- 2026-12-20: in progress on `task/cross-join-support`.

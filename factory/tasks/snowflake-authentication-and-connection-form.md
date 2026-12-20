@@ -9,6 +9,7 @@ tags: [web, spa, snowflake, security]
 depends_on: [snowflake-connection-model-driver-introspection-and-api]
 decisions: [which-snowflake-authentication-methods-to-support]
 created: 2026-12-17
+updated: 2026-12-20
 ---
 
 ## Context
@@ -30,3 +31,4 @@ Snowflake connection (no Snowflake-specific UI assumptions).
 ## Notes
 
 - 2026-12-17: split out of `snowflake-support`. Waits on the open decision.
+- 2026-12-20: decision `which-snowflake-authentication-methods-to-support` decided: password + key pair (passphrase-protected keys supported); no OAuth.

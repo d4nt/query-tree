@@ -9,7 +9,7 @@ tags: [web, spa, snowflake, security]
 depends_on: [snowflake-connection-model-driver-introspection-and-api]
 decisions: [which-snowflake-authentication-methods-to-support]
 branch: task/snowflake-authentication-and-connection-form
-pr:
+pr: 80
 created: 2026-12-17
 updated: 2026-12-20
 ---

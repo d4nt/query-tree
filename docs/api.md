@@ -11,8 +11,9 @@ endpoint is served at **`/api/v1/openapi.json`** (under the sub-folder too, if
 `Customization:BaseUri` is set). Point a client generator or an API explorer at it.
 
 - It is generated from the controllers at runtime (`Microsoft.AspNetCore.OpenApi`,
-  `Web/Api/ApiOpenApi.cs`), so routes, request and response shapes, and status codes can't drift
-  from the code. It also describes the conventions below: the error envelope on every error
+  `Web/Api/ApiOpenApi.cs`). Routes and request shapes come from the code itself; success shapes
+  and extra error statuses come from each action's `[ProducesResponseType]` / `[ApiErrors]`,
+  which `OpenApiDocumentApiTests` checks against the routes and the authorisation matrix. It also describes the conventions below: the error envelope on every error
   status, camelCase JSON, the accepted names of enumeration fields, the sign-in cookie, and the
   `X-XSRF-TOKEN` header that every POST, PUT and DELETE needs (the `cookie` and `antiforgery`
   security schemes).

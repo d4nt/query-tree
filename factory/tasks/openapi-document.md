@@ -8,7 +8,7 @@ tags: [api, docs]
 branch: task/openapi-document
 pr: 76
 created: 2026-11-30
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 ## Context
@@ -46,3 +46,4 @@ header) must be described in it, not just the happy-path shapes.
   `"details": null`, while middleware errors omit it; the schema and docs/api.md now say "absent or
   null". `SecretsApiTests` skips the property-name check for the document (it names `password`
   fields by design) but still checks it for secret values.
+- 2026-12-20: answered Defence D1: docs/api.md now says only routes and request shapes come from the code; success shapes and extra error statuses come from `[ProducesResponseType]` / `[ApiErrors]`.

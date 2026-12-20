@@ -15,6 +15,7 @@ import {
   emptyCondition,
   inputColumns,
   isChart,
+  joinUsesColumns,
   operatorMeta,
   relationshipsOf,
   seriesIndexes,
@@ -233,30 +234,34 @@ function JoinSettings({ node, columns, onChange }: InspectorProps) {
           </Select>
         )}
       </Field>
-      <Field label="Match column from input 1">
-        {(id) => (
-          <Select id={id} value={node.Table1Column ?? ''} onChange={(e) => onChange({ Table1Column: e.target.value })}>
-            <option value="">Choose…</option>
-            {left.map((c, i) => (
-              <option key={i} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <Field label="…equals column from input 2">
-        {(id) => (
-          <Select id={id} value={node.Table2Column ?? ''} onChange={(e) => onChange({ Table2Column: e.target.value })}>
-            <option value="">Choose…</option>
-            {right.map((c, i) => (
-              <option key={i} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      {joinUsesColumns(node) && (
+        <>
+          <Field label="Match column from input 1">
+            {(id) => (
+              <Select id={id} value={node.Table1Column ?? ''} onChange={(e) => onChange({ Table1Column: e.target.value })}>
+                <option value="">Choose…</option>
+                {left.map((c, i) => (
+                  <option key={i} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="…equals column from input 2">
+            {(id) => (
+              <Select id={id} value={node.Table2Column ?? ''} onChange={(e) => onChange({ Table2Column: e.target.value })}>
+                <option value="">Choose…</option>
+                {right.map((c, i) => (
+                  <option key={i} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </>
+      )}
     </>
   );
 }

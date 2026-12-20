@@ -164,6 +164,59 @@ namespace QueryTree.Engine.Tests
             Assert.DoesNotContain(" ON ", sql);
         }
 
+        [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void CrossJoinNeedsNoJoinColumns(DatabaseType d)
+        {
+            // The SPA saves a cross join with empty column settings; a legacy report may carry
+            // none at all, or stale ones naming columns that no longer exist. None has an ON
+            // clause to build, so all give the same SQL as a cross join with valid columns.
+            var expected = Sql(d, "j", Employees, Departments, Join("j", "e", "d", "Cross"));
+            var withoutColumns = new[]
+            {
+                Join("j", "e", "d", "Cross", leftColumn: "", rightColumn: ""),
+                Join("j", "e", "d", "Cross", leftColumn: null, rightColumn: null),
+                Node("j", "Join", "Inputs", new[] { "e", "d" }, "JoinType", "Cross"),
+                Join("j", "e", "d", "Cross", leftColumn: "Gone", rightColumn: "AlsoGone"),
+            };
+
+            foreach (var join in withoutColumns)
+            {
+                var query = BuildQuery(d, Employees, Departments, join);
+                Assert.Equal(expected, query.GetSql("j"));
+                Assert.Equal(expected, query.GetCommand("j").Sql);
+                Assert.Contains("CROSS JOIN", query.GetRowCountSql("j"));
+                Assert.True(Node(query, "j").IsConfigured());
+            }
+            Assert.Contains(" CROSS JOIN ", expected);
+            Assert.DoesNotContain(" ON ", expected);
+        }
+
+        [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void CrossJoinOfNonTableInputsUsesTheirDefinitions(DatabaseType d)
+        {
+            var sql = Sql(d, "j", Employees, Departments, Filter("f", "d", 0, "GreaterThan", "1"),
+                Join("j", "e", "f", "Cross", leftColumn: "", rightColumn: ""));
+
+            var filterDep = Dep(d, "f", "SELECT * FROM " + Dep(d, "d", DeptBody(d)) + " WHERE node_d.Column_0 > 1");
+            var body = $"SELECT {EmpColumns(d)},node_f.Column_0 AS Column_6,node_f.Column_1 AS Column_7" +
+                       $" FROM {Q(d, "employees")} AS table_e CROSS JOIN {filterDep}";
+            Assert.Contains(Def(d, "j", body), sql);
+            Assert.DoesNotContain(" ON ", sql);
+        }
+
+        [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void JoinAfterACrossJoinWithoutColumnsCollapses(DatabaseType d)
+        {
+            var sql = Sql(d, "j2", Employees, Departments, Join("j", "e", "d", "Cross", leftColumn: "", rightColumn: ""),
+                Table("d2", "departments"), Join("j2", "j", "d2", "Inner"));
+
+            Assert.Contains($"FROM {Q(d, "employees")} AS table_e CROSS JOIN {Q(d, "departments")} AS table_d " +
+                            $"INNER JOIN {Q(d, "departments")} AS table_d2 ON table_e.{Q(d, "DeptID")} = table_d2.{Q(d, "ID")}", sql);
+        }
+
         [Fact]
         public void MySqlFullJoinIsALeftJoinUnionAllTheUnmatchedRightRows()
         {
@@ -292,6 +345,13 @@ namespace QueryTree.Engine.Tests
             Assert.True(join.IsConfigured());
             Assert.Equal(new[] { "int", "varchar", "int", "datetime", "bit", "xml", "int", "varchar" }, join.GetColumnTypes());
             Assert.False(Node(query, "bad").IsConfigured());
+
+            // Only a cross join may leave the join columns out.
+            var noColumns = BuildQuery(SS, Employees, Departments,
+                Join("cross", "e", "d", "Cross", leftColumn: "", rightColumn: ""),
+                Join("inner", "e", "d", "Inner", leftColumn: "", rightColumn: ""));
+            Assert.True(Node(noColumns, "cross").IsConfigured());
+            Assert.False(Node(noColumns, "inner").IsConfigured());
 
             var orphan = Node(query, "orphan");
             Assert.Empty(orphan.GetColumns());

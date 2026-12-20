@@ -167,7 +167,17 @@ export const JOIN_TYPES = [
   { value: 'LeftOuter', label: 'Left join', help: 'All rows from the first input, matched rows from the second.' },
   { value: 'RightOuter', label: 'Right join', help: 'All rows from the second input, matched rows from the first.' },
   { value: 'FullOuter', label: 'Full join', help: 'All rows from both inputs.' },
-  ] as const;
+  { value: 'Cross', label: 'Cross join', help: 'Every row of the first input with every row of the second: no columns to match.' },
+] as const;
+
+/**
+ * Whether a Join matches rows on a pair of columns. A cross join doesn't: the Engine emits
+ * `CROSS JOIN` with no `ON`, so its Table1Column / Table2Column are unused (left as they are,
+ * so switching back to another join type keeps them; legacy reports may carry stale ones).
+ */
+export function joinUsesColumns(n: Pick<CanvasNode, 'JoinType'>): boolean {
+  return n.JoinType !== 'Cross';
+}
 
 export const EXTRACT_START = [
   { value: 'TheBeginning', label: 'the beginning', needs: 'none' },
@@ -593,7 +603,7 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
       case 'Join': {
         const a = input;
         const b = inputColumns(n, columns, 1);
-        // The Engine checks both columns exist even for a cross join.
+        if (!joinUsesColumns(n)) break;
         if (!n.Table1Column || !n.Table2Column) add(n, 'Choose the columns to match on.');
         else if (!a.some((c) => c.name === n.Table1Column) || !b.some((c) => c.name === n.Table2Column))
           add(n, 'A join column no longer exists in its input.');
@@ -713,7 +723,7 @@ export function connect(nodes: CanvasNode[], source: string, target: string, slo
       inputs = [source];
     }
     const next = { ...n, Inputs: inputs };
-    if (n.Type === 'Join' && inputs[0] && inputs[1] && (!n.Table1Column || !n.Table2Column)) {
+    if (n.Type === 'Join' && joinUsesColumns(n) && inputs[0] && inputs[1] && (!n.Table1Column || !n.Table2Column)) {
       const cols = computeColumns(nodes.map((x) => (x.Id === n.Id ? next : x)), tables);
       const tableOf = (id: string) => nodes.find((x) => x.Id === id && x.Type === 'Data Table')?.Table;
       const s = suggestJoin(cols.get(inputs[0]) ?? [], cols.get(inputs[1]) ?? [], tableOf(inputs[0]), tableOf(inputs[1]), tables);
@@ -917,8 +927,9 @@ export function describeNode(
       const jt = JOIN_TYPES.find((j) => j.value === n.JoinType)?.label ?? 'Join';
       const left = byId.get(n.Inputs?.[0] ?? '');
       const right = byId.get(n.Inputs?.[1] ?? '');
-      const sub =
-        n.Table1Column && n.Table2Column
+      const sub = !joinUsesColumns(n)
+        ? 'Every combination of rows'
+        : n.Table1Column && n.Table2Column
           ? `${shortName(left)}.${n.Table1Column} = ${shortName(right)}.${n.Table2Column}`
           : 'Choose matching columns';
       return { title: jt, sub, chips: out.length ? [`${out.length} columns merged`] : [] };

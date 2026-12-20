@@ -52,7 +52,9 @@ While it's on:
 
 **Transform**
 
-- **Join** combines two inputs on matching columns: inner, left, right or full join.
+- **Join** combines two inputs on matching columns: inner, left, right or full join. A **cross
+  join** has no columns to match: it pairs every row of the first input with every row of the
+  second, so its result has as many rows as the two inputs multiplied together.
 - **Filter** keeps only the rows that meet all its conditions. A condition can compare a column
   with a value or with another column, and can match case. Put several Filters into an Append to
   get *or* logic.

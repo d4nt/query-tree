@@ -10,10 +10,13 @@ import {
   computeColumns,
   connect,
   createNode,
+  describeNode,
   disconnect,
   fromEngineNodes,
   initialInputs,
   insertRelated,
+  JOIN_TYPES,
+  joinUsesColumns,
   moveColumns,
   outputMove,
   relationshipsOf,
@@ -128,6 +131,54 @@ test('column flow mirrors the engine: join, select aliases by output position, s
   assert.equal(cols.get('j')!.length, 7);
   assert.deepEqual(cols.get('sel')!.map((c) => c.name), ['name', 'Amount']);
   assert.deepEqual(cols.get('sum')!.map((c) => c.name), ['name', 'Count', 'Total Amount']);
+});
+
+test('a cross join needs no match columns: column flow, validation and summary', () => {
+  assert.ok(JOIN_TYPES.some((j) => j.value === 'Cross'), 'the builder offers Cross');
+  const cross: CanvasNode = { ...createNode('Join', { x: 0, y: 0 }, ['o', 'c']), Id: 'j', JoinType: 'Cross' };
+  assert.equal(cross.Table1Column, '');
+  assert.equal(joinUsesColumns(cross), false);
+  assert.equal(joinUsesColumns({ JoinType: 'Inner' }), true);
+  assert.equal(joinUsesColumns({}), true, 'no JoinType = the Engine default, Inner');
+
+  const nodes: CanvasNode[] = [table('orders', 'o'), table('customers', 'c'), cross];
+  const cols = computeColumns(nodes, tables);
+  // Every column of both inputs, first input first, as the Engine's select list.
+  assert.deepEqual(cols.get('j')!.map((c) => c.name), [...tables[0].columns, ...tables[1].columns].map((c) => c.name));
+  assert.deepEqual(validateNodes(nodes, tables), []);
+  assert.equal(describeNode(cross, cols, nodes).sub, 'Every combination of rows');
+
+  // Stale columns from a legacy report, or kept from before switching to Cross, are ignored...
+  const stale = { ...cross, Table1Column: 'gone', Table2Column: 'also_gone' };
+  assert.deepEqual(validateNodes([nodes[0], nodes[1], stale], tables), []);
+  // ...but the same join as Inner must name columns that exist.
+  assert.match(validateNodes([nodes[0], nodes[1], { ...stale, JoinType: 'Inner' }], tables)[0].message, /no longer exists/);
+  assert.match(validateNodes([nodes[0], nodes[1], { ...cross, JoinType: 'Inner' }], tables)[0].message, /Choose the columns/);
+  // A cross join still needs both inputs.
+  assert.match(validateNodes([nodes[0], { ...cross, Inputs: ['o', ''] }], tables)[0].message, /two inputs/);
+});
+
+test('connect does not pre-fill match columns for a cross join', () => {
+  const nodes: CanvasNode[] = [table('orders', 'o'), table('customers', 'c'), { ...createNode('Join', { x: 0, y: 0 }, ['o']), Id: 'j', JoinType: 'Cross' }];
+  const joined = connect(nodes, 'c', 'j', 1, tables).find((n) => n.Id === 'j')!;
+  assert.deepEqual(joined.Inputs, ['o', 'c']);
+  assert.equal(joined.Table1Column, '');
+  assert.equal(joined.Table2Column, '');
+});
+
+test('a legacy cross join report keeps its shape through the canvas model', () => {
+  // The old jQuery builder saved Cross with its (unused) column dropdowns' values.
+  const legacy: NodeDef[] = [
+    { Id: 'a', Type: 'Data Table', Table: 'orders', Top: 0, Left: 0 },
+    { Id: 'b', Type: 'Data Table', Table: 'customers', Top: 200, Left: 0 },
+    { Id: 'j', Type: 'Join', Inputs: ['a', 'b'], JoinType: 'Cross', Table1Column: 'customer_id', Table2Column: 'customer_id', Top: 100, Left: 250 },
+  ];
+  const nodes = fromEngineNodes(legacy);
+  assert.deepEqual(validateNodes(nodes, tables), []);
+  assert.equal(computeColumns(nodes, tables).get('j')!.length, 7);
+  const back = toEngineNodes(nodes).find((n) => n.Id === 'j')!;
+  assert.equal(back.JoinType, 'Cross');
+  assert.deepEqual(back.Inputs, ['a', 'b']);
 });
 
 test('append intersects columns unless unique columns are included', () => {

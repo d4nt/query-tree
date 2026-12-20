@@ -445,6 +445,412 @@ namespace QueryTree.ApiTests
             Assert.False(Enum.IsDefined(typeof(WebDatabaseType), 2));
         }
 
+        // ------------------------------------------------------------------ key pair authentication
+
+        private const string Passphrase = "k3y;pass=\"phrase'";
+
+        private static readonly System.Security.Cryptography.PbeParameters Pbe =
+            new(System.Security.Cryptography.PbeEncryptionAlgorithm.Aes256Cbc, System.Security.Cryptography.HashAlgorithmName.SHA256, 10_000);
+
+        /// <summary>A fresh RSA key as a PKCS#8 PEM (what Snowflake's key pair guide generates).</summary>
+        private static string NewKeyPem()
+        {
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            return rsa.ExportPkcs8PrivateKeyPem() + "\n";
+        }
+
+        /// <summary>A fresh RSA key as an encrypted PKCS#8 PEM, protected by <see cref="Passphrase"/>.</summary>
+        private static string NewEncryptedKeyPem(string passphrase = Passphrase)
+        {
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            return rsa.ExportEncryptedPkcs8PrivateKeyPem(passphrase, Pbe) + "\n";
+        }
+
+        /// <summary>A full line of the key's Base64 body (what would show if the key were echoed).</summary>
+        private static string PemBodyLine(string pem) => pem.Split('\n').Select(l => l.Trim()).First(l => l.Length == 64);
+
+        private static JsonObject KeyPairBody(string privateKey, string passphrase = null, string name = "Warehouse")
+        {
+            var body = SnowflakeBody(name);
+            body.Remove("password");
+            body["authMethod"] = "keypair";
+            body["privateKey"] = privateKey;
+            if (passphrase != null) body["privateKeyPassphrase"] = passphrase;
+            return body;
+        }
+
+        private string StoredKey(int id) => StoredSecret(SecretKeys.SnowflakePrivateKey(id));
+        private string StoredPassphrase(int id) => StoredSecret(SecretKeys.SnowflakePrivateKeyPassphrase(id));
+
+        [Fact]
+        public async Task Create_WithAnEncryptedKeyPair_StoresKeyAndPassphraseOnlyThroughThePasswordManager()
+        {
+            await EnsureAuthAsync();
+            string pem = NewEncryptedKeyPem();
+
+            var body = KeyPairBody(pem, Passphrase);
+            body["password"] = Password; // ignored: a key pair connection keeps no password
+            using var create = await Send(HttpMethod.Post, "/api/v1/connections", body);
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            string text = await create.Content.ReadAsStringAsync();
+            var created = JsonNode.Parse(text)!.AsObject();
+            int id = created.GetValue<int>("id");
+
+            Assert.Equal("keypair", created.GetValue<string>("authMethod"));
+            Assert.False(created.ContainsKey("privateKey"));
+            Assert.False(created.ContainsKey("privateKeyPassphrase"));
+            Assert.DoesNotContain(PemBodyLine(pem), text);
+            Assert.DoesNotContain("k3y;pass", text);
+
+            Assert.Equal(pem, StoredKey(id));
+            Assert.Equal(Passphrase, StoredPassphrase(id));
+            Assert.Null(StoredPassword(id));
+            _factory.WithDb(db =>
+            {
+                Assert.Equal(QueryTree.Enums.DatabaseAuthMethod.KeyPair, db.DatabaseConnections.Single(c => c.DatabaseConnectionID == id).AuthMethod);
+                // Only the encrypted blobs are in the database.
+                Assert.All(db.Secrets.Select(x => x.SecretData).ToList(), blob =>
+                {
+                    Assert.DoesNotContain(PemBodyLine(pem), blob);
+                    Assert.DoesNotContain(Passphrase, blob);
+                });
+                return 0;
+            });
+
+            foreach (var url in new[] { $"/api/v1/connections/{id}", "/api/v1/connections" })
+            {
+                using var read = await Send(HttpMethod.Get, url);
+                string readText = await read.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(PemBodyLine(pem), readText);
+                Assert.DoesNotContain("k3y;pass", readText);
+            }
+            using (var detail = await Send(HttpMethod.Get, $"/api/v1/connections/{id}"))
+                Assert.Equal("keypair", (await detail.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("authMethod"));
+        }
+
+        [Fact]
+        public async Task Create_WithAnUnencryptedKey_StoresJustThePemBlock_AndNoPassphrase()
+        {
+            await EnsureAuthAsync();
+            string pem = NewKeyPem();
+
+            // As a Windows editor or openssl's text output might save it: CRLF, text around the block.
+            string file = "Bag Attributes\r\n    friendlyName: snowflake\r\n" + pem.Replace("\n", "\r\n") + "trailing notes\r\n";
+            int id = await CreateAsync(KeyPairBody(file, passphrase: "not needed"));
+
+            Assert.Equal(pem, StoredKey(id));
+            Assert.Null(StoredPassphrase(id));
+
+            // PKCS#1 ("BEGIN RSA PRIVATE KEY") is read too.
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            string pkcs1 = rsa.ExportRSAPrivateKeyPem();
+            int pkcs1Id = await CreateAsync(KeyPairBody(pkcs1, name: "PKCS1"));
+            Assert.Equal(pkcs1 + "\n", StoredKey(pkcs1Id));
+        }
+
+        [Fact]
+        public async Task Update_KeepsReplacesOrDropsTheKeyPair_AsTheMethodSays()
+        {
+            await EnsureAuthAsync();
+            string first = NewEncryptedKeyPem();
+            int id = await CreateAsync(KeyPairBody(first, Passphrase));
+
+            // No key sent (and no authMethod): the stored key, passphrase and method are kept.
+            var rename = SnowflakeBody("Renamed");
+            rename.Remove("password");
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", rename))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal("keypair", (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("authMethod"));
+            }
+            Assert.Equal(first, StoredKey(id));
+            Assert.Equal(Passphrase, StoredPassphrase(id));
+
+            // A new, unencrypted key replaces the key and the passphrase together.
+            string second = NewKeyPem();
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", KeyPairBody(second)))
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(second, StoredKey(id));
+            Assert.Null(StoredPassphrase(id));
+
+            // Back to a password: the password is required ...
+            var toPassword = SnowflakeBody();
+            toPassword["authMethod"] = "password";
+            toPassword.Remove("password");
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", toPassword))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                var details = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<JsonObject>("details");
+                Assert.Equal(new[] { "password" }, details.Select(d => d.Key));
+            }
+            Assert.Equal(second, StoredKey(id));
+
+            // ... and once given, the key is dropped.
+            toPassword["password"] = Password;
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", toPassword))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal("password", (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("authMethod"));
+            }
+            Assert.Equal(Password, StoredPassword(id));
+            Assert.Null(StoredKey(id));
+            Assert.Null(StoredPassphrase(id));
+
+            // From a password to a key pair: the key is required, then the password is dropped.
+            var toKeyPair = KeyPairBody(null);
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", toKeyPair))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                var details = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<JsonObject>("details");
+                Assert.Equal(new[] { "privateKey" }, details.Select(d => d.Key));
+            }
+            Assert.Equal(Password, StoredPassword(id));
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", KeyPairBody(first, Passphrase)))
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Null(StoredPassword(id));
+            Assert.Equal(first, StoredKey(id));
+
+            // Another database type: no key pair secrets remain.
+            var postgres = new JsonObject
+            {
+                ["name"] = "Now PostgreSQL", ["type"] = "postgresql", ["server"] = "db.example.com", ["port"] = 5432,
+                ["username"] = "u", ["databaseName"] = "sales", ["password"] = "pg", ["useSsh"] = false
+            };
+            using (var response = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", postgres))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal("password", (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("authMethod"));
+            }
+            Assert.Null(StoredKey(id));
+            Assert.Null(StoredPassphrase(id));
+        }
+
+        [Fact]
+        public async Task Delete_RemovesTheStoredKeyPair()
+        {
+            await EnsureAuthAsync();
+            int id = await CreateAsync(KeyPairBody(NewEncryptedKeyPem(), Passphrase));
+            Assert.NotNull(StoredKey(id));
+
+            using var response = await Send(HttpMethod.Delete, $"/api/v1/connections/{id}");
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.Null(StoredKey(id));
+            Assert.Null(StoredPassphrase(id));
+        }
+
+        public static IEnumerable<object[]> InvalidKeyPairs()
+        {
+            string encrypted = NewEncryptedKeyPem();
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            using var ec = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            // A legacy OpenSSL-encrypted PKCS#1 key (PEM headers), which neither .NET nor the driver reads.
+            string legacyEncrypted = "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\nAAAA\n-----END RSA PRIVATE KEY-----\n";
+            return new[]
+            {
+                new object[] { "keypair", null, null, "privateKey" },
+                new object[] { "keypair", "   ", null, "privateKey" },
+                new object[] { "keypair", "not a key", null, "privateKey" },
+                new object[] { "keypair", rsa.ExportSubjectPublicKeyInfoPem(), null, "privateKey" },
+                new object[] { "keypair", ec.ExportPkcs8PrivateKeyPem(), null, "privateKey" },
+                new object[] { "keypair", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----", null, "privateKey" },
+                new object[] { "keypair", legacyEncrypted, "pw", "privateKey" },
+                new object[] { "keypair", NewKeyPem() + new string('x', 16 * 1024), null, "privateKey" },
+                new object[] { "keypair", encrypted, null, "privateKeyPassphrase" },
+                new object[] { "keypair", encrypted, "wrong passphrase", "privateKeyPassphrase" },
+                new object[] { "oauth", null, null, "authMethod" },
+                new object[] { "1", null, null, "authMethod" },
+            };
+        }
+
+        [Theory]
+        [MemberData(nameof(InvalidKeyPairs))]
+        public async Task Create_WithAnInvalidKeyPair_Returns400NamingTheField(string authMethod, string privateKey, string passphrase, string detailKey)
+        {
+            await EnsureAuthAsync();
+
+            var body = KeyPairBody(privateKey, passphrase);
+            body["authMethod"] = authMethod;
+            using var response = await Send(HttpMethod.Post, "/api/v1/connections", body);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            string text = await response.Content.ReadAsStringAsync();
+            var error = JsonNode.Parse(text)!.AsObject().GetValue<JsonObject>("error");
+            Assert.Equal("validation", error.GetValue<string>("code"));
+            Assert.Equal(new[] { detailKey }, error.GetValue<JsonObject>("details").Select(d => d.Key));
+            // The message explains, without quoting the key or passphrase.
+            if (passphrase != null) Assert.DoesNotContain(passphrase, text);
+            _factory.WithDb(db => { Assert.Empty(db.DatabaseConnections); Assert.Empty(db.Secrets); return 0; });
+        }
+
+        [Fact]
+        public async Task KeyPair_IsOnlyForSnowflake()
+        {
+            await EnsureAuthAsync();
+            var body = new JsonObject
+            {
+                ["name"] = "PG", ["type"] = "postgresql", ["server"] = "db.example.com", ["port"] = 5432,
+                ["username"] = "u", ["databaseName"] = "sales", ["useSsh"] = false,
+                ["authMethod"] = "keypair", ["privateKey"] = NewKeyPem()
+            };
+            foreach (var (method, url) in new[] { (HttpMethod.Post, "/api/v1/connections"), (HttpMethod.Post, "/api/v1/connections/test") })
+            {
+                using var response = await Send(method, url, body);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                var details = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<JsonObject>("details");
+                Assert.Equal(new[] { "authMethod" }, details.Select(d => d.Key));
+            }
+
+            // "password" is accepted for every type.
+            body["authMethod"] = "password";
+            body.Remove("privateKey");
+            using var ok = await Send(HttpMethod.Post, "/api/v1/connections", body);
+            Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+            Assert.Equal("password", (await ok.Content.ReadFromJsonAsync<JsonObject>()).GetValue<string>("authMethod"));
+        }
+
+        [Fact]
+        public async Task TestEndpoint_WithKeyPair_NeedsAKey_FromTheRequestOrTheSavedConnection()
+        {
+            await EnsureAuthAsync();
+
+            var noKey = new JsonObject { ["type"] = "snowflake", ["account"] = "acct", ["username"] = "u", ["authMethod"] = "keypair" };
+            using (var response = await Send(HttpMethod.Post, "/api/v1/connections/test", noKey))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                var details = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<JsonObject>("details");
+                Assert.Equal(new[] { "privateKey" }, details.Select(d => d.Key));
+            }
+
+            var wrongPassphrase = new JsonObject
+            {
+                ["type"] = "snowflake", ["account"] = "acct", ["username"] = "u", ["authMethod"] = "keypair",
+                ["privateKey"] = NewEncryptedKeyPem(), ["privateKeyPassphrase"] = "nope"
+            };
+            using (var response = await Send(HttpMethod.Post, "/api/v1/connections/test", wrongPassphrase))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                var details = (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<JsonObject>("details");
+                Assert.Equal(new[] { "privateKeyPassphrase" }, details.Select(d => d.Key));
+            }
+        }
+
+        [Fact]
+        public void ConnectionString_WithKeyPair_SelectsTheJwtAuthenticator_AndTheDriverReadsTheKeyBackWhole()
+        {
+            string pem = NewEncryptedKeyPem();
+            var settings = new SnowflakeSettings("myorg-myaccount", "WH", "PUBLIC", null) { KeyPair = new SnowflakeKeyPair(pem, Passphrase) };
+            var factory = new DbConnectionFactory();
+            string connectionString = factory.ConnectionString(WebDatabaseType.Snowflake, null, 0, "svc_user", "ignored-password", "SALES", settings);
+
+            var parsed = ParseWithTheDriver(connectionString, password: null);
+            Assert.Equal("snowflake_jwt", parsed["AUTHENTICATOR"]);
+            Assert.Equal(pem, parsed["PRIVATE_KEY"]);
+            Assert.Equal(Passphrase, parsed["PRIVATE_KEY_PWD"]);
+            Assert.Equal("svc_user", parsed["USER"]);
+            Assert.Equal("SALES", parsed["DB"]);
+            Assert.False(parsed.ContainsKey("PASSWORD") && !string.IsNullOrEmpty(parsed["PASSWORD"]));
+
+            // No password reaches the driver for a key pair connection.
+            using var conn = (SnowflakeDbConnection)factory.Create(WebDatabaseType.Snowflake, null, 0, "svc_user", "ignored-password", "SALES", settings);
+            Assert.Null(conn.Password);
+
+            // An unencrypted key: no passphrase keyword at all.
+            var plain = settings with { KeyPair = new SnowflakeKeyPair(NewKeyPem(), null) };
+            Assert.False(ParseWithTheDriver(factory.ConnectionString(WebDatabaseType.Snowflake, null, 0, "u", null, "SALES", plain), null)
+                .ContainsKey("PRIVATE_KEY_PWD"));
+
+            // The settings never print the key (records print their properties).
+            Assert.DoesNotContain(PemBodyLine(pem), settings.ToString());
+            Assert.DoesNotContain(Passphrase, settings.ToString());
+        }
+
+        /// <summary>
+        /// What "Test connection" does with a key before it reaches the network: the driver reads
+        /// the stored key (and passphrase) from the connection string QueryTree builds and signs
+        /// its login JWT with it. Covers every key form the API accepts. Reaches into the driver's
+        /// internals, like <see cref="ConnectionString_IsReadBackByTheDriversOwnParser_WithNoExtraKeywords"/>.
+        /// </summary>
+        [Fact]
+        public void Driver_SignsItsLoginToken_WithEveryKeyFormTheApiAccepts()
+        {
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            var accepted = new List<(string Pem, string Passphrase)>
+            {
+                (NewKeyPem(), null),
+                (NewEncryptedKeyPem(), Passphrase),
+                (rsa.ExportRSAPrivateKeyPem(), null),
+            };
+
+            foreach (var (uploaded, passphrase) in accepted)
+            {
+                Assert.True(SnowflakeKeyPair.TryParse(uploaded.Replace("\n", "\r\n"), passphrase, out var keyPair, out _, out string message), message);
+                var settings = new SnowflakeSettings("myorg-myaccount", "WH", "PUBLIC", null) { KeyPair = keyPair };
+                string connectionString = new DbConnectionFactory().ConnectionString(WebDatabaseType.Snowflake, null, 0, "svc_user", null, "SALES", settings);
+
+                string jwt = GenerateDriverJwt(connectionString);
+                Assert.Equal(3, jwt.Split('.').Length);
+                // Issued for MYORG-MYACCOUNT.SVC_USER, as Snowflake expects.
+                var payload = JsonNode.Parse(Convert.FromBase64String(Base64(jwt.Split('.')[1])))!.AsObject();
+                Assert.StartsWith("MYORG-MYACCOUNT.SVC_USER", payload.GetValue<string>("sub"));
+            }
+
+            // A wrong passphrase stored for a key is reported by the driver without quoting either.
+            string encrypted = NewEncryptedKeyPem();
+            var wrong = new SnowflakeSettings("myorg-myaccount", "WH", "PUBLIC", null) { KeyPair = new SnowflakeKeyPair(encrypted, "wrong-passphrase") };
+            var error = Assert.ThrowsAny<Exception>(() => GenerateDriverJwt(
+                new DbConnectionFactory().ConnectionString(WebDatabaseType.Snowflake, null, 0, "svc_user", null, "SALES", wrong)));
+            Assert.DoesNotContain(PemBodyLine(encrypted), error.ToString());
+            Assert.DoesNotContain("wrong-passphrase", error.ToString());
+
+            static string Base64(string url)
+            {
+                string b = url.Replace('-', '+').Replace('_', '/');
+                return b + new string('=', (4 - b.Length % 4) % 4);
+            }
+        }
+
+        private static Dictionary<string, string> ParseWithTheDriver(string connectionString, string password)
+        {
+            var assembly = typeof(SnowflakeDbConnection).Assembly;
+            var propertiesType = assembly.GetTypes().Single(t => t.Name == "SFSessionProperties");
+            var contextType = assembly.GetTypes().Single(t => t.Name == "SessionPropertiesContext");
+            var parse = propertiesType.GetMethod("ParseConnectionString",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                new[] { typeof(string), contextType });
+            Assert.NotNull(parse);
+            var context = Activator.CreateInstance(contextType, nonPublic: true);
+            if (password != null)
+                contextType.GetProperty("Password")!.SetValue(context, new NetworkCredential("", password).SecurePassword);
+            return ((System.Collections.IEnumerable)parse.Invoke(null, new[] { connectionString, context }))
+                .Cast<object>()
+                .ToDictionary(kv => kv.GetType().GetProperty("Key")!.GetValue(kv)!.ToString(), kv => (string)kv.GetType().GetProperty("Value")!.GetValue(kv));
+        }
+
+        /// <summary>The login JWT the driver's key pair authenticator signs for <paramref name="connectionString"/> (no network).</summary>
+        private static string GenerateDriverJwt(string connectionString)
+        {
+            var assembly = typeof(SnowflakeDbConnection).Assembly;
+            const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var sessionType = assembly.GetTypes().Single(t => t.Name == "SFSession");
+            var contextType = assembly.GetTypes().Single(t => t.Name == "SessionPropertiesContext");
+            var authenticatorType = assembly.GetTypes().Single(t => t.Name == "KeyPairAuthenticator");
+            var sessionCtor = sessionType.GetConstructor(Any, new[] { typeof(string), contextType });
+            var authenticatorCtor = authenticatorType.GetConstructor(Any, new[] { sessionType });
+            var generate = authenticatorType.GetMethod("GenerateJwtToken", Any);
+            Assert.NotNull(sessionCtor);
+            Assert.NotNull(authenticatorCtor);
+            Assert.NotNull(generate);
+            try
+            {
+                var session = sessionCtor.Invoke(new[] { connectionString, Activator.CreateInstance(contextType, nonPublic: true) });
+                return (string)generate.Invoke(authenticatorCtor.Invoke(new[] { session }), null);
+            }
+            catch (System.Reflection.TargetInvocationException e) when (e.InnerException != null)
+            {
+                throw e.InnerException;
+            }
+        }
+
         // ------------------------------------------------------------------ introspection
 
         private static DbTable Employees()

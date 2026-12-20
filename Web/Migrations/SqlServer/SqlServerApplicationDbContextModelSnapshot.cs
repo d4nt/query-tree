@@ -240,6 +240,9 @@ namespace QueryTree.Migrations.SqlServer
                     b.Property<string>("Account")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("AuthMethod")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 

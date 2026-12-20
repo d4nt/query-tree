@@ -102,7 +102,7 @@ namespace QueryTree.Api
             Db.DatabaseConnections.Add(connection);
             Db.SaveChanges();
 
-            SaveSecrets(connection, request.Password, request.SshPassword);
+            SaveSecrets(connection, request, valid);
 
             return CreatedAtAction(nameof(Detail), new { id = connection.DatabaseConnectionID },
                 ToDto(LoadConnection(connection.DatabaseConnectionID, DatabaseAccess.View)!));
@@ -123,8 +123,8 @@ namespace QueryTree.Api
             Apply(connection, request, valid);
             Db.SaveChanges();
 
-            // A supplied password replaces the stored secret; an omitted one keeps it.
-            SaveSecrets(connection, request.Password, request.SshPassword);
+            // A supplied password or private key replaces the stored secret; an omitted one keeps it.
+            SaveSecrets(connection, request, valid);
 
             return Ok(ToDto(LoadConnection(id, DatabaseAccess.View)!));
         }
@@ -140,6 +140,7 @@ namespace QueryTree.Api
 
             _passwords.DeleteSecret(SecretKeys.DatabasePassword(id));
             _passwords.DeleteSecret(SecretKeys.SshPassword(id));
+            SnowflakeKeyPair.Delete(_passwords, id);
 
             Db.DatabaseConnections.Remove(connection);
             Db.UserDatabaseConnections.RemoveWhere(uc => uc.DatabaseConnectionID == id);
@@ -166,9 +167,18 @@ namespace QueryTree.Api
             if (!TryValidate(request, existing, out var valid, out var invalid, requireNames: false))
                 return invalid;
 
-            string? password = request.Password;
-            if (password == null && existing != null)
-                password = _passwords.GetSecret(SecretKeys.DatabasePassword(existing.DatabaseConnectionID));
+            // Snowflake key pair: the key sent with the request, else the saved connection's.
+            var snowflake = valid.Snowflake;
+            if (snowflake != null && valid.AuthMethod == DatabaseAuthMethod.KeyPair)
+                snowflake = snowflake with { KeyPair = valid.NewKeyPair ?? SnowflakeKeyPair.Load(_passwords, existing!.DatabaseConnectionID) };
+
+            string? password = null;
+            if (valid.AuthMethod == DatabaseAuthMethod.Password)
+            {
+                password = request.Password;
+                if (password == null && existing != null)
+                    password = _passwords.GetSecret(SecretKeys.DatabasePassword(existing.DatabaseConnectionID));
+            }
 
             SshProxyCredentials? credentials = null;
             if (valid.UseSsh)
@@ -199,7 +209,7 @@ namespace QueryTree.Api
 
             bool ok = _dbManager.TryUseDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
                 request.SshServer, request.SshPort, credentials, trustedHostKey, username, password, databaseName, out string? error,
-                valid.Snowflake);
+                snowflake);
 
             return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
         }
@@ -273,9 +283,11 @@ namespace QueryTree.Api
 
         /// <summary>
         /// A validated connection request: the parsed type, the SSH settings to store and, for
-        /// Snowflake, its account settings (trimmed).
+        /// Snowflake, its account settings (trimmed), how it signs in and, when the request sent
+        /// one, the checked private key (null: keep the stored key).
         /// </summary>
-        private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey, SnowflakeSettings? Snowflake = null);
+        private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey, SnowflakeSettings? Snowflake = null,
+            DatabaseAuthMethod AuthMethod = DatabaseAuthMethod.Password, SnowflakeKeyPair? NewKeyPair = null);
 
         /// <summary>Snowflake connects to <c>&lt;account&gt;.snowflakecomputing.com</c> over HTTPS.</summary>
         private const string SnowflakeHostSuffix = ".snowflakecomputing.com";
@@ -304,7 +316,15 @@ namespace QueryTree.Api
 
             bool knownType = ApiConventions.TryParseApiEnum(request.Type, out DatabaseType type);
             if (knownType && type == DatabaseType.Snowflake)
-                return TryValidateSnowflake(request, requireNames, out valid, out invalid);
+                return TryValidateSnowflake(request, existing, requireNames, out valid, out invalid);
+
+            // Key pair authentication is Snowflake's; the other types sign in with a password.
+            if (request.AuthMethod != null &&
+                (!ApiConventions.TryParseApiEnum(request.AuthMethod, out DatabaseAuthMethod method) || method != DatabaseAuthMethod.Password))
+            {
+                invalid = Validation("authMethod must be password: key pair authentication is only for Snowflake.", "authMethod");
+                return false;
+            }
 
             if (string.IsNullOrWhiteSpace(request.Server) || !knownType ||
                 (requireNames && (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.DatabaseName))))
@@ -342,8 +362,14 @@ namespace QueryTree.Api
         /// the driver's connection string, whose parser doesn't honour quoting for every keyword
         /// (a quoted database, schema, warehouse or role name is cut at its first ';'), so they may
         /// not contain quotes, ';' or control characters.
+        /// <para>
+        /// authMethod is <c>password</c> or <c>keypair</c> (omitted: the saved connection's
+        /// method, else password). Key pair needs a privateKey (an RSA private key in PEM form,
+        /// with privateKeyPassphrase when it is encrypted) unless the saved connection already
+        /// has one; going back to a password from a key pair needs the password.
+        /// </para>
         /// </summary>
-        private bool TryValidateSnowflake(ConnectionRequest request, bool requireNames,
+        private bool TryValidateSnowflake(ConnectionRequest request, DatabaseConnection? existing, bool requireNames,
             out ValidConnection valid, out IActionResult invalid)
         {
             valid = null!;
@@ -371,6 +397,31 @@ namespace QueryTree.Api
             CheckName("schema", request.Schema, requireNames);
             CheckName("role", request.Role, required: false);
 
+            // The saved connection's sign-in, if it is a Snowflake one.
+            DatabaseAuthMethod? existingMethod = existing?.Type == DatabaseType.Snowflake ? existing.AuthMethod : null;
+            DatabaseAuthMethod authMethod = existingMethod ?? DatabaseAuthMethod.Password;
+            SnowflakeKeyPair? newKeyPair = null;
+            if (request.AuthMethod != null && !ApiConventions.TryParseApiEnum(request.AuthMethod, out authMethod))
+            {
+                Fail("authMethod", "authMethod must be one of: password, keypair.");
+            }
+            else if (authMethod == DatabaseAuthMethod.KeyPair)
+            {
+                if (!string.IsNullOrWhiteSpace(request.PrivateKey))
+                {
+                    if (!SnowflakeKeyPair.TryParse(request.PrivateKey, request.PrivateKeyPassphrase, out newKeyPair, out string field, out string message))
+                        Fail(field, message);
+                }
+                else if (existingMethod != DatabaseAuthMethod.KeyPair)
+                {
+                    Fail("privateKey", "privateKey is required for key pair authentication.");
+                }
+            }
+            else if (existingMethod == DatabaseAuthMethod.KeyPair && request.Password == null)
+            {
+                Fail("password", "password is required to switch from key pair authentication to a password.");
+            }
+
             if (errors.Count > 0)
             {
                 invalid = ValidationDetails(string.Join(" ", errors.Values.Select(v => v[0])), errors);
@@ -378,7 +429,8 @@ namespace QueryTree.Api
             }
 
             valid = new ValidConnection(DatabaseType.Snowflake, UseSsh: false, SshKey: null,
-                new SnowflakeSettings(account!, Blank(request.Warehouse), Blank(request.Schema), Blank(request.Role)));
+                new SnowflakeSettings(account!, Blank(request.Warehouse), Blank(request.Schema), Blank(request.Role)),
+                authMethod, newKeyPair);
             return true;
 
             void CheckName(string field, string? value, bool required)
@@ -408,6 +460,7 @@ namespace QueryTree.Api
             c.Type == DatabaseType.Snowflake ? c.Warehouse : null,
             c.Type == DatabaseType.Snowflake ? c.SchemaName : null,
             c.Type == DatabaseType.Snowflake ? c.Role : null,
+            ApiConventions.ToApiString(c.AuthMethod),
             c.Description,
             c.UseSsh,
             c.UseSshKey,
@@ -460,6 +513,7 @@ namespace QueryTree.Api
                 c.Role = null;
             }
 
+            c.AuthMethod = valid.AuthMethod;
             c.UseSsh = valid.UseSsh;
             c.SshServer = valid.UseSsh ? request.SshServer : null;
             c.SshPort = valid.UseSsh ? request.SshPort : null;
@@ -468,20 +522,36 @@ namespace QueryTree.Api
             c.SshKeyFileID = valid.SshKey?.Id;
         }
 
-        private void SaveSecrets(DatabaseConnection c, string? password, string? sshPassword)
+        /// <summary>
+        /// Stores the secrets the saved connection signs in with and removes the ones it no longer
+        /// uses: a key pair connection keeps no database password, a password one no private key,
+        /// and a connection without (password-based) SSH no SSH password.
+        /// </summary>
+        private void SaveSecrets(DatabaseConnection c, ConnectionRequest request, ValidConnection valid)
         {
-            if (password != null)
-                _passwords.SetSecret(SecretKeys.DatabasePassword(c.DatabaseConnectionID), password);
+            int id = c.DatabaseConnectionID;
+            if (c.AuthMethod == DatabaseAuthMethod.KeyPair)
+            {
+                _passwords.DeleteSecret(SecretKeys.DatabasePassword(id));
+                // A new key replaces the stored key and passphrase together; none sent keeps both.
+                valid.NewKeyPair?.Save(_passwords, id);
+            }
+            else
+            {
+                if (request.Password != null)
+                    _passwords.SetSecret(SecretKeys.DatabasePassword(id), request.Password);
+                SnowflakeKeyPair.Delete(_passwords, id);
+            }
 
             if (c.UseSsh && !c.UseSshKey)
             {
-                if (sshPassword != null)
-                    _passwords.SetSecret(SecretKeys.SshPassword(c.DatabaseConnectionID), sshPassword);
+                if (request.SshPassword != null)
+                    _passwords.SetSecret(SecretKeys.SshPassword(id), request.SshPassword);
             }
             else
             {
                 // SSH off or key based: no stale SSH password may remain.
-                _passwords.DeleteSecret(SecretKeys.SshPassword(c.DatabaseConnectionID));
+                _passwords.DeleteSecret(SecretKeys.SshPassword(id));
             }
         }
     }

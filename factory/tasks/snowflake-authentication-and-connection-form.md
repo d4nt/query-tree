@@ -1,6 +1,6 @@
 ---
 title: "Snowflake: authentication and connection form"
-status: todo
+status: in-progress
 priority: p2
 initiative: release
 phase: 6
@@ -8,6 +8,7 @@ use_case: Connect a database
 tags: [web, spa, snowflake, security]
 depends_on: [snowflake-connection-model-driver-introspection-and-api]
 decisions: [which-snowflake-authentication-methods-to-support]
+branch: task/snowflake-authentication-and-connection-form
 created: 2026-12-17
 updated: 2026-12-20
 ---
@@ -32,3 +33,4 @@ Snowflake connection (no Snowflake-specific UI assumptions).
 
 - 2026-12-17: split out of `snowflake-support`. Waits on the open decision.
 - 2026-12-20: decision `which-snowflake-authentication-methods-to-support` decided: password + key pair (passphrase-protected keys supported); no OAuth.
+- 2026-12-20: started on branch `task/snowflake-authentication-and-connection-form`.

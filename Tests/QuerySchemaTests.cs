@@ -35,6 +35,16 @@ namespace QueryTree.Engine.Tests
             {""Type"":""Line Chart"",""Id"":""e1f2a3b4-c5d6-47e8-89fa-0b1c2d3e4f50"",""Inputs"":[""2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901""],""HorizontalAxis"":""DeptID"",""DataSeriesColumnIndexes"":[1],""Name"":""Line Chart 1"",""Top"":500,""Left"":500,""Columns"":[],""ColumnTypes"":[]}
           ],""SelectedNodeId"":""e1f2a3b4-c5d6-47e8-89fa-0b1c2d3e4f50""}";
 
+        /// <summary>
+        /// Legacy jQuery builder cross join ("Every possible combination"): its Join form kept both
+        /// column dropdowns, which default to the first column, so the columns are saved but meaningless.
+        /// </summary>
+        public const string LegacyCrossJoinReport = @"{""Nodes"":[
+            {""Type"":""Data Table"",""Id"":""4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09"",""Name"":""employees"",""Top"":40,""Left"":40,""Table"":""employees"",""Columns"":[""ID"",""Name"",""DeptID"",""Hired"",""Active"",""Notes""],""ColumnTypes"":[""int"",""varchar"",""int"",""datetime"",""bit"",""xml""]},
+            {""Type"":""Data Table"",""Id"":""8e7d6c5b-4a39-4281-b7c6-d5e4f3a2b1c0"",""Name"":""departments"",""Top"":200,""Left"":40,""Table"":""departments"",""Columns"":[""ID"",""Name""],""ColumnTypes"":[""int"",""varchar""]},
+            {""Type"":""Join"",""Id"":""b2a1c0d9-e8f7-46a5-9b4c-3d2e1f0a9b8c"",""Name"":""Join 1"",""Top"":120,""Left"":260,""Inputs"":[""4c3b2a19-0f8e-4d7c-9b6a-5e4d3c2b1a09"",""8e7d6c5b-4a39-4281-b7c6-d5e4f3a2b1c0""],""JoinType"":""Cross"",""Table1Column"":""ID"",""Table2Column"":""ID"",""Columns"":[],""ColumnTypes"":[]}
+          ],""SelectedNodeId"":""b2a1c0d9-e8f7-46a5-9b4c-3d2e1f0a9b8c""}";
+
         /// <summary>SPA visual builder (serializeDefinition, before SchemaVersion): base58 ids, a two-condition filter chain (Group).</summary>
         public const string SpaBuilderReport = @"{""Builder"":""visual"",""Nodes"":[
             {""Id"":""T4kQ9z"",""Type"":""Data Table"",""Name"":""employees"",""Left"":60,""Top"":60,""Table"":""employees""},
@@ -53,7 +63,7 @@ namespace QueryTree.Engine.Tests
           ],""SelectedNodeId"":""o1""}";
 
         public static IEnumerable<object[]> Reports() =>
-            from report in new[] { LegacyBuilderReport, LegacyWizardReport, SpaBuilderReport, SpaWizardReport }
+            from report in new[] { LegacyBuilderReport, LegacyWizardReport, LegacyCrossJoinReport, SpaBuilderReport, SpaWizardReport }
             from dialect in Dialects
             select new object[] { report, dialect };
 
@@ -81,8 +91,27 @@ namespace QueryTree.Engine.Tests
         }
 
         [Theory]
+        [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
+        public void LegacyCrossJoinReport_StillLoads_AsATrueCrossJoin(DatabaseType dialect)
+        {
+            var query = new Query(dialect, LegacyCrossJoinReport, Tables);
+            var target = Selected(LegacyCrossJoinReport);
+
+            var sql = query.GetCommand(target).Sql;
+            Assert.Contains("CROSS JOIN", sql);
+            Assert.DoesNotContain(" ON ", sql);
+            Assert.True(Node(query, target).IsConfigured());
+
+            // The stale columns it carries make no difference: same SQL without them.
+            var withoutColumns = LegacyCrossJoinReport.Replace(@"""Table1Column"":""ID"",""Table2Column"":""ID"",", "");
+            Assert.NotEqual(LegacyCrossJoinReport, withoutColumns);
+            Assert.Equal(sql, new Query(dialect, withoutColumns, Tables).GetCommand(target).Sql);
+        }
+
+        [Theory]
         [InlineData(LegacyBuilderReport)]
         [InlineData(LegacyWizardReport)]
+        [InlineData(LegacyCrossJoinReport)]
         [InlineData(SpaBuilderReport)]
         [InlineData(SpaWizardReport)]
         public void Upgrade_StampsTheCurrentVersionFirst_AndKeepsEverythingElse(string report)
@@ -158,6 +187,7 @@ namespace QueryTree.Engine.Tests
         [Theory]
         [InlineData(LegacyBuilderReport)]
         [InlineData(LegacyWizardReport)]
+        [InlineData(LegacyCrossJoinReport)]
         [InlineData(SpaBuilderReport)]
         [InlineData(SpaWizardReport)]
         public void UnversionedReport_RunsEveryStepInOrder(string report)

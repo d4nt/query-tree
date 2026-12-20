@@ -327,6 +327,15 @@ namespace QueryTree.Engine.Tests
         }
 
         [Fact]
+        public void CrossJoinWithoutColumns()
+        {
+            var sql = Sql("j", Emp, Dept, Join("j", "e", "d", "Cross", leftColumn: "", rightColumn: ""));
+
+            Assert.Contains($"node_j AS (SELECT {EmpColumns},{DeptAfterEmp} FROM \"EMPLOYEES\" AS table_e CROSS JOIN \"DEPARTMENTS\" AS table_d)", sql);
+            Assert.DoesNotContain(" ON ", sql);
+        }
+
+        [Fact]
         public void JoinOfNonTableInputsUsesTheirCtes()
         {
             var sql = Sql("j", Emp, Dept,

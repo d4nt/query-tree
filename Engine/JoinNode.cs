@@ -88,13 +88,17 @@ namespace QueryTree.Engine
         private bool IsUnionFullOuterJoin =>
             JoinType == JoinType.FullOuter && DatabaseType == DatabaseType.MySQL;
 
+        /// <summary>
+        /// Two inputs, and (except for a cross join, which matches every row with every row
+        /// and has no ON clause) both join columns present in them.
+        /// </summary>
         public override bool IsConfigured()
         {
             var columns = GetColumns();
             return Inputs.Count == 2
                 && columns.Count > 0
-                && columns.Contains(Table1Column)
-                && columns.Contains(Table2Column);
+                && (JoinType == JoinType.Cross
+                    || (columns.Contains(Table1Column) && columns.Contains(Table2Column)));
         }
 
         public override void UpdateSettings(Dictionary<string, object> settings)
@@ -257,8 +261,6 @@ namespace QueryTree.Engine
 			var table1 = InputDict[Inputs[0]];
             var table2 = InputDict[Inputs[1]];
 
-			var y = table2.GetColumns().IndexOf(Table2Column);
-
             if (table1 is ICollapsibleQueryNode)
             {
                 sql = (table1 as ICollapsibleQueryNode).GetTableFrom();
@@ -276,18 +278,28 @@ namespace QueryTree.Engine
                 sql = string.Format(" FROM {0} ", table1.GetDependencySql());
             }
 
-            joiningCol = string.Format("ON {0} = ", Table1JoinColumnSql());
-
             if (table2 is DatabaseTableNode)
             {
-                joiningCol += (table2 as DatabaseTableNode).GetRawColumnName(y);
                 table2FromClause = string.Format("{0} AS {1}", (table2 as DatabaseTableNode).GetDatabaseTable(), table2.GetTableAlias());
             }
             else
             {
-                joiningCol += table2.GetColumnName(y);
                 table2FromClause = table2.GetDependencySql();
             }
+
+            if (joinType == JoinType.Cross)
+            {
+                // Every row of the first input with every row of the second: no ON clause, so
+                // the join columns aren't needed (the SPA saves none; reports saved by the old
+                // jQuery builder may still carry stale ones, which are ignored).
+                return sql + string.Format("CROSS JOIN {0}", table2FromClause);
+            }
+
+            var y = table2.GetColumns().IndexOf(Table2Column);
+            joiningCol = string.Format("ON {0} = ", Table1JoinColumnSql());
+            joiningCol += table2 is DatabaseTableNode table2Table
+                ? table2Table.GetRawColumnName(y)
+                : table2.GetColumnName(y);
 
             switch (joinType)
             {
@@ -305,9 +317,6 @@ namespace QueryTree.Engine
                     // (previously a "... UNION FROM ..." with no second select list was emitted
                     // here for every dialect, which isn't valid SQL).
                     sql += string.Format("FULL OUTER JOIN {0} {1}", table2FromClause, joiningCol);
-                    break;
-                case JoinType.Cross:
-                    sql += string.Format("CROSS JOIN {0}", table2FromClause);
                     break;
             }
 

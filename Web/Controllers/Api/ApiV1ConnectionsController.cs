@@ -196,22 +196,28 @@ namespace QueryTree.Api
                 }
             }
 
-            // Testing edits to a saved connection that still uses the same SSH server: its
-            // trusted host key must match. A new connection, or a new SSH server, accepts any key
-            // here; nothing is recorded until the connection is saved and used.
-            string? trustedHostKey = existing != null && valid.UseSsh && SameSshServer(existing, request.SshServer, request.SshPort)
-                ? existing.SshHostKeyFingerprint
-                : null;
+            // The key the user confirmed (sent with the request) must match. Otherwise, testing
+            // edits to a saved connection that still uses the same SSH server: its trusted host
+            // key must match. A new connection, or a new SSH server, accepts any key here and
+            // reports it for the user to confirm; nothing is recorded by a test.
+            string? trustedHostKey = !valid.UseSsh ? null
+                : valid.ConfirmedHostKey
+                  ?? (existing != null && SameSshServer(existing, request.SshServer, request.SshPort) ? existing.SshHostKeyFingerprint : null);
 
             // Snowflake names are used trimmed, as they would be saved.
             string? username = valid.Snowflake != null ? request.Username?.Trim() : request.Username;
             string? databaseName = valid.Snowflake != null ? request.DatabaseName?.Trim() : request.DatabaseName;
 
-            bool ok = _dbManager.TryUseDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
-                request.SshServer, request.SshPort, credentials, trustedHostKey, username, password, databaseName, out string? error,
-                snowflake);
+            var outcome = _dbManager.TestDbConnection(valid.Type, request.Server, request.Port, valid.UseSsh,
+                request.SshServer, request.SshPort, credentials, trustedHostKey, username, password, databaseName, snowflake);
 
-            return Ok(new ConnectionTestResultDto(ok, ok ? null : error));
+            string? presented = valid.UseSsh ? outcome.PresentedHostKeyFingerprint : null;
+            var status = SshHostKeyTrust.Status(trustedHostKey, presented);
+            return Ok(new ConnectionTestResultDto(
+                outcome.Ok,
+                outcome.Ok ? null : outcome.Error,
+                status == null ? null : presented,
+                status == null ? null : ApiConventions.ToApiString(status.Value)));
         }
 
         // -------------------------------------------------------------- ssh host key
@@ -287,7 +293,7 @@ namespace QueryTree.Api
         /// one, the checked private key (null: keep the stored key).
         /// </summary>
         private sealed record ValidConnection(DatabaseType Type, bool UseSsh, SshKeyFile? SshKey, SnowflakeSettings? Snowflake = null,
-            DatabaseAuthMethod AuthMethod = DatabaseAuthMethod.Password, SnowflakeKeyPair? NewKeyPair = null);
+            DatabaseAuthMethod AuthMethod = DatabaseAuthMethod.Password, SnowflakeKeyPair? NewKeyPair = null, string? ConfirmedHostKey = null);
 
         /// <summary>Snowflake connects to <c>&lt;account&gt;.snowflakecomputing.com</c> over HTTPS.</summary>
         private const string SnowflakeHostSuffix = ".snowflakecomputing.com";
@@ -351,7 +357,19 @@ namespace QueryTree.Api
                 }
             }
 
-            valid = new ValidConnection(type, useSsh, key);
+            // A host key fingerprint the user confirmed (only meaningful with an SSH tunnel).
+            string? confirmedHostKey = null;
+            if (useSsh && !string.IsNullOrWhiteSpace(request.SshHostKeyFingerprint))
+            {
+                confirmedHostKey = request.SshHostKeyFingerprint.Trim();
+                if (!SshHostKeyTrust.IsFingerprint(confirmedHostKey))
+                {
+                    invalid = Validation("sshHostKeyFingerprint must be an SSH host key fingerprint such as SHA256:<43 base64 characters>.", "sshHostKeyFingerprint");
+                    return false;
+                }
+            }
+
+            valid = new ValidConnection(type, useSsh, key, ConfirmedHostKey: confirmedHostKey);
             return true;
         }
 
@@ -485,6 +503,10 @@ namespace QueryTree.Api
             // (or turning SSH off) forgets it, and the new server is trusted on first use.
             if (!valid.UseSsh || !SameSshServer(c, request.SshServer, request.SshPort))
                 c.SshHostKeyFingerprint = null;
+            // A fingerprint the user confirmed (after "Test connection") is the only key trusted
+            // from now on, replacing any other.
+            if (valid.ConfirmedHostKey != null)
+                c.SshHostKeyFingerprint = valid.ConfirmedHostKey;
 
             c.Name = request.Name!.Trim();
             c.Type = valid.Type;

@@ -735,15 +735,34 @@ namespace QueryTree.Managers
         /// </summary>
         public bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, Action<DbConnection> action, out string error, out string hostKeyFingerprint, SnowflakeSettings snowflake = null)
         {
+            return TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, trustedHostKeyFingerprint, username, password, databaseName,
+                action, out error, out hostKeyFingerprint, out _, snowflake);
+        }
+
+        /// <summary>
+        /// "Test connection": opens the database as <see cref="TryUseDbConnection(DatabaseType, string, int, bool, string, int?, SshProxyCredentials, string, string, string, string, Action{DbConnection}, out string, out string, SnowflakeSettings)"/>
+        /// does and records nothing, reporting the host key the SSH server presented (accepted or
+        /// not) so the user can confirm it. Virtual for tests (no SSH server needed).
+        /// </summary>
+        public virtual ConnectionTestOutcome TestDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, SnowflakeSettings snowflake = null)
+        {
+            bool ok = TryUseDbConnection(type, server, port, useSsh, sshServer, sshPort, credentials, trustedHostKeyFingerprint, username, password, databaseName,
+                conn => { return; }, out string error, out _, out string presented, snowflake);
+            return new ConnectionTestOutcome(ok, ok ? null : error, useSsh ? presented : null);
+        }
+
+        private bool TryUseDbConnection(DatabaseType type, string server, int port, bool useSsh, string sshServer, int? sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, string username, string password, string databaseName, Action<DbConnection> action, out string error, out string hostKeyFingerprint, out string presentedHostKeyFingerprint, SnowflakeSettings snowflake)
+        {
             error = null;
             hostKeyFingerprint = null;
+            presentedHostKeyFingerprint = null;
             if (type == DatabaseType.Snowflake && useSsh)
             {
                 // The API refuses this; a stored row that says otherwise isn't tunnelled either.
                 error = "SSH tunnels aren't supported for Snowflake connections.";
                 return false;
             }
-            string accepted = null;
+            string accepted = null, presented = null;
             bool databaseAccessDenied = false;
             try
             {
@@ -759,11 +778,12 @@ namespace QueryTree.Managers
                                 {
                                     action(conn);
                                 }
-                            }, out error);
+                            }, out error, out presented);
                     }
                     finally
                     {
                         hostKeyFingerprint = accepted;
+                        presentedHostKeyFingerprint = presented;
                     }
                 }
                 else

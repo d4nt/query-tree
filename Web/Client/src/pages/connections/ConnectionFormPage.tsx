@@ -14,16 +14,19 @@ import { DB_TYPES, dbType } from '../../lib/util';
 import {
   EMPTY_CONNECTION_FORM,
   chooseType as withType,
+  confirmHostKey,
   connectionPayload,
   connectionTarget,
   formFromConnection,
+  hostKeyPrompt,
   isEncryptedPrivateKey,
   isSnowflake,
   privateKeyFileProblem,
+  setField,
   sshSupported,
   validateConnectionForm,
 } from '../../lib/connectionForm';
-import type { ConnectionFormErrors, ConnectionFormState, EditingConnection } from '../../lib/connectionForm';
+import type { ConnectionFormErrors, ConnectionFormState, EditingConnection, HostKeyPrompt } from '../../lib/connectionForm';
 
 type FormState = ConnectionFormState;
 
@@ -65,7 +68,7 @@ export function ConnectionFormPage() {
   const hasStoredKey = editing != null && isSnowflake(editing.type) && editing.authMethod === 'keypair';
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
-    setForm((f) => ({ ...f, [k]: v }));
+    setForm((f) => setField(f, k, v));
     setErrors((e) => ({ ...e, [k]: undefined }));
     setTest(null);
   };
@@ -156,6 +159,7 @@ export function ConnectionFormPage() {
   const serverError = saveError ?? (testMutation.error instanceof ApiError ? testMutation.error : null);
   const fieldError = (k: keyof FormState) => errors[k] ?? serverError?.field(k);
   const keyEncrypted = isEncryptedPrivateKey(form.privateKey);
+  const hostKey = hostKeyPrompt(form, test);
 
   return (
     <main className="page page-form">
@@ -201,6 +205,14 @@ export function ConnectionFormPage() {
               : `Check the host, port, credentials${form.useSsh ? ' and SSH settings' : ''}.`}
           </div>
         </Alert>
+      )}
+      {hostKey && (
+        <HostKeyPanel
+          prompt={hostKey}
+          trusted={form.sshHostKeyFingerprint || existing.data?.sshHostKeyFingerprint || null}
+          onConfirm={() => setForm((f) => confirmHostKey(f, hostKey.fingerprint))}
+          onUndo={() => setForm((f) => confirmHostKey(f, ''))}
+        />
       )}
       {saveError && <div className="mb-18"><ErrorAlert error={saveError} title="The connection wasn't saved" /></div>}
 
@@ -513,6 +525,60 @@ export function ConnectionFormPage() {
       </form>
     </main>
   );
+}
+
+/**
+ * The SSH server's host key after a test: confirm a new one, see that it matches the trusted
+ * one, or (when it changed) trust the new key instead. A confirmed key is saved with the
+ * connection and is then the only key QueryTree accepts.
+ */
+function HostKeyPanel({ prompt, trusted, onConfirm, onUndo }: { prompt: HostKeyPrompt; trusted: string | null; onConfirm: () => void; onUndo: () => void }) {
+  const fp = <span className="mono" style={{ wordBreak: 'break-all' }}>{prompt.fingerprint}</span>;
+  const check = (
+    <div className="faint" style={{ marginTop: 4 }}>
+      Compare it with the server&apos;s own key, e.g. <span className="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span> on the SSH server.
+    </div>
+  );
+  switch (prompt.kind) {
+    case 'confirm':
+      return (
+        <Alert
+          tone="warning"
+          title="Confirm the SSH server's host key"
+          className="mb-18"
+          action={<Button size="sm" onClick={onConfirm}>Trust this key</Button>}
+        >
+          The SSH server presented {fp}.{check}
+          <div style={{ marginTop: 4 }}>Once confirmed it is saved with the connection, and QueryTree refuses any other key.</div>
+        </Alert>
+      );
+    case 'confirmed':
+      return (
+        <Alert tone="success" title="SSH host key confirmed" className="mb-18" action={<Button size="sm" variant="ghost" onClick={onUndo}>Undo</Button>}>
+          {fp} is saved as the trusted host key when you save the connection.
+        </Alert>
+      );
+    case 'trusted':
+      return (
+        <Alert tone="info" title="SSH host key matches" className="mb-18">
+          The SSH server presented {fp}, the key this connection trusts.
+        </Alert>
+      );
+    case 'changed':
+      return (
+        <Alert
+          tone="danger"
+          title="The SSH server's host key has changed"
+          className="mb-18"
+          action={<Button size="sm" onClick={onConfirm}>Trust the new key</Button>}
+        >
+          It presented {fp}
+          {trusted ? <> but this connection trusts <span className="mono" style={{ wordBreak: 'break-all' }}>{trusted}</span></> : null}. Someone may be
+          intercepting the connection. Trust the new key only if you know the server&apos;s key was replaced: it replaces the trusted key when you save.
+          {check}
+        </Alert>
+      );
+  }
 }
 
 /** The database password: on edit, blank keeps the stored one (when there is one). */

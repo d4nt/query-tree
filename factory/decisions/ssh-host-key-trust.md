@@ -1,7 +1,7 @@
 ---
 title: "How to trust an SSH server's host key"
 status: implemented
-tasks: [ssh-host-key-verification]
+tasks: [ssh-host-key-verification, ssh-host-key-confirm-on-test]
 created: 2026-12-11
 decided: 2026-12-13
 ---
@@ -59,10 +59,12 @@ connection") may be layered on later.
 - Existing SSH connections (including upgraded legacy installs) are pinned on their next
   successful connection. The first connection remains unprotected, as chosen.
 - `POST /connections/test` checks the stored key for a saved connection with an unchanged SSH
-  server, and records nothing. Option 3 (confirm the key during Test connection) is task
-  `ssh-host-key-confirm-on-test`.
+  server, and records nothing. Option 3 (confirm the key during Test connection) was layered on
+  by task `ssh-host-key-confirm-on-test`: the test reports the presented key and its status, and a
+  confirmed fingerprint sent on create/update becomes the trusted key.
 
 ## Notes
 
 - 2026-12-13: decided (option 1) by the maintainer.
 - 2026-12-13: implemented by `ssh-host-key-verification`.
+- 2026-12-21: option 3 layered on by `ssh-host-key-confirm-on-test` (confirm the key during Test connection).

@@ -9,6 +9,7 @@ tags: [security, ssh]
 created: 2026-12-11
 updated: 2026-12-21
 branch: task/ssh-tunnel-local-port-exposure
+pr: 84
 ---
 
 ## Context

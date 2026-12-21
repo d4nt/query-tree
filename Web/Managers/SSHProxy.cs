@@ -294,8 +294,10 @@ namespace QueryTree.Managers
             }
         }
 
-        private static TimeSpan PollInterval = new TimeSpan(0, 0, 10);
-        private static TimeSpan MinAliveTime = new TimeSpan(0, 2, 0);
+        // The tunnel is a listening port on 127.0.0.1 with no credentials of its own, so it stays
+        // open only briefly after its last use (see docs/security.md, SSH tunnel local ports).
+        private static TimeSpan PollInterval = new TimeSpan(0, 0, 5);
+        private static TimeSpan MinAliveTime = new TimeSpan(0, 0, 30);
         private static TimeSpan Timeout = new TimeSpan(0, 10, 0);
 
         private const int Retries = 10;

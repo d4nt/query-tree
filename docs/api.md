@@ -167,8 +167,10 @@ a `Retry-After` header in seconds. The limits are configurable: see
 | DELETE | `/connections/{id}/users/{email}` | Remove their access               |
 | POST   | `/connections/{id}/preview` | Run an unsaved node graph (builders)   |
 
-`POST /connections/test` takes a connection body (as above, without `name`) and
-returns `{ "ok": true | false, "error": null | "..." }`. When testing edits to a saved
+`POST /connections/test` takes a connection body (as below, without `name`) and
+returns `{ "ok": true | false, "error": null | "...", "sshHostKeyFingerprint": null | "SHA256:...",
+"sshHostKeyStatus": null | "new" | "trusted" | "changed" }` (the host key fields are described
+under *SSH host keys* below; both are `null` without an SSH tunnel). When testing edits to a saved
 connection, also send `"connectionId"`: omitted passwords then fall back to the stored
 ones, and that connection's SSH key may be used. Otherwise `sshKeyId` must be one of the
 caller's own uploaded keys.
@@ -203,8 +205,24 @@ fingerprints (`status` answers `"error"`, `tables` and report results a `502 ups
 `POST /connections/test` `ok: false`). `DELETE /connections/{id}/ssh-host-key` (requires the
 *modify database* permission) clears it, so the next tunnel trusts whatever key the server then
 presents; it returns the connection. Changing a connection's SSH server or port, or turning SSH
-off, also clears it. `POST /connections/test` with a `connectionId` checks the stored key when
-the SSH server and port are unchanged; otherwise it accepts any key and records nothing.
+off, also clears it.
+
+**Confirming the host key during a test.** Over SSH, once the key exchange got that far (also
+when the test then fails, e.g. on the SSH password), `POST /connections/test` returns the
+host key the SSH server presented as `sshHostKeyFingerprint`, and `sshHostKeyStatus` says how
+it relates to the trusted key: `new` (nothing trusted: show it to the user to confirm),
+`trusted` (it matches) or `changed` (another key: the tunnel was refused, `ok` is `false` and
+`error` names both fingerprints). A test records nothing. The key a test holds the server to is
+the `sshHostKeyFingerprint` sent in the body, else (with a `connectionId`, SSH server and port
+unchanged) the saved connection's trusted key, else none (any key is accepted).
+
+The connection body (create, update and test) takes an optional `sshHostKeyFingerprint`: a
+fingerprint the user confirmed, in the form above (`SHA256:` and 43 base64 characters, else
+`400 validation` naming the field). On create and update it becomes the connection's trusted key,
+replacing any other (so confirming the new key after a `changed` test and saving is the reset),
+and from then on only that key is accepted. Omitted or `null` keeps the trusted key (forgotten as
+above when the SSH server changes; trust on first use applies when there is none). Ignored when the
+connection doesn't use SSH.
 
 #### Users (per-connection access)
 
@@ -257,12 +275,14 @@ Connection body (create/update):
   "description": "test connection",
   "useSsh": false,
   "useSshKey": false,
-  "sshServer": null, "sshPort": null, "sshUsername": null, "sshKeyId": null
+  "sshServer": null, "sshPort": null, "sshUsername": null, "sshKeyId": null,
+  "sshHostKeyFingerprint": null
 }
 ```
 
 Responses add `id`, `organisationName`, `ownedByMyOrganisation`, `createdOn`, `permissions` and
-`sshHostKeyFingerprint` (read-only, see *SSH host keys* above; it isn't accepted in the body),
+`sshHostKeyFingerprint` (the trusted key; in the body it is a fingerprint the user confirmed, see
+*SSH host keys* above),
 and `account`, `warehouse`, `schema`, `role` (`null` except on Snowflake connections) and
 `authMethod` (`password`, or `keypair` for a Snowflake connection that signs in with a key pair).
 

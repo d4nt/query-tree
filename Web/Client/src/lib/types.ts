@@ -97,11 +97,22 @@ export interface ConnectionPayload {
   sshUsername?: string | null;
   sshPassword?: string | null;
   sshKeyId?: number | null;
+  /**
+   * An SSH host key fingerprint the user confirmed after a test: saved as the connection's
+   * trusted key (create / update), and the only key a test accepts. Null keeps the trusted key.
+   */
+  sshHostKeyFingerprint?: string | null;
 }
+
+/** How the host key the SSH server presented relates to the trusted one. */
+export type SshHostKeyStatus = 'new' | 'trusted' | 'changed';
 
 export interface ConnectionTestResult {
   ok: boolean;
   error: string | null;
+  /** Over SSH, once the key exchange got that far: the host key the server presented (accepted or not). */
+  sshHostKeyFingerprint?: string | null;
+  sshHostKeyStatus?: SshHostKeyStatus | null;
 }
 
 export interface TableColumn {

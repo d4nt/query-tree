@@ -160,6 +160,9 @@ namespace QueryTree.ApiTests
             var result = await response.Content.ReadFromJsonAsync<JsonObject>();
             Assert.False(result.GetValue<bool>("ok"));
             Assert.NotNull(result["error"]);
+            // No SSH tunnel: no host key to report.
+            Assert.Null(result["sshHostKeyFingerprint"]);
+            Assert.Null(result["sshHostKeyStatus"]);
         }
 
         [Fact]

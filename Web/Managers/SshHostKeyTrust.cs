@@ -1,5 +1,6 @@
 using System;
 using System.Security.Cryptography;
+using QueryTree.Enums;
 
 namespace QueryTree.Managers
 {
@@ -43,6 +44,27 @@ namespace QueryTree.Managers
             return new HostKeyDecision(false, false, MismatchMessage(trusted.Trim(), presented));
         }
 
+        private static readonly System.Text.RegularExpressions.Regex FingerprintPattern =
+            new(@"^SHA256:[A-Za-z0-9+/]{43}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Whether <paramref name="value"/> is a fingerprint as <see cref="Fingerprint"/> makes
+        /// them: <c>SHA256:</c> and 43 base64 characters (a confirmed fingerprint sent by a client).
+        /// </summary>
+        public static bool IsFingerprint(string value) => value != null && FingerprintPattern.IsMatch(value);
+
+        /// <summary>
+        /// How the key a server <paramref name="presented"/> relates to the one the connection
+        /// <paramref name="trusted"/>: null when no key was presented, else new (nothing trusted),
+        /// trusted (the same key) or changed (another key: refused).
+        /// </summary>
+        public static SshHostKeyStatus? Status(string trusted, string presented)
+        {
+            if (string.IsNullOrWhiteSpace(presented)) return null;
+            if (string.IsNullOrWhiteSpace(trusted)) return SshHostKeyStatus.New;
+            return string.Equals(trusted.Trim(), presented, StringComparison.Ordinal) ? SshHostKeyStatus.Trusted : SshHostKeyStatus.Changed;
+        }
+
         public static string MismatchMessage(string trusted, string presented) =>
             $"The SSH server's host key has changed: it presented {presented} but this connection trusts {trusted}. " +
             "Someone may be intercepting the connection, or the server's key was replaced. " +
@@ -53,4 +75,8 @@ namespace QueryTree.Managers
     /// <param name="FirstUse">True when nothing was trusted yet, so the caller should record the presented key.</param>
     /// <param name="Error">Why the key was refused (null when trusted).</param>
     public sealed record HostKeyDecision(bool Trusted, bool FirstUse, string Error);
+
+    /// <summary>The result of "Test connection" (<see cref="DbManager.TestDbConnection"/>).</summary>
+    /// <param name="PresentedHostKeyFingerprint">The host key the SSH server presented, accepted or not (null without SSH, or when the key exchange didn't get that far).</param>
+    public sealed record ConnectionTestOutcome(bool Ok, string Error, string PresentedHostKeyFingerprint);
 }

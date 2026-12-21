@@ -87,7 +87,9 @@ a colleague who knows the connection details.
 ![My databases, before any database is connected](docs/images/home-empty.png)
 
 Choose SQL Server, PostgreSQL or MySQL, enter the server details (or
-route the connection through an SSH server) and click **Test connection** before saving. For
+route the connection through an SSH server) and click **Test connection** before saving. Over
+SSH, the test shows the server's host key fingerprint: check it and choose **Trust this key**, so
+QueryTree accepts no other ([SSH host keys](docs/security.md#ssh-host-keys)). For
 Snowflake, enter the account identifier, warehouse, database and schema, and sign in with a
 password or a key pair. Use a read-only database login: QueryTree only ever reads.
 

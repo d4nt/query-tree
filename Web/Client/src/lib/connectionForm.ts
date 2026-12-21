@@ -1,6 +1,6 @@
 // The connection form's state, validation and request body (pure: unit tested in
 // tests/unit/connectionForm.test.ts). The page (pages/connections/ConnectionFormPage.tsx) renders it.
-import type { AuthMethod, Connection, ConnectionPayload, DbType } from './types';
+import type { AuthMethod, Connection, ConnectionPayload, ConnectionTestResult, DbType } from './types';
 import { DB_TYPES, dbType } from './util.ts';
 
 export interface ConnectionFormState {
@@ -30,6 +30,12 @@ export interface ConnectionFormState {
   sshAuth: 'password' | 'key';
   sshPassword: string;
   sshKeyId: number | null;
+  /**
+   * The SSH host key fingerprint the user confirmed after a test ('' = none confirmed: a saved
+   * connection keeps its trusted key, a new one trusts the key of its first tunnel). Saved with
+   * the connection; forgotten when the SSH server, its port or the tunnel itself changes.
+   */
+  sshHostKeyFingerprint: string;
 }
 
 export type ConnectionFormErrors = Partial<Record<keyof ConnectionFormState, string>>;
@@ -58,6 +64,7 @@ export const EMPTY_CONNECTION_FORM: ConnectionFormState = {
   sshAuth: 'password',
   sshPassword: '',
   sshKeyId: null,
+  sshHostKeyFingerprint: '',
 };
 
 export const isSnowflake = (type: string) => type === 'snowflake';
@@ -92,13 +99,28 @@ export function formFromConnection(c: Connection): ConnectionFormState {
   };
 }
 
+/** The fields that say which SSH server a confirmed host key belongs to. */
+const SSH_SERVER_FIELDS: readonly (keyof ConnectionFormState)[] = ['useSsh', 'sshServer', 'sshPort'];
+
+/**
+ * Sets one field. A confirmed host key belongs to one SSH server: changing the server, its port
+ * or turning the tunnel off forgets it (as the server forgets a trusted key).
+ */
+export function setField<K extends keyof ConnectionFormState>(form: ConnectionFormState, k: K, v: ConnectionFormState[K]): ConnectionFormState {
+  const next = { ...form, [k]: v };
+  if (SSH_SERVER_FIELDS.includes(k) && form[k] !== v) next.sshHostKeyFingerprint = '';
+  return next;
+}
+
 /** Switches the database type: the port follows the type's default until the user set their own. */
 export function chooseType(form: ConnectionFormState, type: DbType, portTouched: boolean): ConnectionFormState {
+  const useSsh = sshSupported(type) ? form.useSsh : false;
   return {
     ...form,
     type,
     port: portTouched || isSnowflake(type) ? form.port : String(dbType(type).port),
-    useSsh: sshSupported(type) ? form.useSsh : false,
+    useSsh,
+    sshHostKeyFingerprint: useSsh ? form.sshHostKeyFingerprint : '',
     // Key pair sign-in is Snowflake's.
     authMethod: isSnowflake(type) ? form.authMethod : 'password',
   };
@@ -205,6 +227,7 @@ export function connectionPayload(form: ConnectionFormState, isEdit: boolean): C
       sshUsername: null,
       sshPassword: null,
       sshKeyId: null,
+      sshHostKeyFingerprint: null,
     };
   }
 
@@ -225,7 +248,37 @@ export function connectionPayload(form: ConnectionFormState, isEdit: boolean): C
     sshUsername: ssh ? form.sshUsername.trim() : null,
     sshPassword: ssh && form.sshAuth === 'password' ? form.sshPassword || null : null,
     sshKeyId: ssh && form.sshAuth === 'key' ? form.sshKeyId : null,
+    sshHostKeyFingerprint: ssh ? form.sshHostKeyFingerprint || null : null,
   };
+}
+
+/**
+ * What the form shows about the SSH server's host key after a test (null: nothing to show):
+ * - `confirm`: nothing trusted yet; the user should check the fingerprint and confirm it.
+ * - `confirmed`: the user confirmed this key; it is saved with the connection.
+ * - `trusted`: the key the saved connection already trusts.
+ * - `changed`: a different key than the trusted one (the tunnel was refused); the user may trust
+ *   the new key if they expected the change, which replaces the old one on save.
+ */
+export type HostKeyPrompt = { kind: 'confirm' | 'confirmed' | 'trusted' | 'changed'; fingerprint: string };
+
+export function hostKeyPrompt(form: ConnectionFormState, result: ConnectionTestResult | null): HostKeyPrompt | null {
+  const fingerprint = result?.sshHostKeyFingerprint;
+  if (!fingerprint || !result?.sshHostKeyStatus || !form.useSsh || !sshSupported(form.type)) return null;
+  if (form.sshHostKeyFingerprint === fingerprint) return { kind: 'confirmed', fingerprint };
+  switch (result.sshHostKeyStatus) {
+    case 'trusted':
+      return { kind: 'trusted', fingerprint };
+    case 'changed':
+      return { kind: 'changed', fingerprint };
+    default:
+      return { kind: 'confirm', fingerprint };
+  }
+}
+
+/** The user confirmed the host key a test reported: it is sent with the next test and saved. */
+export function confirmHostKey(form: ConnectionFormState, fingerprint: string): ConnectionFormState {
+  return { ...form, sshHostKeyFingerprint: fingerprint };
 }
 
 /** Where "Test connection" reached, for the success message. */

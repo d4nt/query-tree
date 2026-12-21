@@ -32,6 +32,12 @@ namespace QueryTree.Managers
         /// </summary>
         public string HostKeyFingerprint { get; private set; }
 
+        /// <summary>
+        /// The fingerprint of the host key the SSH server last presented, accepted or not (null
+        /// until the key exchange got that far). "Test connection" shows it for the user to confirm.
+        /// </summary>
+        public string PresentedHostKeyFingerprint { get; private set; }
+
         public SSHProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials sshCredentials, string trustedHostKeyFingerprint = null)
         {
             this.Server = server;
@@ -130,6 +136,7 @@ namespace QueryTree.Managers
         internal bool AcceptHostKey(byte[] hostKey)
         {
             string presented = hostKey == null || hostKey.Length == 0 ? null : SshHostKeyTrust.Fingerprint(hostKey);
+            PresentedHostKeyFingerprint = presented;
             var decision = SshHostKeyTrust.Decide(TrustedHostKeyFingerprint ?? HostKeyFingerprint, presented);
             if (decision.Trusted)
             {

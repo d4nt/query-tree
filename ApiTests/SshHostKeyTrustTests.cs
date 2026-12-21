@@ -68,6 +68,28 @@ namespace QueryTree.ApiTests
             Assert.False(SshHostKeyTrust.Decide("SHA256:abc", "").Trusted);
         }
 
+        [Fact]
+        public void Status_SaysHowThePresentedKeyRelatesToTheTrustedOne()
+        {
+            Assert.Null(SshHostKeyTrust.Status("SHA256:abc", null));
+            Assert.Equal(QueryTree.Enums.SshHostKeyStatus.New, SshHostKeyTrust.Status(null, "SHA256:abc"));
+            Assert.Equal(QueryTree.Enums.SshHostKeyStatus.New, SshHostKeyTrust.Status(" ", "SHA256:abc"));
+            Assert.Equal(QueryTree.Enums.SshHostKeyStatus.Trusted, SshHostKeyTrust.Status("SHA256:abc ", "SHA256:abc"));
+            Assert.Equal(QueryTree.Enums.SshHostKeyStatus.Changed, SshHostKeyTrust.Status("SHA256:Abc", "SHA256:abc"));
+        }
+
+        [Fact]
+        public void IsFingerprint_AcceptsOnlyWhatFingerprintMakes()
+        {
+            Assert.True(SshHostKeyTrust.IsFingerprint(SshHostKeyTrust.Fingerprint(KeyA)));
+            Assert.True(SshHostKeyTrust.IsFingerprint("SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0"));
+            Assert.False(SshHostKeyTrust.IsFingerprint(null));
+            Assert.False(SshHostKeyTrust.IsFingerprint("SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=")); // padded
+            Assert.False(SshHostKeyTrust.IsFingerprint("sha256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0"));
+            Assert.False(SshHostKeyTrust.IsFingerprint("SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0\n"));
+            Assert.False(SshHostKeyTrust.IsFingerprint("MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48"));
+        }
+
         // ------------------------------------------------------------------ the tunnel
 
         private static SSHProxy Tunnel(string trusted) =>
@@ -77,8 +99,10 @@ namespace QueryTree.ApiTests
         public void Tunnel_WithNothingTrusted_AcceptsAndRecordsTheKey_ThenHoldsItOnRekey()
         {
             var tunnel = Tunnel(null);
+            Assert.Null(tunnel.PresentedHostKeyFingerprint);
             Assert.True(tunnel.AcceptHostKey(KeyA));
             Assert.Equal(SshHostKeyTrust.Fingerprint(KeyA), tunnel.HostKeyFingerprint);
+            Assert.Equal(SshHostKeyTrust.Fingerprint(KeyA), tunnel.PresentedHostKeyFingerprint);
             Assert.Null(tunnel.HostKeyError);
 
             // a re-key in the same session must present the key accepted at connect time
@@ -99,6 +123,8 @@ namespace QueryTree.ApiTests
             var changed = Tunnel(a);
             Assert.False(changed.AcceptHostKey(KeyB));
             Assert.Null(changed.HostKeyFingerprint);
+            // "Test connection" still reports the refused key, for the user to confirm.
+            Assert.Equal(SshHostKeyTrust.Fingerprint(KeyB), changed.PresentedHostKeyFingerprint);
             Assert.Contains(a, changed.HostKeyError);
             Assert.Contains(SshHostKeyTrust.Fingerprint(KeyB), changed.HostKeyError);
         }

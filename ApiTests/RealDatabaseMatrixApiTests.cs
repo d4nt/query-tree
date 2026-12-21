@@ -353,6 +353,15 @@ namespace QueryTree.ApiTests
             Assert.Equal("ok", await Status());
             Assert.Equal(pinned, await Fingerprint());
 
+            // Testing it as a new connection reports the same key for the user to confirm.
+            using (var fresh = await Send(HttpMethod.Post, "/api/v1/connections/test", ConnectionBody(type, transport)))
+            {
+                var result = await Ok(fresh);
+                Assert.True(result.GetValue<bool>("ok"));
+                Assert.Equal(pinned, result["sshHostKeyFingerprint"]?.GetValue<string>());
+                Assert.Equal("new", result["sshHostKeyStatus"]?.GetValue<string>());
+            }
+
             // The server "changes" its key: the connection now trusts a different one.
             const string other = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
             _factory.WithDb(db => db.DatabaseConnections.Single(c => c.DatabaseConnectionID == id).SshHostKeyFingerprint = other);
@@ -370,6 +379,9 @@ namespace QueryTree.ApiTests
                 Assert.Contains("host key has changed", error);
                 Assert.Contains(pinned, error);
                 Assert.Contains(other, error);
+                // The refused key is reported, so the user can trust it instead.
+                Assert.Equal(pinned, result["sshHostKeyFingerprint"]?.GetValue<string>());
+                Assert.Equal("changed", result["sshHostKeyStatus"]?.GetValue<string>());
             }
 
             using (var reset = await Send(HttpMethod.Delete, $"/api/v1/connections/{id}/ssh-host-key", null))

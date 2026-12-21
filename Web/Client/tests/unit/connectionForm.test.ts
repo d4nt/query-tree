@@ -4,15 +4,18 @@ import assert from 'node:assert/strict';
 import {
   EMPTY_CONNECTION_FORM,
   chooseType,
+  confirmHostKey,
   connectionPayload,
   connectionTarget,
   formFromConnection,
+  hostKeyPrompt,
   isEncryptedPrivateKey,
   privateKeyFileProblem,
+  setField,
   validateConnectionForm,
 } from '../../src/lib/connectionForm.ts';
 import type { ConnectionFormState, EditingConnection } from '../../src/lib/connectionForm.ts';
-import type { Connection } from '../../src/lib/types.ts';
+import type { Connection, ConnectionTestResult } from '../../src/lib/types.ts';
 
 const PEM = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n';
 const ENCRYPTED_PEM = '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFNjBgBgkqhkiG9w0BBQ0wUzAyBgkq\n-----END ENCRYPTED PRIVATE KEY-----\n';
@@ -228,4 +231,89 @@ test('a chosen key file is checked for the obvious mistakes only', () => {
   assert.match(privateKeyFileProblem(PEM + 'x'.repeat(17 * 1024))!, /too large/);
   assert.equal(isEncryptedPrivateKey(ENCRYPTED_PEM), true);
   assert.equal(isEncryptedPrivateKey(PEM), false);
+});
+
+// ------------------------------------------------------------------ SSH host key confirmation
+
+const KEY_A = 'SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0';
+const KEY_B = 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU';
+
+function sshForm(overrides: Partial<ConnectionFormState> = {}): ConnectionFormState {
+  return {
+    ...EMPTY_CONNECTION_FORM,
+    name: 'PG',
+    server: 'db.internal',
+    databaseName: 'sales',
+    username: 'u',
+    password: 'p',
+    useSsh: true,
+    sshServer: 'bastion',
+    sshPort: '22',
+    sshUsername: 'tunnel',
+    sshPassword: 'pw',
+    ...overrides,
+  };
+}
+
+const tested = (status: ConnectionTestResult['sshHostKeyStatus'], fingerprint: string | null = KEY_A, ok = true): ConnectionTestResult => ({
+  ok,
+  error: ok ? null : 'refused',
+  sshHostKeyFingerprint: fingerprint,
+  sshHostKeyStatus: status,
+});
+
+test('a new host key from a test asks to be confirmed; confirming it shows it as confirmed', () => {
+  const form = sshForm();
+  assert.deepEqual(hostKeyPrompt(form, tested('new')), { kind: 'confirm', fingerprint: KEY_A });
+
+  const confirmed = confirmHostKey(form, KEY_A);
+  assert.equal(confirmed.sshHostKeyFingerprint, KEY_A);
+  assert.deepEqual(hostKeyPrompt(confirmed, tested('new')), { kind: 'confirmed', fingerprint: KEY_A });
+  // A re-test sends the confirmed key, so the server reports it as trusted.
+  assert.deepEqual(hostKeyPrompt(confirmed, tested('trusted')), { kind: 'confirmed', fingerprint: KEY_A });
+});
+
+test('a key the saved connection already trusts, and a changed key, are reported as such', () => {
+  assert.deepEqual(hostKeyPrompt(sshForm(), tested('trusted')), { kind: 'trusted', fingerprint: KEY_A });
+  // A failed test (refused key) still reports the key, and the new one can be trusted instead.
+  const changed = tested('changed', KEY_B, false);
+  assert.deepEqual(hostKeyPrompt(sshForm(), changed), { kind: 'changed', fingerprint: KEY_B });
+  assert.deepEqual(hostKeyPrompt(confirmHostKey(sshForm(), KEY_B), changed), { kind: 'confirmed', fingerprint: KEY_B });
+});
+
+test('nothing to confirm without a test, a presented key or an SSH tunnel', () => {
+  assert.equal(hostKeyPrompt(sshForm(), null), null);
+  assert.equal(hostKeyPrompt(sshForm(), { ok: false, error: 'timed out' }), null);
+  assert.equal(hostKeyPrompt(sshForm(), tested(null)), null);
+  assert.equal(hostKeyPrompt(sshForm({ useSsh: false }), tested('new')), null);
+  assert.equal(hostKeyPrompt(sshForm({ type: 'sqlserver' }), tested('new')), null);
+});
+
+test('a confirmed key is sent with the connection (test and save), only over SSH', () => {
+  assert.equal(connectionPayload(sshForm(), false).sshHostKeyFingerprint, null);
+  assert.equal(connectionPayload(sshForm(), true).sshHostKeyFingerprint, null); // editing: keep the trusted key
+  const confirmed = confirmHostKey(sshForm(), KEY_A);
+  assert.equal(connectionPayload(confirmed, false).sshHostKeyFingerprint, KEY_A);
+  assert.equal(connectionPayload(confirmed, true).sshHostKeyFingerprint, KEY_A);
+  assert.equal(connectionPayload({ ...confirmed, useSsh: false }, false).sshHostKeyFingerprint, null);
+  assert.equal(connectionPayload({ ...confirmed, type: 'sqlserver' }, false).sshHostKeyFingerprint, null);
+});
+
+test('changing the SSH server, its port or the tunnel forgets the confirmed key; other fields keep it', () => {
+  const confirmed = confirmHostKey(sshForm(), KEY_A);
+  assert.equal(setField(confirmed, 'sshServer', 'other-bastion').sshHostKeyFingerprint, '');
+  assert.equal(setField(confirmed, 'sshPort', '2222').sshHostKeyFingerprint, '');
+  assert.equal(setField(confirmed, 'useSsh', false).sshHostKeyFingerprint, '');
+  assert.equal(setField(confirmed, 'sshServer', 'bastion').sshHostKeyFingerprint, KEY_A); // unchanged value
+  assert.equal(setField(confirmed, 'password', 'new').sshHostKeyFingerprint, KEY_A);
+  assert.equal(setField(confirmed, 'sshUsername', 'other').sshHostKeyFingerprint, KEY_A);
+  assert.equal(setField(confirmed, 'password', 'new').password, 'new');
+  assert.equal(chooseType(confirmed, 'mysql', true).sshHostKeyFingerprint, KEY_A);
+  assert.equal(chooseType(confirmed, 'snowflake', true).sshHostKeyFingerprint, '');
+});
+
+test('a saved connection loads with nothing confirmed (its trusted key stays on the server)', () => {
+  const form = formFromConnection(savedConnection({ type: 'postgresql', useSsh: true, sshServer: 'bastion', sshPort: 22, sshHostKeyFingerprint: KEY_A }));
+  assert.equal(form.sshHostKeyFingerprint, '');
+  assert.equal(connectionPayload(form, true).sshHostKeyFingerprint, null);
 });

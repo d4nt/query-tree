@@ -81,6 +81,10 @@ namespace QueryTree.Api
     /// private key PEM file) and <see cref="PrivateKeyPassphrase"/> (for an encrypted key). Like
     /// passwords, the key and passphrase are write-only: omitted on update or test means "keep /
     /// use the stored key"; a new key replaces the stored key and passphrase together.
+    /// <see cref="SshHostKeyFingerprint"/> is an SSH host key fingerprint the user confirmed
+    /// (<c>SHA256:</c> + 43 base64 characters, as "Test connection" returns it): on create and
+    /// update it becomes the connection's trusted host key (replacing any other), and a test
+    /// accepts only that key. Omitted keeps the trusted key (forgotten when the SSH server changes).
     /// </summary>
     public sealed record ConnectionRequest(
         string? Name,
@@ -104,9 +108,21 @@ namespace QueryTree.Api
         string? Role = null,
         [property: ApiEnum(typeof(Enums.DatabaseAuthMethod))] string? AuthMethod = null,
         string? PrivateKey = null,
-        string? PrivateKeyPassphrase = null);
+        string? PrivateKeyPassphrase = null,
+        string? SshHostKeyFingerprint = null);
 
-    public sealed record ConnectionTestResultDto(bool Ok, string? Error);
+    /// <summary>
+    /// The result of POST /connections/test. Over SSH, once the key exchange got that far,
+    /// <see cref="SshHostKeyFingerprint"/> is the host key the SSH server presented (accepted or
+    /// not) and <see cref="SshHostKeyStatus"/> how it relates to the trusted one: <c>new</c>
+    /// (nothing trusted: confirm it), <c>trusted</c> (it matches) or <c>changed</c> (a different
+    /// key: the tunnel was refused). Both null otherwise.
+    /// </summary>
+    public sealed record ConnectionTestResultDto(
+        bool Ok,
+        string? Error,
+        string? SshHostKeyFingerprint = null,
+        [property: ApiEnum(typeof(Enums.SshHostKeyStatus))] string? SshHostKeyStatus = null);
     public sealed record ConnectionStatusDto(string Status);
 
     /// <summary>

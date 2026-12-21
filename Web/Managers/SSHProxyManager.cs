@@ -83,7 +83,17 @@ namespace QueryTree.Managers
         /// </summary>
         public static bool TryUseProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, Action<SSHProxy> action, out string error)
         {
+            return TryUseProxy(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint, action, out error, out _);
+        }
+
+        /// <summary>
+        /// As above; <paramref name="presentedHostKeyFingerprint"/> is the host key the SSH server
+        /// presented (null when the key exchange didn't get that far), also when it was refused.
+        /// </summary>
+        public static bool TryUseProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, Action<SSHProxy> action, out string error, out string presentedHostKeyFingerprint)
+        {
             error = null;
+            presentedHostKeyFingerprint = null;
 
             Initialize();
 
@@ -91,6 +101,7 @@ namespace QueryTree.Managers
 
             if (TryAcquireExistingProxy(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint, out proxy))
             {
+                presentedHostKeyFingerprint = proxy.PresentedHostKeyFingerprint;
                 UseProxy(proxy, action);
                 return true;
             }
@@ -105,6 +116,7 @@ namespace QueryTree.Managers
 
                 Task.Run(() => proxy.Run());
                 proxy.WaitUntilStarted();
+                presentedHostKeyFingerprint = proxy.PresentedHostKeyFingerprint;
 
                 if (proxy.RequestUse())
                 {

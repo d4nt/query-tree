@@ -42,32 +42,42 @@ namespace QueryTree.Managers
             }
         }
 
-        private static bool TryAcquireExistingProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, out SSHProxy proxy)
+        internal static bool TryAcquireExistingProxy(string server, int port, string sshServer, int sshPort, SshProxyCredentials credentials, string trustedHostKeyFingerprint, out SSHProxy proxy)
         {
             proxy = null;
+            Initialize();
 
             for (int i = 0; i < 4; i++)
             {
+                // Only pick candidates under the global lock. RequestUse can wait for a tunnel that is
+                // still connecting, so it runs outside the lock: one slow SSH host must not block
+                // lookups for other tunnels.
+                List<SSHProxy> validProxies;
                 lock (_lock)
                 {
-                    // try to reuse an existing proxy
-                    var validProxies = _proxies.Where(p => p.Matches(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint)).ToList();
+                    validProxies = _proxies.Where(p => p.Matches(server, port, sshServer, sshPort, credentials, trustedHostKeyFingerprint)).ToList();
+                }
 
-                    foreach (var validProxy in validProxies)
+                foreach (var validProxy in validProxies)
+                {
+                    if (validProxy.RequestUse())
                     {
-
-                        if (validProxy.RequestUse())
-                        {
-                            proxy = validProxy;
-                            return true;
-                        }
+                        proxy = validProxy;
+                        return true;
                     }
                 }
             }
 
             return false;
         }
-        
+
+        /// <summary>Registers a tunnel without starting it (tests).</summary>
+        internal static void AddProxyForTest(SSHProxy proxy)
+        {
+            Initialize();
+            lock (_lock) { _proxies.Add(proxy); }
+        }
+
         public static bool TryUseProxy(IPasswordManager passwordManager, DatabaseConnection connection, Action<SSHProxy> action, out string error)
         {
             SshProxyCredentials credentials = new SshProxyCredentials(passwordManager, connection);

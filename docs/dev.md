@@ -129,6 +129,10 @@ docker/live-db-tests.sh all --down       # remove the containers afterwards
 QUERYTREE_LIVE_DB_TESTS=1 dotnet test ./ApiTests/ApiTests.csproj --filter Category=LiveDatabase
 ```
 
+In CI, run **Actions > Real-database matrix > Run workflow** (`.github/workflows/live-db-matrix.yml`, manual
+only so pushes stay fast). It runs the same script (the `targets` input takes the same list, default `all`: the
+plain and SSH matrices), uploads the container logs as an artifact when it fails and always removes the containers.
+
 Targets (a comma list, for the script or `QUERYTREE_LIVE_DB_TESTS`): `all` (or `1`),
 `direct`, `ssh`, a database (`sqlserver`, `postgresql`, `mysql`: direct connection),
 `postgresql-ssh` / `mysql-ssh` (both SSH auths), or a single `<database>-ssh-password` /

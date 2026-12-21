@@ -8,6 +8,7 @@ phase: 4
 tags: [ssh, performance]
 created: 2026-12-11
 updated: 2026-12-21
+pr: 83
 branch: task/ssh-proxy-lock-during-connect
 ---
 
@@ -23,4 +24,4 @@ Found while building `real-database-matrix-ssh`. `SSHProxyManager.TryAcquireExis
 ## Notes
 
 - 2026-12-11: created from findings on `real-database-matrix-ssh`.
-- 2026-12-21: `TryAcquireExistingProxy` now picks candidates under `_lock` and calls `RequestUse` outside it; `SshProxyManagerLockTests` covers it. PR number set below once opened.
+- 2026-12-21: `TryAcquireExistingProxy` now picks candidates under `_lock` and calls `RequestUse` outside it; `SshProxyManagerLockTests` covers it. PR #83.

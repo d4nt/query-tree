@@ -9,7 +9,7 @@ tags: [security, ssh]
 depends_on: [ssh-host-key-verification]
 decisions: [ssh-host-key-trust]
 branch: task/ssh-host-key-confirm-on-test
-pr:
+pr: 82
 created: 2026-12-13
 updated: 2026-12-21
 ---

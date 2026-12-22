@@ -1,0 +1,379 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace QueryTree.ApiTests
+{
+    /// <summary>
+    /// Every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append) run on
+    /// each selected database, with the rows worked out here from the seed.
+    /// </summary>
+    public partial class RealDatabaseMatrixApiTests
+    {
+        private static readonly string[] CustomerNames =
+        {
+            "Contoso B.V.", "Fabrikam Inc.", "Northwind Retail", "Litware, Inc.", "Wide World Importers", "Tailspin Traders",
+            "Proseware, Inc.", "Alpine Ski Haus", "Coho Winery", "Margie's Travel", "Adventure Works", "Blue Yonder Airlines"
+        };
+
+        private static readonly (string Name, string Category, decimal Price)[] Products =
+        {
+            ("Trail Shoes", "Footwear", 89.00m), ("Rain Jacket", "Outerwear", 149.50m), ("Wool Socks", "Accessories", 12.00m),
+            ("Day Pack", "Bags", 65.00m), ("Head Torch", "Accessories", 34.99m), ("Down Vest", "Outerwear", 119.00m),
+            ("Water Bottle", "Accessories", 18.50m), ("Hiking Poles", "Equipment", 79.00m)
+        };
+
+        // ------------------------------------------------------------------ node helpers
+
+        private static JsonObject FilterNode(string id, string input, int column, string op, string value, bool caseSensitive = false) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Filter", ["Inputs"] = new JsonArray(input),
+            ["FilterColumnIndex"] = column, ["Operator"] = op, ["FilterValue1"] = value, ["CaseSensitive"] = caseSensitive
+        };
+
+        private static JsonObject SortNode(string id, string input, params (string Column, bool Ascending)[] keys) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Sort", ["Inputs"] = new JsonArray(input),
+            ["SortColumns"] = new JsonArray(keys.Select(k => (JsonNode)k.Column).ToArray()),
+            ["SortDirections"] = new JsonArray(keys.Select(k => (JsonNode)k.Ascending).ToArray())
+        };
+
+        private static JsonObject SelectNode(string id, string input, params (int Column, string Alias)[] columns) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Select", ["Inputs"] = new JsonArray(input),
+            ["IncludedColumnIndexes"] = new JsonArray(columns.Select(c => (JsonNode)c.Column).ToArray()),
+            ["ColumnAliases"] = new JsonArray(columns.Select(c => (JsonNode)c.Alias).ToArray())
+        };
+
+        /// <summary>Group by (column, function: 1 value, 2 month, 3 year), aggregates (function, column).</summary>
+        private static JsonObject SummarizeNode(string id, string input, (int Column, string Function)[] groupBy, params (string Function, int Column)[] aggregates) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Summarize", ["Inputs"] = new JsonArray(input),
+            ["GroupByColumnIndexes"] = new JsonArray(groupBy.Select(g => (JsonNode)g.Column).ToArray()),
+            ["GroupByFunctions"] = new JsonArray(groupBy.Select(g => (JsonNode)g.Function).ToArray()),
+            ["AggFunctions"] = new JsonArray(aggregates.Select(a => (JsonNode)a.Function).ToArray()),
+            ["AggColumnIndexes"] = new JsonArray(aggregates.Select(a => (JsonNode)a.Column).ToArray())
+        };
+
+        private const string Count = "1", Total = "2", Minimum = "3", Maximum = "4";
+        private const string ByValue = "1", ByMonth = "2", ByYear = "3";
+
+        /// <summary>An Extract node; start / end types and positions as the Engine's ExtractStartTypes / ExtractEndTypes number them.</summary>
+        private static JsonObject ExtractNode(string id, string input, int column, int startType, int endType,
+            int startPosition = 0, string startSearch = null, int endPosition = 0, string endSearch = null) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Extract", ["Inputs"] = new JsonArray(input), ["InputColumnIndex"] = column,
+            ["StartType"] = startType.ToString(CultureInfo.InvariantCulture), ["StartPosition"] = startPosition, ["StartSearch"] = startSearch,
+            ["EndType"] = endType.ToString(CultureInfo.InvariantCulture), ["EndPosition"] = endPosition, ["EndSearch"] = endSearch,
+            ["ResultColumnName"] = "Part"
+        };
+
+        /// <summary>The rows of node <paramref name="nodeId"/>, checking the row count query agrees with them.</summary>
+        private async Task<List<JsonArray>> RowsAsync(int connectionId, JsonArray nodes, string nodeId)
+        {
+            var results = await PreviewAsync(connectionId, nodes, nodeId);
+            var rows = results.GetValue<JsonArray>("rows").Select(r => (JsonArray)r).ToList();
+            Assert.Equal(rows.Count, results.GetValue<int>("rowCount"));
+            return rows;
+        }
+
+        /// <summary>
+        /// The ids in the rows, sorted: unsorted results come in the order of the table's first
+        /// introspected column, which is not the id on every database.
+        /// </summary>
+        private static int[] Ids(List<JsonArray> rows, int column) => rows.Select(r => (int)Dec(r[column])).OrderBy(i => i).ToArray();
+
+        private static int? IntOrNull(JsonNode value) => value == null ? null : (int)Dec(value);
+
+        private static string Text(JsonNode value) => value?.GetValue<string>();
+
+        // ------------------------------------------------------------------ Join
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_EveryJoinType_ReturnsTheExpectedPairs(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            var orders = ColumnNames(tables, "orders");
+            int customerKey = Index(customers, "customer_id"), orderKey = Index(orders, "order_id");
+
+            // US customers (2, 4, 7, 9, 11) and orders 1 to 3 (of customers 1, 2, 3): one match.
+            int[] left = { 2, 4, 7, 9, 11 };
+            int[] right = { 1, 2, 3 };
+            var expected = new Dictionary<string, (int?, int?)[]>
+            {
+                ["Inner"] = new (int?, int?)[] { (2, 2) },
+                ["LeftOuter"] = left.Select(c => ((int?)c, c == 2 ? (int?)2 : null)).ToArray(),
+                ["RightOuter"] = right.Select(o => (o == 2 ? (int?)2 : null, (int?)o)).ToArray(),
+                ["FullOuter"] = new (int?, int?)[] { (2, 2), (4, null), (7, null), (9, null), (11, null), (null, 1), (null, 3) },
+                ["Cross"] = left.SelectMany(c => right.Select(o => ((int?)c, (int?)o))).ToArray(),
+            };
+
+            foreach (var (joinType, pairs) in expected)
+            {
+                var nodes = Nodes(
+                    DataTable(tables, "cus", "customers"),
+                    DataTable(tables, "ord", "orders"),
+                    FilterNode("us", "cus", Index(customers, "country"), "EqualTo", "USA"),
+                    FilterNode("few", "ord", orderKey, "LessThanOrEqualTo", "3"),
+                    new JsonObject
+                    {
+                        ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("us", "few"), ["JoinType"] = joinType,
+                        ["Table1Column"] = customers[customerKey], ["Table2Column"] = orders[Index(orders, "customer_id")]
+                    });
+                var rows = await RowsAsync(id, nodes, "jn");
+                Assert.Equal(pairs.OrderBy(p => p.Item1).ThenBy(p => p.Item2),
+                    rows.Select(r => (IntOrNull(r[customerKey]), IntOrNull(r[customers.Count + orderKey]))).OrderBy(p => p.Item1).ThenBy(p => p.Item2));
+            }
+        }
+
+        // ------------------------------------------------------------------ Filter
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_FilterValues_AreBoundNotConcatenated(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            int key = Index(customers, "customer_id"), name = Index(customers, "name"), city = Index(customers, "city");
+
+            async Task AssertCustomers(int[] expected, params (int Column, string Op, string Value)[] filters)
+            {
+                var nodes = Nodes(DataTable(tables, "cus", "customers"));
+                string input = "cus";
+                for (int i = 0; i < filters.Length; i++)
+                {
+                    nodes.Add(FilterNode("f" + i, input, filters[i].Column, filters[i].Op, filters[i].Value));
+                    input = "f" + i;
+                }
+                var rows = await RowsAsync(id, nodes, input);
+                Assert.Equal(expected, Ids(rows, key));
+            }
+
+            await AssertCustomers(new[] { 10 }, (name, "EqualTo", "margie's travel")); // case-insensitive, with a quote
+            await AssertCustomers(new[] { 2, 4, 7 }, (name, "EndsWith", "Inc."));
+            await AssertCustomers(new[] { 7 }, (city, "StartsWith", "san"), (name, "Contains", ", inc"));
+            await AssertCustomers(Array.Empty<int>(), (name, "EqualTo", "x' OR 1=1 --"));
+            await AssertCustomers(Array.Empty<int>(), (name, "Contains", ":2) OR 1=1 --"));
+
+            // Ten or more values: Snowflake's :1 isn't the start of :10, and each filter gets its own.
+            var chain = CustomerNames.Where(n => n != "Coho Winery").Select(n => (name, "DoesNotContain", n));
+            await AssertCustomers(new[] { 9 }, chain.ToArray());
+        }
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_FilterOnADateAndAnotherColumn_ReturnsTheExpectedOrders(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var orders = ColumnNames(tables, "orders");
+            int key = Index(orders, "order_id");
+
+            // The date is bound as text: the database converts it.
+            var nodes = Nodes(
+                DataTable(tables, "ord", "orders"),
+                FilterNode("from", "ord", Index(orders, "order_date"), "GreaterThanOrEqualTo", "2025-06-01"),
+                FilterNode("to", "from", Index(orders, "order_date"), "LessThan", "2025-07-01"),
+                FilterNode("st", "to", Index(orders, "status"), "DoesNotEqual", "Cancelled"));
+            var rows = await RowsAsync(id, nodes, "st");
+            Assert.Equal(Orders.Where(o => o.Date.Month == 6 && o.Status != "Cancelled").Select(o => o.Id), Ids(rows, key));
+
+            // Compared with another column of the row: orders whose id is their customer's.
+            var same = FilterNode("same", "ord", key, "EqualTo", null);
+            same["FilterCompareColumnIndex"] = Index(orders, "customer_id");
+            rows = await RowsAsync(id, Nodes(DataTable(tables, "ord", "orders"), same), "same");
+            Assert.Equal(Enumerable.Range(1, 12), Ids(rows, key));
+        }
+
+        // ------------------------------------------------------------------ Sort and Select
+
+        /// <summary>
+        /// The final query selects <c>Column_n AS "name"</c> and orders by <c>Column_n</c>, which is
+        /// not a column of its result: the database must resolve it in the FROM clause. A Select
+        /// that leaves the sorted column out falls back to its first column's order (docs/advanced.md).
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_SortThenSelect_OrdersByColumnsTheResultRenames(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var products = ColumnNames(tables, "products");
+            int name = Index(products, "name"), category = Index(products, "category"), price = Index(products, "unit_price");
+            var sorted = new[]
+            {
+                DataTable(tables, "pro", "products"),
+                SortNode("srt", "pro", (products[category], false), (products[price], true))
+            };
+
+            JsonArray Then(JsonObject node) => Nodes(sorted.Select(n => (JsonObject)n.DeepClone()).Append(node).ToArray());
+
+            var byCategory = Products.OrderByDescending(p => p.Category, StringComparer.Ordinal).ThenBy(p => p.Price).ToList();
+            var rows = await RowsAsync(id, Nodes(sorted.Select(n => (JsonObject)n.DeepClone()).ToArray()), "srt");
+            Assert.Equal(byCategory.Select(p => p.Name), rows.Select(r => Text(r[name])));
+
+            // both sort columns kept, in another position and under other names
+            var select = Then(SelectNode("sel", "srt", (name, "Product"), (price, "Unit price"), (category, null)));
+            var results = await PreviewAsync(id, select, "sel");
+            AssertHeaders(type, results, "Product", "Unit price", "category");
+            Assert.Equal(byCategory.Select(p => (p.Name, p.Price, p.Category)),
+                results.GetValue<JsonArray>("rows").Select(r => (Text(r[0]), Dec(r[1]), Text(r[2]))));
+
+            // the leading sort column isn't selected: ordered by the first selected column instead
+            rows = await RowsAsync(id, Then(SelectNode("sel", "srt", (name, null), (price, null))), "sel");
+            Assert.Equal(Products.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), rows.Select(r => Text(r[0])));
+        }
+
+        // ------------------------------------------------------------------ Summarize
+
+        /// <summary>
+        /// Summarize writes <c>SELECT Column_3 AS Column_0, MIN(Column_0) AS Column_1 ... GROUP BY Column_3</c>:
+        /// the same names are both input columns and output aliases. The answer is only right if the
+        /// database reads <c>Column_n</c> in an aggregate and in GROUP BY as the input column, not as
+        /// an earlier (lateral) alias of the select list.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_SummarizeWhoseAliasesReuseInputColumnNames_ReadsTheInputColumns(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var orders = ColumnNames(tables, "orders");
+            int key = Index(orders, "order_id"), customer = Index(orders, "customer_id"), date = Index(orders, "order_date"),
+                status = Index(orders, "status"), amount = Index(orders, "total_amount");
+
+            // In the seed's declared order (which Snowflake keeps): order_id = Column_0, the alias of the group column; customer_id = Column_1, the alias of MIN.
+            var nodes = Nodes(DataTable(tables, "ord", "orders"),
+                SummarizeNode("sum", "ord", new[] { (status, ByValue) }, (Minimum, key), (Maximum, customer), (Total, customer), (Total, amount)));
+            var rows = await RowsAsync(id, nodes, "sum");
+            Assert.Equal(
+                Orders.GroupBy(o => o.Status).OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => (g.Key, (decimal)g.Min(o => o.Id), (decimal)g.Max(o => o.CustomerId), (decimal)g.Sum(o => o.CustomerId), g.Sum(o => o.Amount))),
+                rows.Select(r => (Text(r[0]), Dec(r[1]), Dec(r[2]), Dec(r[3]), Dec(r[4]))));
+
+            // Month(order_date) = Month(Column_2) is grouped on while Column_2 is also the alias of SUM,
+            // and customer_id = Column_1 keeps its name but order_id = Column_0 is now the month.
+            nodes = Nodes(DataTable(tables, "ord", "orders"),
+                SummarizeNode("sum", "ord", new[] { (date, ByMonth), (customer, ByValue) }, (Total, key), (Count, key)));
+            rows = await RowsAsync(id, nodes, "sum");
+            Assert.Equal(
+                Orders.GroupBy(o => (o.Date.Month, o.CustomerId)).OrderBy(g => g.Key)
+                    .Select(g => (g.Key.Month, g.Key.CustomerId, g.Sum(o => o.Id), g.Count())),
+                rows.Select(r => ((int)Dec(r[0]), (int)Dec(r[1]), (int)Dec(r[2]), (int)Dec(r[3]))).OrderBy(r => (r.Item1, r.Item2)));
+        }
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_SummarizeByYearAndMonth_ReturnsTheExpectedRows(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var orders = ColumnNames(tables, "orders");
+            int date = Index(orders, "order_date"), amount = Index(orders, "total_amount");
+
+            var nodes = Nodes(DataTable(tables, "ord", "orders"),
+                SummarizeNode("sum", "ord", new[] { (date, ByYear), (date, ByMonth) }, (Count, amount), (Minimum, amount), (Maximum, amount), (Total, amount)));
+            var results = await PreviewAsync(id, nodes, "sum");
+
+            AssertHeaders(type, results, "order_date Year", "order_date Month", "Count", "Minimum total_amount", "Maximum total_amount", "Total total_amount");
+            Assert.Equal(
+                Orders.GroupBy(o => (o.Date.Year, o.Date.Month)).OrderBy(g => g.Key)
+                    .Select(g => (g.Key.Year, g.Key.Month, g.Count(), g.Min(o => o.Amount), g.Max(o => o.Amount), g.Sum(o => o.Amount))),
+                results.GetValue<JsonArray>("rows")
+                    .Select(r => ((int)Dec(r[0]), (int)Dec(r[1]), (int)Dec(r[2]), Dec(r[3]), Dec(r[4]), Dec(r[5]))).OrderBy(r => (r.Item1, r.Item2)));
+        }
+
+        // ------------------------------------------------------------------ Extract
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_Extract_FromTextNumbersAndDates(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var orders = ColumnNames(tables, "orders");
+            int key = Index(orders, "order_id"), status = Index(orders, "status"), date = Index(orders, "order_date");
+
+            // Shipped orders, so every search below finds its text ("Shipped").
+            async Task AssertParts(string what, Func<SeedOrder, string> expected, JsonObject extract)
+            {
+                var nodes = Nodes(DataTable(tables, "ord", "orders"), FilterNode("flt", "ord", status, "EqualTo", "Shipped"), extract);
+                var rows = await RowsAsync(id, nodes, "ext");
+                var actual = rows.OrderBy(r => Dec(r[key])).Select(r => $"{Dec(r[key]):0} {Text(r[orders.Count])}").ToList();
+                var wanted = Orders.Where(o => o.Status == "Shipped").Select(o => $"{o.Id} {expected(o)}").ToList();
+                Assert.True(wanted.SequenceEqual(actual), $"{what}: expected [{string.Join(", ", wanted.Take(5))}, ...], got [{string.Join(", ", actual.Take(5))}, ...]");
+            }
+
+            // text: every way to start and to end
+            await AssertParts("whole text", _ => "Shipped", ExtractNode("ext", "flt", status, 1, 1));
+            await AssertParts("position to the end", _ => "ipped", ExtractNode("ext", "flt", status, 2, 1, startPosition: 3));
+            await AssertParts("length", _ => "Ship", ExtractNode("ext", "flt", status, 1, 3, endPosition: 4));
+            await AssertParts("on a match to the end", _ => "ipped", ExtractNode("ext", "flt", status, 3, 1, startSearch: "ip"));
+            await AssertParts("after a match to the end", _ => "ped", ExtractNode("ext", "flt", status, 4, 1, startSearch: "ip"));
+            await AssertParts("after a match, on the next", _ => "pp", ExtractNode("ext", "flt", status, 4, 4, startSearch: "hi", endSearch: "ed"));
+            await AssertParts("on a match, after the next", _ => "hipped", ExtractNode("ext", "flt", status, 3, 5, startSearch: "h", endSearch: "ed"));
+
+            // dates and numbers are converted to text first
+            await AssertParts("year of a date", o => o.Date.ToString("yyyy", CultureInfo.InvariantCulture), ExtractNode("ext", "flt", date, 1, 3, endPosition: 4));
+            await AssertParts("month of a date", o => o.Date.ToString("MM", CultureInfo.InvariantCulture), ExtractNode("ext", "flt", date, 4, 4, startSearch: "-", endSearch: "-"));
+            await AssertParts("first digit of a number", o => o.Id.ToString(CultureInfo.InvariantCulture)[..1], ExtractNode("ext", "flt", key, 1, 3, endPosition: 1));
+
+            // The extracted column can be used downstream: orders per month text.
+            var summary = Nodes(DataTable(tables, "ord", "orders"),
+                ExtractNode("ext", "ord", date, 1, 3, endPosition: 7),
+                SummarizeNode("sum", "ext", new[] { (orders.Count, ByValue) }, (Count, key)));
+            var months = await RowsAsync(id, summary, "sum");
+            Assert.Equal(Orders.GroupBy(o => o.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture)).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, g.Count())),
+                months.Select(r => (Text(r[0]), (int)Dec(r[1]))));
+        }
+
+        // ------------------------------------------------------------------ Append
+
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_Append_CommonAndAllColumns(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            var products = ColumnNames(tables, "products");
+
+            JsonArray Append(bool all) => Nodes(DataTable(tables, "cus", "customers"), DataTable(tables, "pro", "products"),
+                new JsonObject { ["Id"] = "app", ["Type"] = "Append", ["Inputs"] = new JsonArray("cus", "pro"), ["IncludeUniqueColumns"] = all });
+
+            // Only "name" is in both.
+            var common = await PreviewAsync(id, Append(all: false), "app");
+            AssertHeaders(type, common, "name");
+            Assert.Equal(20, common.GetValue<int>("rowCount"));
+            Assert.Equal(CustomerNames.Concat(Products.Select(p => p.Name)).OrderBy(n => n, StringComparer.Ordinal),
+                common.GetValue<JsonArray>("rows").Select(r => Text(r[0])).OrderBy(n => n, StringComparer.Ordinal));
+
+            // Every column of both, with NULL where a table has none.
+            var columns = customers.Union(products).ToList();
+            var every = await PreviewAsync(id, Append(all: true), "app");
+            AssertHeaders(type, every, columns.ToArray());
+            int name = Index(columns, "name"), country = Index(columns, "country"), price = Index(columns, "unit_price");
+            Assert.Equal(
+                CustomerNames.Select((n, i) => (n, CustomerCountries[i], (decimal?)null)).Concat(Products.Select(p => (p.Name, (string)null, (decimal?)p.Price)))
+                    .OrderBy(r => r.Item1, StringComparer.Ordinal),
+                every.GetValue<JsonArray>("rows").Select(r => (Text(r[name]), Text(r[country]), r[price] == null ? null : (decimal?)Dec(r[price])))
+                    .OrderBy(r => r.Item1, StringComparer.Ordinal));
+        }
+    }
+}

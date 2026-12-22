@@ -37,7 +37,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests),
                        #   live MSSQL/PostgreSQL/MySQL matrix, direct and PostgreSQL/MySQL through the
                        #   SSH bastion with password + uploaded key (RealDatabaseMatrixApiTests; skipped
-                       #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md), upgrading a legacy
+                       #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md; every node type in .Nodes.cs;
+                       #   the `snowflake` target, .Snowflake.cs, needs a real account in QUERYTREE_SNOWFLAKE_*), upgrading a legacy
                        #   install (LegacyUpgradeApiTests on Fixtures/legacy-sqlite.sql; on SQL Server,
                        #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql),
                        #   a new install on an empty SQL Server data store (SqlServerDataStoreApiTests, live),
@@ -118,7 +119,8 @@ docker-compose.yml     # QueryTree + MSSQL + PostgreSQL + MySQL + MailHog; `prox
 docker/healthcheck.sh  # the image's HEALTHCHECK (bash /dev/tcp GET /api/v1/settings; no curl in the image)
 docker/proxy/          # nginx.conf for the compose `proxy` profile (sub-folder reverse-proxy example)
 docker/seed/           # sample sales schema for the compose PostgreSQL (E2E + demos), MySQL and
-                       #   SQL Server (mssql/ applied by docker/live-db-tests.sh)
+                       #   SQL Server (mssql/ applied by docker/live-db-tests.sh); snowflake/ is run by hand on
+                       #   an account (docs/dev.md)
 docker/ssh-bastion/    # throwaway sshd (compose `ssh-bastion`) for testing SSH tunnels; docs/dev.md
 docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ starts the SSH bastion), runs
                        #   RealDatabaseMatrixApiTests, LegacySqlServerUpgradeApiTests and SqlServerDataStoreApiTests

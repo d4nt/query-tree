@@ -3,8 +3,8 @@
 
 # QueryTree
 
-QueryTree is an open-source, ad-hoc reporting tool for Microsoft SQL Server, PostgreSQL and
-MySQL databases. People who don't write SQL can explore a database, build reports and charts,
+QueryTree is an open-source, ad-hoc reporting tool for Microsoft SQL Server, PostgreSQL,
+MySQL and Snowflake databases. People who don't write SQL can explore a database, build reports and charts,
 and have those reports emailed to a distribution list on a schedule.
 
 ![A QueryTree report with a bar chart of monthly revenue](docs/images/report-chart.png)
@@ -21,6 +21,8 @@ and have those reports emailed to a distribution list on a schedule.
   database has its own access list, with three roles: Viewer, Builder and Admin.
 - **Related tables found for you.** Foreign keys (and `<table>_id` naming) are used to suggest
   joins, in both directions.
+- **Snowflake.** Connect by account identifier with a password or a key pair
+  ([Connecting Snowflake](docs/snowflake.md)).
 - **SSH tunnels.** Connect to databases over SSH with a password or a key file.
 - **Encrypted credentials.** Database and SSH passwords are stored AES-GCM encrypted in
   QueryTree's own database, with a key file you can supply yourself (for load-balanced setups).
@@ -86,12 +88,12 @@ a colleague who knows the connection details.
 
 ![My databases, before any database is connected](docs/images/home-empty.png)
 
-Choose SQL Server, PostgreSQL or MySQL, enter the server details (or
+Choose SQL Server, PostgreSQL, MySQL or Snowflake. For the first three, enter the server details (or
 route the connection through an SSH server) and click **Test connection** before saving. Over
 SSH, the test shows the server's host key fingerprint: check it and choose **Trust this key**, so
 QueryTree accepts no other ([SSH host keys](docs/security.md#ssh-host-keys)). For
 Snowflake, enter the account identifier, warehouse, database and schema, and sign in with a
-password or a key pair. Use a read-only database login: QueryTree only ever reads.
+password or a key pair ([Connecting Snowflake](docs/snowflake.md)). Use a read-only database login: QueryTree only ever reads.
 
 ![The new database connection form, after a successful connection test](docs/images/new-connection.png)
 
@@ -125,6 +127,7 @@ email from the database's **Users** tab or from **My team**.
 - [Building reports](docs/reports.md): the guided wizard, the report page and Excel export
 - [The visual node builder](docs/advanced.md)
 - [Auto-join and the database model](docs/autojoin.md)
+- [Connecting Snowflake](docs/snowflake.md)
 - [Scheduling reports](docs/scheduling.md)
 - [Sharing databases and reports](docs/sharing.md)
 - [Team management](docs/teams.md)
@@ -149,3 +152,7 @@ for the GNU General Public License version 3 that it builds on.
 QueryTree is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
 Lesser General Public License for more details.
+
+Third-party packages keep their own licenses. The Snowflake driver,
+[Snowflake.Data](https://github.com/snowflakedb/snowflake-connector-net), is licensed under
+Apache-2.0, which allows it to be distributed with QueryTree.

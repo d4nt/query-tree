@@ -68,6 +68,7 @@ npm run e2e                          # starts its own backend (temp DB) + Vite o
 
 # Real databases (SQL Server, PostgreSQL, MySQL from docker-compose.yml), see below
 docker/live-db-tests.sh
+docker/live-db-tests.sh snowflake    # a real Snowflake account, see below
 ```
 
 Coverage: add `--collect:"XPlat Code Coverage"` to the `dotnet test` commands
@@ -93,6 +94,7 @@ docker compose up -d --build
 Each database gets the same small **sample sales schema** (`customers`, `products`,
 `orders`, `order_items` with foreign keys and deterministic data) from `docker/seed/`.
 It's what the E2E tests build reports on and a quick way to try the builders.
+`docker/seed/snowflake/` has it for a [Snowflake account](#snowflake-real-account).
 
 - PostgreSQL (`docker/seed/postgres/`) and MySQL (`docker/seed/mysql/`) load it on first
   start, only when their data volume is created — `docker compose down -v` to re-seed.
@@ -111,7 +113,8 @@ It's what the E2E tests build reports on and a quick way to try the builders.
 `ApiTests/RealDatabaseMatrixApiTests.cs` runs through the real `/api/v1` API against each
 of the three databases: the connection test (right and wrong password) and status, table
 introspection with primary and foreign keys (including a table in a second schema on
-SQL Server and PostgreSQL), and join + filter + summarise reports (saved and previewed)
+SQL Server and PostgreSQL), join + filter + summarise reports (saved and previewed) and every
+node type (`RealDatabaseMatrixApiTests.Nodes.cs`),
 whose rows are checked against values computed from the seed. PostgreSQL and MySQL are
 also reached through the [SSH bastion](#ssh-bastion-testing-ssh-tunnels), once with a
 password and once with a key file uploaded through `/api/v1/ssh-keys` (the same tests, plus
@@ -136,7 +139,8 @@ plain and SSH matrices), uploads the container logs as an artifact when it fails
 Targets (a comma list, for the script or `QUERYTREE_LIVE_DB_TESTS`): `all` (or `1`),
 `direct`, `ssh`, a database (`sqlserver`, `postgresql`, `mysql`: direct connection),
 `postgresql-ssh` / `mysql-ssh` (both SSH auths), or a single `<database>-ssh-password` /
-`<database>-ssh-key`. The script starts the bastion and runs `gen-keys.sh` when SSH targets
+`<database>-ssh-key`, or [`snowflake`](#snowflake-real-account) (also in `all`, but only when its
+account is configured). The script starts the bastion and runs `gen-keys.sh` when SSH targets
 are selected.
 
 `ApiTests/LegacySqlServerUpgradeApiTests.cs` (target `sqlserver-legacy`, also run by `all`
@@ -166,6 +170,67 @@ servers with the same credentials and seed; `QUERYTREE_LIVE_SSH_HOST` / `QUERYTR
 `docker/ssh-bastion/keys/bastion_test_key`) do the same for the bastion. Over SSH the
 database host is the compose service name (`postgres:5432`, `mysql:3306`), as the bastion
 sees it. CI does not run them (yet).
+
+#### Snowflake (real account)
+
+There is no Snowflake container, so the `snowflake` target runs on a real account (a
+[trial](https://signup.snowflake.com/) will do). It is **skipped**, with the missing variables in
+the skip message, unless both the target is selected and the account is configured.
+
+1. **Seed** the account once, with a role that may create databases: run
+   `docker/seed/snowflake/01-sample-sales.sql` in a Snowsight SQL file, or with the Snowflake CLI
+   (`snow sql -f docker/seed/snowflake/01-sample-sales.sql`). It creates the database `QUERYTREE`: the sample
+   tables in `PUBLIC`, and two views in `SALES_EXTRA` (timestamps, dates around today) that only
+   these tests use. It is safe to run again.
+2. **Create a read-only user**, as ACCOUNTADMIN, with a [key pair](snowflake.md#key-pair-sign-in):
+
+   ```sql
+   CREATE ROLE IF NOT EXISTS QUERYTREE_REPORTER;
+   GRANT USAGE ON WAREHOUSE COMPUTE_WH TO ROLE QUERYTREE_REPORTER;
+   GRANT USAGE ON DATABASE QUERYTREE TO ROLE QUERYTREE_REPORTER;
+   GRANT USAGE ON ALL SCHEMAS IN DATABASE QUERYTREE TO ROLE QUERYTREE_REPORTER;
+   GRANT SELECT ON ALL TABLES IN DATABASE QUERYTREE TO ROLE QUERYTREE_REPORTER;
+   GRANT SELECT ON ALL VIEWS IN DATABASE QUERYTREE TO ROLE QUERYTREE_REPORTER;
+   CREATE USER IF NOT EXISTS QUERYTREE_TEST TYPE = SERVICE
+     DEFAULT_ROLE = QUERYTREE_REPORTER DEFAULT_WAREHOUSE = COMPUTE_WH RSA_PUBLIC_KEY = 'MIIBIjANBgkqh...';
+   GRANT ROLE QUERYTREE_REPORTER TO USER QUERYTREE_TEST;
+   ```
+
+3. **Set the variables** and run the tests:
+
+   ```sh
+   export QUERYTREE_SNOWFLAKE_ACCOUNT=myorg-myaccount
+   export QUERYTREE_SNOWFLAKE_USER=QUERYTREE_TEST
+   export QUERYTREE_SNOWFLAKE_WAREHOUSE=COMPUTE_WH
+   export QUERYTREE_SNOWFLAKE_DATABASE=QUERYTREE
+   export QUERYTREE_SNOWFLAKE_PRIVATE_KEY=$HOME/rsa_key.p8
+   export QUERYTREE_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE='...'
+   docker/live-db-tests.sh snowflake     # starts no containers
+   ```
+
+| Variable (`QUERYTREE_SNOWFLAKE_…`) | |
+|---|---|
+| `ACCOUNT`, `USER`, `WAREHOUSE`, `DATABASE` | required |
+| `PASSWORD` | the user's password; this or `PRIVATE_KEY` is required |
+| `PRIVATE_KEY` | the private key file's path, or its PEM text |
+| `PRIVATE_KEY_PASSPHRASE` | the key's passphrase, if it has one |
+| `SCHEMA` | default `PUBLIC` |
+| `ROLE` | default: the user's default role |
+
+With both a password and a key, the matrix signs in with the password and the key pair tests run
+too. With only a key, everything uses the key and the "right password" check is not made; with only
+a password, the key pair tests are skipped. The key pair tests send the one key both unencrypted and
+encrypted, so either form will do. To check password sign-in, use a user that may sign in with
+just a password (Snowflake requires MFA of most people's users). Each run makes one
+sign-in with a wrong password, which counts towards Snowflake's temporary lock after repeated failures.
+
+Beyond the matrix's own tests, `RealDatabaseMatrixApiTests.Snowflake.cs` checks key pair sign-in, the
+declared column order, tables in a second schema, every relative date filter, timestamps with and
+without a time zone (Summarize by year and month, Extract) and case-sensitive filters. The tests
+expect the account's default date and timestamp output formats.
+
+In CI, add the variables as repository secrets of the same names (`PRIVATE_KEY` as PEM text): the
+*Real-database matrix* workflow passes them on.
 
 Check MailHog for invitation, password-reset and scheduled-report emails
 (the report page's "Send test email to me" sends one immediately).

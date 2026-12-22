@@ -1,6 +1,6 @@
 ---
 title: "Snowflake: live test matrix harness and docs"
-status: todo
+status: done
 priority: p2
 initiative: release
 use_case: "Connect a database"
@@ -8,6 +8,9 @@ phase: 6
 tags: [tests, docs, snowflake]
 depends_on: [snowflake-authentication-and-connection-form]
 created: 2026-12-22
+updated: 2026-12-22
+branch: task/snowflake-live-matrix-harness-and-docs
+pr: 86
 ---
 
 ## Context
@@ -26,13 +29,14 @@ Snowflake tests, the env vars, a seed script under `docker/seed/`), and the driv
 
 ## Acceptance criteria
 
-- [ ] Snowflake live target in the matrix, skipped (not failed) when its env vars are unset; `dotnet test` stays green without an account
-- [ ] The matrix covers every node type, relative date filters, Extract and Summarize by month/year, ORDER BY a non-selected column, and the lateral `Column_n` alias case
-- [ ] Live checks for Test connection (right/wrong password), introspection and bound parameters `1..N`, plus key pair sign-in (encrypted and unencrypted key)
-- [ ] A Snowflake seed script equivalent to `docker/seed/` sample sales schema
-- [ ] Docs: README features, `docs/snowflake.md`, `docs/dev.md` (env vars, how to run), license note
-- [ ] `AGENTS.md` mentions the new target if structure changes
+- [x] Snowflake live target in the matrix, skipped (not failed) when its env vars are unset; `dotnet test` stays green without an account
+- [x] The matrix covers every node type, relative date filters, Extract and Summarize by month/year, ORDER BY a non-selected column, and the lateral `Column_n` alias case
+- [x] Live checks for Test connection (right/wrong password), introspection and bound parameters `1..N`, plus key pair sign-in (encrypted and unencrypted key)
+- [x] A Snowflake seed script equivalent to `docker/seed/` sample sales schema
+- [x] Docs: README features, `docs/snowflake.md`, `docs/dev.md` (env vars, how to run), license note
+- [x] `AGENTS.md` mentions the new target if structure changes
 
 ## Notes
 
 - 2026-12-22: created by splitting `snowflake-real-account-verification-and-docs`.
+- 2026-12-22: implemented on `task/snowflake-live-matrix-harness-and-docs` (PR 86). Written and compiled without an account: the live Snowflake tests are skipped here and were only exercised against the `fakesnow` emulator (19 pass, 5 fail on emulator limits). Running them on a real account stays in `snowflake-real-account-verification-and-docs` (blocked).

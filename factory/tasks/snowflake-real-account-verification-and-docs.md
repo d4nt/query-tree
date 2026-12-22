@@ -1,13 +1,14 @@
 ---
 title: "Snowflake: real-account verification and docs"
-status: todo
+status: blocked
 priority: p2
 initiative: release
 phase: 6
 use_case: Connect a database
 tags: [tests, docs, snowflake]
-depends_on: [snowflake-authentication-and-connection-form]
+depends_on: [snowflake-authentication-and-connection-form, snowflake-live-matrix-harness-and-docs]
 created: 2026-12-17
+updated: 2026-12-22
 ---
 
 ## Context
@@ -28,9 +29,16 @@ Summarise by month/year. Docs: README features, connection docs, `docs/dev.md`, 
 - [ ] Live **Test connection** and a report run with key pair sign-in (encrypted and unencrypted key) as well as a password
 - [ ] Docs: README features, connection docs, `docs/dev.md` (how to run the live tests)
 
+## Blocked
+
+Needs a Snowflake trial account and CI secrets only the maintainer can provide. The harness and
+docs are in `snowflake-live-matrix-harness-and-docs`; this task is then running the matrix and the
+manual wizard/builder/export/email checks on a real account, and fixing what they find.
+
 ## Notes
 
 - 2026-12-17: split out of `snowflake-support`. Needs a Snowflake account and CI secrets from the maintainer.
 - 2026-12-17: follow-ups from PR #69 (Engine dialect) added as criteria: live SQL checks and lateral alias resolution.
 - 2026-12-17: follow-up from `snowflake-connection-model-driver-introspection-and-api`: its driver, introspection and parameter binding were only tested offline; live checks added as a criterion.
 - 2026-12-20: follow-up from `snowflake-authentication-and-connection-form`: key pair sign-in was only tested offline (the driver signs its login JWT); live check added as a criterion. `docs/snowflake.md` exists to extend.
+- 2026-12-22: split: harness and docs moved to `snowflake-live-matrix-harness-and-docs`; this task is blocked on the maintainer supplying a Snowflake account and secrets.

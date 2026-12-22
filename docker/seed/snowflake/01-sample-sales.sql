@@ -103,7 +103,7 @@ WHERE NOT EXISTS (SELECT 1 FROM order_items);
 
 -- Each order's date at 23:30, without a time zone and at UTC-5 (already the next day in UTC),
 -- so grouping by month/year shows whose clock Snowflake uses.
-CREATE OR REPLACE VIEW SALES_EXTRA.order_times AS
+CREATE OR REPLACE VIEW SALES_EXTRA.order_times COPY GRANTS AS
 SELECT
     order_id,
     TO_TIMESTAMP_NTZ(TO_VARCHAR(order_date, 'YYYY-MM-DD') || ' 23:30:00', 'YYYY-MM-DD HH24:MI:SS') AS placed_at,
@@ -112,7 +112,7 @@ FROM PUBLIC.orders;
 
 -- Dates around today, evaluated when queried so relative date filters always have rows. The
 -- *_offset columns say how far each row is from now: the tests work out the expected rows from them.
-CREATE OR REPLACE VIEW SALES_EXTRA.live_dates AS
+CREATE OR REPLACE VIEW SALES_EXTRA.live_dates COPY GRANTS AS
 SELECT
     d.day_offset,
     DATEDIFF(month, CURRENT_DATE(), DATEADD(day, d.day_offset, CURRENT_DATE())) AS month_offset,

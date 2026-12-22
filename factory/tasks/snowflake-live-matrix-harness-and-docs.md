@@ -40,3 +40,4 @@ Snowflake tests, the env vars, a seed script under `docker/seed/`), and the driv
 
 - 2026-12-22: created by splitting `snowflake-real-account-verification-and-docs`.
 - 2026-12-22: implemented on `task/snowflake-live-matrix-harness-and-docs` (PR 86). Written and compiled without an account: the live Snowflake tests are skipped here and were only exercised against the `fakesnow` emulator (19 pass, 5 fail on emulator limits). Running them on a real account stays in `snowflake-real-account-verification-and-docs` (blocked).
+- 2026-12-22: Defence round 1 (D1): the two extra seed views now use `COPY GRANTS`, so a re-seed keeps the read-only role's SELECT grants.

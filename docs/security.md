@@ -167,6 +167,19 @@ and read the database traffic. It works like `ssh`'s *trust on first use*:
 If nobody confirms the key during the test, the very first connection is not protected: make it
 from a network you trust, or check the recorded fingerprint against the server's afterwards.
 
+## SSH tunnel local ports
+
+A tunnel is a port on `127.0.0.1` (10102-11102) that forwards to the database through the SSH
+server. The database's own login still applies, but the port itself needs no QueryTree
+credentials, so any process on the QueryTree host can connect to it while it is open. To limit that
+window, QueryTree closes a tunnel 30-35 seconds after the last request on it started, or within
+about 5 seconds of that request finishing if it ran longer, and opens a new one for the next
+request. A connection in steady use keeps its port open the whole time. A tunnel with no new
+request for 10 minutes is closed even if a query is still running. The port listens on loopback
+only, never on the network. The remaining risk: a hostile local process can use the tunnel for as
+long as it is open, so don't run untrusted code on the host, and give QueryTree a database user
+with only the access its reports need.
+
 ## ASP.NET Core data protection keys
 
 The sign-in cookie, anti-forgery tokens and the links in password-reset and email-confirmation

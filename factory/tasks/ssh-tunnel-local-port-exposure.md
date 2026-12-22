@@ -7,7 +7,7 @@ use_case: "Connect a database"
 phase: 4
 tags: [security, ssh]
 created: 2026-12-11
-updated: 2026-12-21
+updated: 2026-12-22
 branch: task/ssh-tunnel-local-port-exposure
 pr: 84
 ---
@@ -24,3 +24,4 @@ Found while building `real-database-matrix-ssh`. Forwarded ports listen on `127.
 
 - 2026-12-11: created from findings on `real-database-matrix-ssh`.
 - 2026-12-21: idle lifetime cut from ~2 min to 30 s (poll 5 s); loopback-only and remaining risk documented in docs/security.md. A direct-tcpip stream approach was not pursued (the DB drivers need a socket address).
+- 2026-12-22: answered D1: docs now say a tunnel in steady use stays open, the 10-minute limit applies to a tunnel with no new request, least-privilege advice stated.

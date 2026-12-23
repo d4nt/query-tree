@@ -137,6 +137,7 @@ email from the database's **Users** tab or from **My team**.
 - [Upgrading from an older QueryTree](docs/upgrading.md)
 - [Building a password manager](docs/password-manager.md)
 - [Development guide](docs/dev.md) and [JSON API](docs/api.md)
+- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 
 ## License
 

@@ -14,8 +14,17 @@ namespace QueryTree.Engine
         Snowflake = 4
     }
     
-    /// <summary>One ORDER BY term: a column of the node (Column_n) and its direction.</summary>
-    internal readonly record struct SortKey(int ColumnIndex, bool Ascending);
+    /// <summary>
+    /// One ORDER BY term: a column of the node and its direction. Normally an output column
+    /// (Column_n). A hidden key is a sort column that a Select left out: the node's SQL still
+    /// returns it, as SortKey_n (n counts the node's hidden keys), but it isn't in GetColumns()
+    /// and so never reaches the result.
+    /// </summary>
+    internal readonly record struct SortKey(int ColumnIndex, bool Ascending, bool Hidden = false)
+    {
+        /// <summary>The key's unquoted column alias in the node's SQL.</summary>
+        public string ColumnName => string.Format("{0}_{1:D}", Hidden ? "SortKey" : "Column", ColumnIndex);
+    }
 
     public abstract class NodeBase
     {
@@ -55,8 +64,9 @@ namespace QueryTree.Engine
 		}
 
         /// <summary>
-        /// The order a Sort node gave this node's rows, as keys over this node's own columns, or
-        /// null when no Sort applies. The order can't be left to an inner query: SQL treats a
+        /// The order a Sort node gave this node's rows, as keys over this node's own columns
+        /// (including hidden ones, see <see cref="SortKey"/>, which <see cref="GetQuerySql"/> must
+        /// then return), or null when no Sort applies. The order can't be left to an inner query: SQL treats a
         /// derived table or CTE as unordered, and MySQL really does drop its ORDER BY once the
         /// enclosing query filters, joins or selects from it. So each row-preserving node
         /// (Filter, Select, Join, Extract) carries its input's order forward and the fetch query
@@ -65,6 +75,15 @@ namespace QueryTree.Engine
         internal virtual IList<SortKey> GetRowOrder()
         {
             return null;
+        }
+
+        /// <summary>
+        /// How a node that reads this one refers to one of its sort keys. Overridden by Join, which
+        /// a later node may collapse into its own query.
+        /// </summary>
+        internal virtual string GetRawSortKeyName(SortKey key)
+        {
+            return string.Format("{0}.{1}", GetNodeAlias(), key.ColumnName);
         }
 
         /// <summary>
@@ -87,7 +106,7 @@ namespace QueryTree.Engine
                     .ToList();
 
             var terms = keys
-                .Select(k => string.Format("{0}Column_{1:D} {2}", prefix, k.ColumnIndex, k.Ascending ? "ASC" : "DESC"))
+                .Select(k => string.Format("{0}{1} {2}", prefix, k.ColumnName, k.Ascending ? "ASC" : "DESC"))
                 .ToList();
 
             return terms.Count > 0 ? String.Join(",", terms) : prefix + "Column_0 ASC";

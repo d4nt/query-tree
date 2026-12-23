@@ -496,6 +496,19 @@ namespace QueryTree.Engine.Tests
             Assert.EndsWith($"SELECT {Output("NAME", "HIRED")} FROM node_p ORDER BY node_p.Column_1 DESC", sql);
         }
 
+        [Fact]
+        public void SortCarriesThroughASelectWithoutTheSortColumn()
+        {
+            var query = Build(Emp,
+                Node("s", "Sort", "Inputs", new[] { "e" }, "SortColumns", new[] { "HIRED" }, "SortDirections", new[] { false }),
+                Node("p", "Select", "Inputs", new[] { "s" }, "IncludedColumnIndexes", new[] { 1 }));
+
+            var expected = "node_p AS (SELECT node_s.Column_1 AS Column_0,node_s.Column_3 AS SortKey_0 FROM node_s )" +
+                           $"SELECT {Output("NAME")} FROM node_p ORDER BY node_p.SortKey_0 DESC";
+            Assert.EndsWith(expected, query.GetSql("p"));
+            Assert.EndsWith(expected + " LIMIT 50 OFFSET 100", query.GetSql("p", 100, 50));
+        }
+
         // ------------------------------------------------------------------ Select
 
         [Fact]

@@ -58,11 +58,16 @@ namespace QueryTree.Engine
         }
 
         /// <summary>
-        /// The input's order, mapped onto the selected columns. It stops at the first sort
-        /// column that isn't selected (later keys only break ties within it): with that column
-        /// gone the order can't be written on this node's output, so the default applies.
+        /// The input's order, mapped onto the selected columns. A sort column that isn't selected
+        /// becomes a hidden key, which <see cref="GetQuerySql"/> returns next to the selected ones.
         /// </summary>
         internal override IList<SortKey> GetRowOrder()
+        {
+            return MapInputOrder()?.Select(k => k.Output).ToList();
+        }
+
+        /// <summary>Each sort key of the input with the key it becomes on this node; null without a Sort.</summary>
+        private List<(SortKey Input, SortKey Output)> MapInputOrder()
         {
             var order = InputRowOrder();
             if (order == null)
@@ -72,19 +77,19 @@ namespace QueryTree.Engine
 
             var inputCount = InputDict[Inputs[0]].GetColumns().Count;
             var included = IncludedColumnIndexes.Where(i => i < inputCount).ToList();
-            var keys = new List<SortKey>();
+            var keys = new List<(SortKey Input, SortKey Output)>();
+            var hiddenCount = 0;
 
             foreach (var key in order)
             {
-                var position = included.IndexOf(key.ColumnIndex);
-                if (position < 0)
-                {
-                    break;
-                }
-                keys.Add(new SortKey(position, key.Ascending));
+                // A key already hidden in the input isn't one of the columns to choose from.
+                var position = key.Hidden ? -1 : included.IndexOf(key.ColumnIndex);
+                keys.Add((key, position >= 0
+                    ? new SortKey(position, key.Ascending)
+                    : new SortKey(hiddenCount++, key.Ascending, Hidden: true)));
             }
 
-            return keys.Count > 0 ? keys : null;
+            return keys;
         }
 
         public override IList<string> GetColumnTypes()
@@ -125,6 +130,15 @@ namespace QueryTree.Engine
                     }
 
                     colCount += 1;
+                    separator = ",";
+                }
+            }
+
+            foreach (var (input, output) in MapInputOrder() ?? new List<(SortKey Input, SortKey Output)>())
+            {
+                if (output.Hidden)
+                {
+                    sql += string.Format("{0}{1} AS {2}", separator, input1.GetRawSortKeyName(input), output.ColumnName);
                     separator = ",";
                 }
             }

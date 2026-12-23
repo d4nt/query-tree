@@ -34,20 +34,26 @@ Run what your change touches before you open a PR; CI runs all of it.
 ```sh
 dotnet test ./Tests/Tests.csproj          # engine unit tests, no database needed
 dotnet test ./ApiTests/ApiTests.csproj    # API integration tests (temp SQLite)
-cd Web/Client && npm run typecheck && npm test   # SPA type-check + unit tests
-cd Web/Client && npm run e2e              # Playwright flows (needs `docker compose up -d postgres`)
+(cd Web/Client && npm run typecheck && npm test)   # SPA type-check + unit tests
+(cd Web/Client && npm run e2e:install)    # once: downloads Chromium for Playwright
+(cd Web/Client && npm run e2e)            # Playwright flows (needs `docker compose up -d postgres`)
 ```
+
+Every line runs from the repository root. `docs/dev.md` (Tests) has the details.
 
 New behaviour needs a test: engine changes in `Tests/`, API changes in `ApiTests/` (a new route
 also needs a row in the authorisation matrix), graph or form logic in `Web/Client/tests/unit/`.
 
 ## Pull requests
 
-- Branch from `master`, one focused change per PR, with a description of what and why.
+- Branch from `master` (contributors without write access fork the repository and branch there), one focused change per PR, with a description of what and why.
 - Update the docs in `docs/` (and screenshots in `docs/images/` if a pictured page changed) when
   behaviour changes.
 - Keep `Engine/` free of ASP.NET and EF dependencies, and never build SQL by concatenating user text.
 - CI must be green. A maintainer reviews and merges.
+- PRs from a fork: the `trusted-source` check fails on purpose for any fork PR (CI doesn't run
+  untrusted code with repository access). That is expected; a maintainer re-pushes your change to
+  an in-repo branch to carry it forward, and the full CI runs there.
 
 ## The software factory
 

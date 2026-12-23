@@ -27,3 +27,4 @@ There's no `CONTRIBUTING.md`, and the README's badges and screenshots predate th
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 5).
 - 2026-11-30: README part done in `docs-refresh` (screenshots, CI badge, quick start). CONTRIBUTING.md and the code-of-conduct choice remain.
 - 2026-12-23: CONTRIBUTING.md added, linked from the README; code-of-conduct decision recorded above. Done on the PR; takes effect on merge.
+- 2026-12-23: answered Defence round 1 (D1 fork flow and trusted-source, D2 e2e:install and cd fix in CONTRIBUTING.md).

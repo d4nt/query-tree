@@ -12,12 +12,15 @@
 #   docker/live-db-tests.sh mysql,postgresql-ssh  # only some (comma list, see below)
 #   docker/live-db-tests.sh sqlserver-legacy   # only the legacy upgrade on SQL Server
 #   docker/live-db-tests.sh sqlserver-datastore  # only a new install on the SQL Server data store
+#   docker/live-db-tests.sh snowflake          # only a real Snowflake account (no containers)
 #   docker/live-db-tests.sh all --down         # stop and remove the containers afterwards
 #
 # Targets: all, direct, ssh, a database (sqlserver, postgresql, mysql: direct connection),
 # <database>-ssh (postgresql/mysql through the bastion, password and key auth) or one of
 # <database>-ssh-password / <database>-ssh-key, sqlserver-legacy (the legacy upgrade on the SQL
 # Server data store) or sqlserver-datastore (a new install on it); both also run by all and sqlserver.
+# snowflake runs on a real account named by QUERYTREE_SNOWFLAKE_* environment variables and seeded
+# by hand with docker/seed/snowflake/ (docs/dev.md); it is skipped, also in all, when they aren't set.
 #
 # The PostgreSQL and MySQL seeds run when their data volumes are first created; this script
 # applies them itself when the tables are missing (e.g. a volume made before the seed existed).
@@ -35,9 +38,12 @@ MSSQL_PASSWORD='QueryTree!dev'
 SERVICES=(mssql postgres mysql)
 
 USE_SSH=false
+USE_CONTAINERS=false  # snowflake alone needs none
 IFS=',' read -ra tokens <<< "$TARGETS"
 for t in "${tokens[@]}"; do
-  case "$(echo "$t" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  t="$(echo "$t" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  case "$t" in ''|snowflake) ;; *) USE_CONTAINERS=true ;; esac
+  case "$t" in
     1|true|all|ssh|*-ssh|*-ssh-password|*-ssh-key) USE_SSH=true ;;
   esac
 done
@@ -45,6 +51,15 @@ done
 DOTNET="$(command -v dotnet || true)"
 if [ -z "$DOTNET" ] && [ -x "$HOME/.dotnet/dotnet" ]; then DOTNET="$HOME/.dotnet/dotnet"; fi
 if [ -z "$DOTNET" ]; then echo "dotnet (SDK 10) not found" >&2; exit 1; fi
+
+run_tests() {
+  QUERYTREE_LIVE_DB_TESTS="$TARGETS" "$DOTNET" test ./ApiTests/ApiTests.csproj --filter "Category=LiveDatabase"
+}
+
+if [ "$USE_CONTAINERS" = false ]; then
+  run_tests
+  exit
+fi
 
 wait_for() { # name, command...
   local name="$1"; shift
@@ -98,8 +113,7 @@ if [ "$USE_SSH" = true ]; then
 fi
 
 status=0
-QUERYTREE_LIVE_DB_TESTS="$TARGETS" "$DOTNET" test ./ApiTests/ApiTests.csproj \
-  --filter "Category=LiveDatabase" || status=$?
+run_tests || status=$?
 
 if [ "$DOWN" = "--down" ]; then
   echo "Removing ${SERVICES[*]}..."

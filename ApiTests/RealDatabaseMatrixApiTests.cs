@@ -24,13 +24,18 @@ namespace QueryTree.ApiTests
     /// SSH bastion (<c>docker/ssh-bastion/</c>), once with a password (<c>tunnelpw</c>) and once
     /// with a key file uploaded through <c>/api/v1/ssh-keys</c> (<c>tunnelkey</c>).
     ///
+    /// Snowflake (target <c>snowflake</c>) has no container: it runs on a real account named by
+    /// <c>QUERYTREE_SNOWFLAKE_*</c> environment variables (<see cref="SnowflakeLiveAccount"/>) and
+    /// is left out when they aren't set. Every node type is in RealDatabaseMatrixApiTests.Nodes.cs,
+    /// what only Snowflake needs in RealDatabaseMatrixApiTests.Snowflake.cs.
+    ///
     /// Skipped unless <c>QUERYTREE_LIVE_DB_TESTS</c> is set (<c>1</c> / <c>all</c>, or a comma
     /// list of targets such as <c>mysql,postgresql-ssh</c>; see <see cref="Targets"/>), so a plain
     /// <c>dotnet test</c> stays self-contained. Run them with <c>docker/live-db-tests.sh</c>
     /// (see docs/dev.md).
     /// </summary>
     [Trait("Category", "LiveDatabase")]
-    public class RealDatabaseMatrixApiTests : IDisposable
+    public partial class RealDatabaseMatrixApiTests : IDisposable
     {
         private readonly QueryTreeFactory _factory;
         private readonly HttpClient _client;
@@ -49,6 +54,8 @@ namespace QueryTree.ApiTests
 
         // ------------------------------------------------------------------ targets
 
+        public const string Snowflake = "snowflake";
+
         /// <summary>How QueryTree reaches the database.</summary>
         public const string Direct = "direct", SshPassword = "ssh-password", SshKey = "ssh-key";
 
@@ -62,24 +69,29 @@ namespace QueryTree.ApiTests
             ("sqlserver", Direct), ("postgresql", Direct), ("mysql", Direct),
             ("postgresql", SshPassword), ("mysql", SshPassword),
             ("postgresql", SshKey), ("mysql", SshKey),
+            (Snowflake, Direct),
         };
 
         private static string TargetName((string Type, string Transport) t) => t.Transport == Direct ? t.Type : $"{t.Type}-{t.Transport}";
 
         /// <summary>
         /// The targets selected by <c>QUERYTREE_LIVE_DB_TESTS</c>, a comma list of: <c>1</c> /
-        /// <c>true</c> / <c>all</c> (everything), <c>direct</c> (the three databases, no SSH),
+        /// <c>true</c> / <c>all</c> (everything), <c>direct</c> (the three compose databases, no SSH),
         /// <c>ssh</c> (every SSH target), a database (<c>mysql</c>: direct only),
         /// <c>&lt;database&gt;-ssh</c> (both SSH auths) or a single target name
-        /// (<c>postgresql-ssh-key</c>).
+        /// (<c>postgresql-ssh-key</c>). <c>snowflake</c> (also in <c>all</c>, not in
+        /// <c>direct</c>) is only a target when its account is configured.
         /// </summary>
-        public static IEnumerable<(string Type, string Transport)> Targets()
+        public static IEnumerable<(string Type, string Transport)> Targets() =>
+            Targets(Env(LiveDatabaseTheoryAttribute.Variable, "all"), SnowflakeLiveAccount.IsConfigured);
+
+        internal static IEnumerable<(string Type, string Transport)> Targets(string selection, bool snowflakeConfigured)
         {
-            var tokens = Env(LiveDatabaseTheoryAttribute.Variable, "all").ToLowerInvariant()
+            var tokens = selection.ToLowerInvariant()
                 .Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToHashSet();
-            return AllTargets.Where(t =>
+            return AllTargets.Where(t => t.Type != Snowflake || snowflakeConfigured).Where(t =>
                 tokens.Overlaps(new[] { "1", "true", "all", TargetName(t) })
-                || (t.Transport == Direct && tokens.Contains("direct"))
+                || (t.Transport == Direct && t.Type != Snowflake && tokens.Contains("direct"))
                 || (t.Transport != Direct && (tokens.Contains("ssh") || tokens.Contains(t.Type + "-ssh"))));
         }
 
@@ -100,6 +112,8 @@ namespace QueryTree.ApiTests
         private JsonObject ConnectionBody(string type, string transport = Direct, string password = null,
             string sshUsername = null, string sshPassword = null)
         {
+            if (type == Snowflake) return SnowflakeBody(password);
+
             var (port, user, defaultPassword, service, servicePort) = type switch
             {
                 "sqlserver" => (int.Parse(Env("QUERYTREE_LIVE_MSSQL_PORT", "1433"), CultureInfo.InvariantCulture), "sa", "QueryTree!dev", "mssql", 1433),
@@ -214,16 +228,43 @@ namespace QueryTree.ApiTests
             return (JsonArray)await Ok(response);
         }
 
+        /// <summary>
+        /// The seed's names as the database reports them: Snowflake stores the seed's unquoted
+        /// names in upper case, the others as written.
+        /// </summary>
+        private static string Named(string type, string name) => type == Snowflake ? name.ToUpperInvariant() : name;
+
+        private static string[] Named(string type, params string[] names) => names.Select(n => Named(type, n)).ToArray();
+
+        /// <summary>
+        /// Compares result headers: they mix the database's names with the Engine's words
+        /// ("Total TOTAL_AMOUNT" on Snowflake), so case is ignored there only.
+        /// </summary>
+        private static StringComparer HeaderComparer(string type) => type == Snowflake ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+        private static void AssertHeaders(string type, JsonNode results, params string[] expected) =>
+            Assert.Equal(expected, results.GetValue<JsonArray>("columns").Select(c => c.GetValue<string>()).ToArray(), HeaderComparer(type));
+
+        /// <summary>
+        /// A table by display name, in any case (so by name alone in the connection's own schema,
+        /// SCHEMA.TABLE in others).
+        /// </summary>
         private static JsonObject Table(JsonArray tables, string name) =>
-            (JsonObject)tables.SingleOrDefault(t => t.GetValue<string>("name") == name)
+            (JsonObject)tables.SingleOrDefault(t => string.Equals(t.GetValue<string>("displayName"), name, StringComparison.OrdinalIgnoreCase))
             ?? throw new Xunit.Sdk.XunitException($"table {name} not introspected; got {tables.ToJsonString()}");
 
         private static List<string> ColumnNames(JsonArray tables, string table) =>
             Table(tables, table).GetValue<JsonArray>("columns").Select(c => c.GetValue<string>("name")).ToList();
 
+        /// <summary>A Data Table node on a seed table, named as introspected.</summary>
+        private static JsonObject DataTable(JsonArray tables, string id, string table) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Data Table", ["Table"] = Table(tables, table).GetValue<string>("displayName")
+        };
+
         private static int Index(List<string> columns, string name)
         {
-            int i = columns.IndexOf(name);
+            int i = columns.FindIndex(c => string.Equals(c, name, StringComparison.OrdinalIgnoreCase));
             Assert.True(i >= 0, $"column {name} not in [{string.Join(", ", columns)}]");
             return i;
         }
@@ -246,12 +287,12 @@ namespace QueryTree.ApiTests
             ResolveColumns(filter, joined);
             ResolveColumns(summarise, joined);
             return Nodes(
-                new JsonObject { ["Id"] = "ord", ["Type"] = "Data Table", ["Table"] = "orders" },
-                new JsonObject { ["Id"] = "cus", ["Type"] = "Data Table", ["Table"] = "customers" },
+                DataTable(tables, "ord", "orders"),
+                DataTable(tables, "cus", "customers"),
                 new JsonObject
                 {
-                    ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("ord", "cus"),
-                    ["JoinType"] = "Inner", ["Table1Column"] = "customer_id", ["Table2Column"] = "customer_id"
+                    ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("ord", "cus"), ["JoinType"] = "Inner",
+                    ["Table1Column"] = joined[Index(joined, "customer_id")], ["Table2Column"] = joined[Index(joined, "customer_id")]
                 },
                 filter,
                 summarise);
@@ -401,10 +442,11 @@ namespace QueryTree.ApiTests
             var tables = await TablesAsync(id);
             _output.WriteLine(tables.ToJsonString());
 
-            Assert.Equal(new[] { "customers", "order_items", "orders", "products" },
-                tables.Select(t => t.GetValue<string>("name")).ToArray());
-            Assert.Equal(new[] { "customers", "order_items", "orders", "products" },
-                tables.Select(t => t.GetValue<string>("displayName")).ToArray());
+            // A Snowflake database has other schemas too (the seed's SALES_EXTRA), listed as SCHEMA.TABLE.
+            var own = tables.Where(t => type != Snowflake || !t.GetValue<string>("displayName").Contains('.')).ToList();
+            var expectedTables = Named(type, "customers", "order_items", "orders", "products");
+            Assert.Equal(expectedTables, own.Select(t => t.GetValue<string>("name")).ToArray());
+            Assert.Equal(expectedTables, own.Select(t => t.GetValue<string>("displayName")).ToArray());
 
             var expectedColumns = new Dictionary<string, string[]>
             {
@@ -427,18 +469,18 @@ namespace QueryTree.ApiTests
             foreach (var (table, columns) in expectedColumns)
             {
                 var actual = Table(tables, table).GetValue<JsonArray>("columns").Cast<JsonObject>().ToList();
-                Assert.Equal(columns.OrderBy(c => c, StringComparer.Ordinal), actual.Select(c => c.GetValue<string>("name")).OrderBy(c => c, StringComparer.Ordinal));
+                Assert.Equal(Named(type, columns).OrderBy(c => c, StringComparer.Ordinal), actual.Select(c => c.GetValue<string>("name")).OrderBy(c => c, StringComparer.Ordinal));
                 foreach (var column in actual)
                 {
                     string name = column.GetValue<string>("name");
                     Assert.False(string.IsNullOrEmpty(column["dataType"]?.GetValue<string>()), $"{table}.{name} has no data type");
-                    Assert.True(column.GetValue<bool>("isPrimaryKey") == (primaryKeys[table] == name), $"{table}.{name} isPrimaryKey");
+                    Assert.True(column.GetValue<bool>("isPrimaryKey") == (Named(type, primaryKeys[table]) == name), $"{table}.{name} isPrimaryKey");
 
                     string refTable = column["referencesTable"]?.GetValue<string>();
                     string refColumn = column["referencesColumn"]?.GetValue<string>();
-                    if (foreignKeys.TryGetValue((table, name), out var parent))
+                    if (foreignKeys.TryGetValue((table, name.ToLowerInvariant()), out var parent))
                     {
-                        Assert.Equal(parent, (refTable, refColumn));
+                        Assert.Equal((Named(type, parent.Item1), Named(type, parent.Item2)), (refTable, refColumn));
                     }
                     else
                     {
@@ -448,13 +490,14 @@ namespace QueryTree.ApiTests
             }
 
             var amountType = ((JsonObject)Table(tables, "orders").GetValue<JsonArray>("columns")
-                .Single(c => c.GetValue<string>("name") == "total_amount")).GetValue<string>("dataType");
-            Assert.Contains(amountType, new[] { "numeric", "decimal" });
+                .Single(c => c.GetValue<string>("name") == Named(type, "total_amount"))).GetValue<string>("dataType");
+            Assert.Contains(amountType, type == Snowflake ? new[] { "NUMBER" } : new[] { "numeric", "decimal" });
         }
 
         /// <summary>
-        /// Every selected target. MySQL has no schemas inside a database, and the SSH transports add
-        /// nothing to this introspection case, so those rows are no-ops in the schema test; keeping
+        /// Every selected target. MySQL has no schemas inside a database, the SSH transports add
+        /// nothing to this introspection case, and Snowflake's (read-only) user has a second schema
+        /// from the seed instead (RealDatabaseMatrixApiTests.Snowflake.cs), so those rows are no-ops in the schema test; keeping
         /// them means the theory always has data (xUnit fails a theory with none, e.g. when only
         /// mysql is selected).
         /// </summary>
@@ -486,7 +529,7 @@ namespace QueryTree.ApiTests
         [MemberData(nameof(SchemaDatabases))]
         public async Task Tables_WithAConstraintNameReusedInAnotherSchema_LoadAndQuery(string type, string transport)
         {
-            if (type == "mysql" || transport != Direct) return; // no schemas within a database; see SchemaDatabases
+            if (type is "mysql" or Snowflake || transport != Direct) return; // no schemas within a database; see SchemaDatabases
             await SignInAsync();
             const string schema = "qt_matrix";
             string main = type == "sqlserver" ? "dbo" : "public";
@@ -577,8 +620,7 @@ namespace QueryTree.ApiTests
             var results = await Ok(response);
             _output.WriteLine(results.ToJsonString());
 
-            Assert.Equal(new[] { "country", "Count", "Total total_amount" },
-                results.GetValue<JsonArray>("columns").Select(c => c.GetValue<string>()).ToArray());
+            AssertHeaders(type, results, "country", "Count", "Total total_amount");
 
             var expected = Orders.Where(o => o.Status == "Shipped")
                 .GroupBy(o => CustomerCountries[o.CustomerId - 1])
@@ -622,8 +664,7 @@ namespace QueryTree.ApiTests
             var results = await PreviewAsync(id, nodes, "sum");
             _output.WriteLine(results.ToJsonString());
 
-            Assert.Equal(new[] { "order_date Month", "Count", "Average total_amount", "Median total_amount" },
-                results.GetValue<JsonArray>("columns").Select(c => c.GetValue<string>()).ToArray());
+            AssertHeaders(type, results, "order_date Month", "Count", "Average total_amount", "Median total_amount");
 
             static decimal Median(IEnumerable<decimal> values)
             {
@@ -665,7 +706,7 @@ namespace QueryTree.ApiTests
             // seed: order_items.quantity = ((order_id + k) % 4) + 1 for k in {0, 1}, orders 1..240:
             // an INT column whose average is 2.5 (SQL Server's AVG of an int would give 2)
             var plain = Nodes(
-                new JsonObject { ["Id"] = "oi", ["Type"] = "Data Table", ["Table"] = "order_items" },
+                DataTable(tables, "oi", "order_items"),
                 new JsonObject
                 {
                     ["Id"] = "avg", ["Type"] = "Summarize", ["Inputs"] = new JsonArray("oi"),
@@ -682,7 +723,7 @@ namespace QueryTree.ApiTests
             foreach (var (agg, aggColumn) in new[] { ("1", "order_id"), ("2", "quantity") })
             {
                 var chained = Nodes(
-                    new JsonObject { ["Id"] = "oi", ["Type"] = "Data Table", ["Table"] = "order_items" },
+                    DataTable(tables, "oi", "order_items"),
                     new JsonObject
                     {
                         ["Id"] = "few", ["Type"] = "Filter", ["Inputs"] = new JsonArray("oi"),
@@ -730,7 +771,8 @@ namespace QueryTree.ApiTests
             }
             else if (!RealDatabaseMatrixApiTests.Targets().Any())
             {
-                // e.g. only sqlserver-legacy (LegacySqlServerUpgradeApiTests) is selected
+                // e.g. only snowflake, without its account (LiveSnowflakeFactAttribute says what is missing), or
+                // only sqlserver-legacy (LegacySqlServerUpgradeApiTests) is selected
                 Skip = $"{Variable} selects no target of the real-database matrix.";
             }
         }

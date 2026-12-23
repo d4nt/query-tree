@@ -1,12 +1,14 @@
 name: Real-database matrix
 
 # Manual only: brings up the compose databases (SQL Server, PostgreSQL, MySQL) and the SSH
-# bastion, seeds them and runs the live API tests (docs/dev.md, "Real-database matrix").
+# bastion, seeds them and runs the live API tests (docs/dev.md, "Real-database tests"). With the
+# QUERYTREE_SNOWFLAKE_* repository secrets set, target `snowflake` (also in `all`) runs them on that
+# account too; without them it is skipped.
 on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "Targets for docker/live-db-tests.sh (all, direct, ssh, mysql,postgresql-ssh, ...)"
+        description: "Targets for docker/live-db-tests.sh (all, direct, ssh, mysql,postgresql-ssh, snowflake, ...)"
         required: false
         default: all
 
@@ -28,6 +30,15 @@ jobs:
       - name: Run the plain and SSH matrices
         env:
           TARGETS: ${{ inputs.targets }}
+          QUERYTREE_SNOWFLAKE_ACCOUNT: ${{ secrets.QUERYTREE_SNOWFLAKE_ACCOUNT }}
+          QUERYTREE_SNOWFLAKE_USER: ${{ secrets.QUERYTREE_SNOWFLAKE_USER }}
+          QUERYTREE_SNOWFLAKE_PASSWORD: ${{ secrets.QUERYTREE_SNOWFLAKE_PASSWORD }}
+          QUERYTREE_SNOWFLAKE_PRIVATE_KEY: ${{ secrets.QUERYTREE_SNOWFLAKE_PRIVATE_KEY }}
+          QUERYTREE_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.QUERYTREE_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+          QUERYTREE_SNOWFLAKE_WAREHOUSE: ${{ secrets.QUERYTREE_SNOWFLAKE_WAREHOUSE }}
+          QUERYTREE_SNOWFLAKE_DATABASE: ${{ secrets.QUERYTREE_SNOWFLAKE_DATABASE }}
+          QUERYTREE_SNOWFLAKE_SCHEMA: ${{ secrets.QUERYTREE_SNOWFLAKE_SCHEMA }}
+          QUERYTREE_SNOWFLAKE_ROLE: ${{ secrets.QUERYTREE_SNOWFLAKE_ROLE }}
         run: bash docker/live-db-tests.sh "${TARGETS:-all}"
 
       - name: Collect container logs

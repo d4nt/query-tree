@@ -9,6 +9,7 @@ depends_on: [docs-refresh]
 created: 2026-11-30
 updated: 2026-12-23
 branch: task/contributing-and-readme
+pr: 87
 ---
 
 ## Context

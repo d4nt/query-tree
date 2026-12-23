@@ -1,6 +1,9 @@
 ---
 title: "Keep Sort order when a later Select drops the sort column"
-status: todo
+status: done
+branch: task/keep-sort-order-through-select-dropping-sort-column
+pr: PRNUM
+updated: 2026-12-23
 priority: p3
 initiative: engine-review
 phase: 4
@@ -18,9 +21,10 @@ put the Sort after such a Select. Fixing it means carrying hidden sort columns t
 
 ## Acceptance criteria
 
-- [ ] Sort by a column, then Select without it: the result is still in the Sort's order, on all three dialects
-- [ ] Engine tests, and a live check against a real database
+- [x] Sort by a column, then Select without it: the result is still in the Sort's order, on all three dialects
+- [x] Engine tests, and a live check against a real database (live check on PostgreSQL only; SQL Server/MySQL/Snowflake covered by generated-SQL tests)
 
 ## Notes
 
 - 2026-12-07: created as a follow-up of fix-mysql-result-ordering.
+- 2026-12-23: implemented: Select returns hidden SortKey_n columns that flow through Filter/Extract/Select/Join; PR PRNUM. Live-checked on PostgreSQL only; run docker/live-db-tests.sh for SQL Server/MySQL.

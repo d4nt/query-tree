@@ -201,7 +201,7 @@ namespace QueryTree.ApiTests
         /// <summary>
         /// The final query selects <c>Column_n AS "name"</c> and orders by <c>Column_n</c>, which is
         /// not a column of its result: the database must resolve it in the FROM clause. A Select
-        /// that leaves the sorted column out falls back to its first column's order (docs/advanced.md).
+        /// that leaves the sorted column out still returns the rows in the Sort's order (docs/advanced.md).
         /// </summary>
         [LiveDatabaseTheory]
         [MemberData(nameof(Databases))]
@@ -231,9 +231,17 @@ namespace QueryTree.ApiTests
             Assert.Equal(byCategory.Select(p => (p.Name, p.Price, p.Category)),
                 results.GetValue<JsonArray>("rows").Select(r => (Text(r[0]), Dec(r[1]), Text(r[2]))));
 
-            // the leading sort column isn't selected: ordered by the first selected column instead
+            // the leading sort column isn't selected: still in the Sort's order, and not in the result
             rows = await RowsAsync(id, Then(SelectNode("sel", "srt", (name, null), (price, null))), "sel");
-            Assert.Equal(Products.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), rows.Select(r => Text(r[0])));
+            Assert.Equal(byCategory.Select(p => p.Name), rows.Select(r => Text(r[0])));
+            Assert.All(rows, r => Assert.Equal(2, r.AsArray().Count));
+
+            // ... and through later nodes, a second Select dropping the other sort column too
+            var chain = Then(SelectNode("sel", "srt", (name, null), (price, null)));
+            chain.Add(FilterNode("flt", "sel", 1, "GreaterThan", "15"));
+            chain.Add(SelectNode("last", "flt", (0, null)));
+            rows = await RowsAsync(id, chain, "last");
+            Assert.Equal(byCategory.Where(p => p.Price > 15m).Select(p => p.Name), rows.Select(r => Text(r[0])));
         }
 
         // ------------------------------------------------------------------ Summarize

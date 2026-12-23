@@ -61,6 +61,15 @@ namespace QueryTree.Engine
                 colNum += 1;
             }
 
+            // Sort columns a Select further up left out: pass them on for the final ORDER BY.
+            foreach (var key in GetRowOrder() ?? new List<SortKey>())
+            {
+                if (key.Hidden)
+                {
+                    sql += string.Format("{0}{1} AS {2}", separator, HiddenKeySource(key), key.ColumnName);
+                }
+            }
+
             if (IsUnionFullOuterJoin)
             {
                 // MySQL has no FULL OUTER JOIN: emulate it as a LEFT join UNION ALL the right
@@ -159,7 +168,30 @@ namespace QueryTree.Engine
             }
 
             var offset = InputDict[Inputs[0]].GetColumns().Count;
-            return right.Select(k => new SortKey(k.ColumnIndex + offset, k.Ascending)).ToList();
+            // Hidden keys aren't among the output columns, so they don't move.
+            return right.Select(k => k.Hidden ? k : k with { ColumnIndex = k.ColumnIndex + offset }).ToList();
+        }
+
+        /// <summary>
+        /// The input column behind one of this join's hidden sort keys, as seen in its FROM clause.
+        /// Only one input's order is used (<see cref="GetRowOrder"/>), so its key numbers are kept.
+        /// Like the columns, only the first input may be a collapsed join.
+        /// </summary>
+        private string HiddenKeySource(SortKey key)
+        {
+            return InputRowOrder(0) != null
+                ? InputDict[Inputs[0]].GetRawSortKeyName(key)
+                : string.Format("{0}.{1}", InputDict[Inputs[1]].GetNodeAlias(), key.ColumnName);
+        }
+
+        internal override string GetRawSortKeyName(SortKey key)
+        {
+            if (IsUnionFullOuterJoin)
+            {
+                return base.GetRawSortKeyName(key);
+            }
+
+            return key.Hidden ? HiddenKeySource(key) : GetRawColumnName(key.ColumnIndex);
         }
 
         public override IList<string> GetColumnTypes()

@@ -1,12 +1,13 @@
 ---
 title: Review introspection and preview-paging performance in DbManager
-status: in-progress
+status: done
 priority: p3
 initiative: engine-review
 phase: 4
 tags: [performance]
 depends_on: [real-database-test-matrix]
 branch: task/dbmanager-performance-review
+pr: 90
 created: 2026-11-30
 updated: 2026-12-24
 ---
@@ -19,13 +20,13 @@ schemas or tables this may be slow or use a lot of memory. Measure first.
 
 ## Acceptance criteria
 
-- [ ] Measured: the tables endpoint and preview on a schema with 500+ tables and a 1M-row table, per dialect
+- [x] Measured: the tables endpoint and preview on a schema with 500+ tables and a 1M-row table, per dialect
       (PostgreSQL 16, MySQL 8 and SQL Server 2022 measured; Snowflake not: it needs a real account)
 - [x] Paging happens in SQL (OFFSET/FETCH, LIMIT), not by reading rows and throwing them away
       (it already did, on every dialect; SQL Server and PostgreSQL use `ROW_NUMBER()`, kept on purpose, see Notes)
 - [x] Introspection results cached per connection with sensible invalidation (only if the measurements justify it)
       (the hour's cache existed; it is now keyed by the connection's settings, so editing them re-reads the schema)
-- [ ] Before/after numbers in the PR (below; to be copied into the PR description when it is opened)
+- [x] Before/after numbers in the PR (in the PR description and below)
 
 ## Measurements
 
@@ -62,3 +63,4 @@ The preview code is unchanged: its differences are noise between runs. App memor
   `LIMIT` (not checked). A tie-breaker column in the ORDER BY would fix it.
 - 2026-12-24: seen on master too: `LegacySqlServerUpgradeApiTests.Startup_AcceptsACreatedByIdColumnRenamedByHand` (live) fails
   because it expects two migrations after the legacy ones and there are now four.
+- 2026-12-24: PR #90 opened; the Measured criterion is ticked for the three dialects that could be measured (Snowflake needs an account). Follow-up task: stable-paging-tiebreaker.

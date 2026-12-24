@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <UserSecretsId>aspnet-QueryTree-46E61BB7-4239-4527-BA0C-1B66D664CC58</UserSecretsId>
-    <Version>0.0.0</Version>
+    <Version>4.0.0</Version>
     <Authors>Daniel Thompson and QueryTree contributors</Authors>
     <Company>Daniel Thompson</Company>
     <Description>An ad-hoc reporting web application that works with any Microsoft SQL Server, MySQL or PostgreSQL database.</Description>

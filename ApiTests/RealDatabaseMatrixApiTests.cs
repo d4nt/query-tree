@@ -592,6 +592,117 @@ namespace QueryTree.ApiTests
             }
         }
 
+        /// <summary>
+        /// Declared keys are matched to the right tables: PostgreSQL lets two tables of a schema
+        /// use the same constraint name, and gives a key to a partitioned table one more
+        /// constraint per partition. (The column names give no hint, so nothing is guessed.)
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(SchemaDatabases))]
+        public async Task Tables_ForeignKeys_ResolveToTheDeclaredTable(string type, string transport)
+        {
+            if (type is "mysql" or Snowflake || transport != Direct) return; // needs a scratch schema; see SchemaDatabases
+            await SignInAsync();
+            const string schema = "qt_keys";
+            bool postgres = type == "postgresql";
+            string Drop() => postgres
+                ? $"DROP SCHEMA IF EXISTS {schema} CASCADE"
+                : string.Concat(new[] { "child_a", "child_b", "pair_child", "parent_a", "parent_b", "pair_parent" }.Select(t => $"DROP TABLE IF EXISTS {schema}.{t}; "))
+                  + $"DROP SCHEMA IF EXISTS {schema}";
+            string Name(string postgresName, string otherName) => postgres ? postgresName : otherName;
+
+            Execute(type, Drop());
+            try
+            {
+                Execute(type,
+                    $"CREATE SCHEMA {schema}",
+                    $"CREATE TABLE {schema}.parent_a (id INT PRIMARY KEY)",
+                    $"CREATE TABLE {schema}.parent_b (id INT PRIMARY KEY)",
+                    $"CREATE TABLE {schema}.child_a (link INT CONSTRAINT {Name("fk_same", "fk_a")} REFERENCES {schema}.parent_a (id))",
+                    $"CREATE TABLE {schema}.child_b (link INT CONSTRAINT {Name("fk_same", "fk_b")} REFERENCES {schema}.parent_b (id))",
+                    // the child lists the key's columns in another order than the parent
+                    $"CREATE TABLE {schema}.pair_parent (k1 INT NOT NULL, k2 INT NOT NULL, PRIMARY KEY (k1, k2))",
+                    $"CREATE TABLE {schema}.pair_child (c1 INT, c2 INT, FOREIGN KEY (c2, c1) REFERENCES {schema}.pair_parent (k1, k2))");
+                if (postgres)
+                {
+                    Execute(type,
+                        $"CREATE TABLE {schema}.parts (id INT PRIMARY KEY) PARTITION BY RANGE (id)",
+                        $"CREATE TABLE {schema}.parts_1 PARTITION OF {schema}.parts FOR VALUES FROM (0) TO (10)",
+                        $"CREATE TABLE {schema}.parts_child (link INT REFERENCES {schema}.parts (id))",
+                        $"CREATE TABLE {schema}.parts_2 PARTITION OF {schema}.parts FOR VALUES FROM (10) TO (20)");
+                }
+
+                var tables = await TablesAsync(await CreateConnectionAsync(type, transport));
+
+                string Reference(string table, string column)
+                {
+                    var c = tables.Cast<JsonObject>().Single(t => t.GetValue<string>("displayName") == $"{schema}.{table}")
+                        .GetValue<JsonArray>("columns").Cast<JsonObject>().Single(x => x.GetValue<string>("name") == column);
+                    return $"{c["referencesTable"]}.{c["referencesColumn"]}";
+                }
+                Assert.Equal($"{schema}.parent_a.id", Reference("child_a", "link"));
+                Assert.Equal($"{schema}.parent_b.id", Reference("child_b", "link"));
+                Assert.Equal($"{schema}.pair_parent.k1", Reference("pair_child", "c2"));
+                Assert.Equal($"{schema}.pair_parent.k2", Reference("pair_child", "c1"));
+                if (postgres) Assert.Equal($"{schema}.parts.id", Reference("parts_child", "link"));
+            }
+            finally
+            {
+                Execute(type, Drop());
+            }
+        }
+
+        /// <summary>
+        /// A reporting user that may only SELECT still gets the declared keys (PostgreSQL's
+        /// INFORMATION_SCHEMA hides them from it).
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(SchemaDatabases))]
+        public async Task Tables_ForAReadOnlyUser_IncludeForeignKeys(string type, string transport)
+        {
+            if (type != "postgresql" || transport != Direct) return;
+            await SignInAsync();
+            const string role = "qt_readonly";
+            string drop = $"DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}') THEN DROP OWNED BY {role}; DROP ROLE {role}; END IF; END $$";
+
+            Execute(type, drop);
+            try
+            {
+                Execute(type, $"CREATE ROLE {role} LOGIN PASSWORD '{role}'", $"GRANT SELECT ON orders, customers TO {role}");
+                var body = ConnectionBody(type, transport, password: role);
+                body["username"] = role;
+                using var create = await Send(HttpMethod.Post, "/api/v1/connections", body);
+                var tables = await TablesAsync((await Ok(create, HttpStatusCode.Created)).GetValue<int>("id"));
+
+                Assert.Equal(new[] { "customers", "orders" }, tables.Select(t => t.GetValue<string>("displayName")));
+                var column = Table(tables, "orders").GetValue<JsonArray>("columns").Cast<JsonObject>().Single(c => c.GetValue<string>("name") == "customer_id");
+                Assert.Equal("customers", column["referencesTable"]?.GetValue<string>());
+            }
+            finally
+            {
+                Execute(type, drop);
+            }
+        }
+
+        /// <summary>The cached schema isn't served once the connection points at another database.</summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Tables_AfterTheConnectionMovesToAnotherDatabase_AreReadAgain(string type, string transport)
+        {
+            if (type == Snowflake || transport != Direct) return;
+            await SignInAsync();
+            int id = await CreateConnectionAsync(type, transport);
+            Assert.Contains(await TablesAsync(id), t => t.GetValue<string>("name") == "orders");
+
+            var body = ConnectionBody(type, transport);
+            // a database every server has, without the seed's tables
+            body["databaseName"] = type switch { "sqlserver" => "master", "postgresql" => "postgres", _ => "information_schema" };
+            using var update = await Send(HttpMethod.Put, $"/api/v1/connections/{id}", body);
+            await Ok(update);
+
+            Assert.DoesNotContain(await TablesAsync(id), t => t.GetValue<string>("name") == "orders");
+        }
+
         // ------------------------------------------------------------------ reports
 
         [LiveDatabaseTheory]

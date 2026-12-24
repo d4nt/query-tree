@@ -70,4 +70,6 @@ create table orders (id int not null primary key, usersid int not null, order_da
 ## Caching
 
 QueryTree reads your database's structure the first time it's needed and caches it for an hour.
-If you change the structure and want to see the change straight away, restart QueryTree.
+If you edit the connection to use another server, database or user name (or another SSH server, or
+Snowflake account settings), the structure is read again straight away. If you change the structure
+itself and want to see the change straight away, restart QueryTree.

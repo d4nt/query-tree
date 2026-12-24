@@ -38,7 +38,7 @@ disclose the problem publicly.
 ## Supported versions
 
 There are no numbered releases yet. Security fixes go to the default branch and to the
-`d4nt/query-tree` Docker image built from it, so run the latest image or a build of the latest
+`thompdaniel/query-tree` Docker image built from it, so run the latest image or a build of the latest
 source. Once there are numbered releases, fixes will go into the latest release.
 
 ## Scope

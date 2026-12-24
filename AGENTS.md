@@ -143,7 +143,7 @@ docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ start
 - **Crypto**: AES-GCM-encrypted passwords stored in the app database (4-byte version tag; legacy AES-CBC blobs still readable); key file (`querytree.key`) can be user-supplied for load-balanced deployments.
 - **Serialization**: System.Text.Json throughout (Newtonsoft.Json was removed; `Engine/EngineJson.cs` keeps the engine's enum-as-numeric-string JSON shape).
 - **Testing**: xUnit — `Tests/` (engine unit tests) and `ApiTests/` (API integration tests via `Microsoft.AspNetCore.Mvc.Testing`); SPA unit tests with `node:test`; Playwright E2E (`Web/Client/e2e`).
-- **CI/CD**: GitHub Actions (build, both .NET test suites with coverage, SPA type-check/unit/build, Playwright E2E against a seeded PostgreSQL, Docker image to `d4nt/query-tree`).
+- **CI/CD**: GitHub Actions (build, both .NET test suites with coverage, SPA type-check/unit/build, Playwright E2E against a seeded PostgreSQL, Docker image to `thompdaniel/query-tree`).
 
 ## Key Architectural Concepts
 

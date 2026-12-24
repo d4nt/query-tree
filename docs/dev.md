@@ -338,10 +338,10 @@ suffix such as `v1.2.3-rc.1` makes a pre-release). It:
 
 1. runs all of CI (`ci.yml` is reusable): build, factory lint, both .NET suites, dependency scan, SPA, e2e;
 2. publishes the app (`dotnet publish` with the SPA built in) as `QueryTree-<version>.zip`;
-3. builds and pushes the multi-arch (amd64, arm64) image `d4nt/query-tree:<version>`, and `:latest` for stable tags only;
+3. builds and pushes the multi-arch (amd64, arm64) image `thompdaniel/query-tree:<version>`, and `:latest` for stable tags only;
 4. creates the GitHub release with generated notes, a link to `docs/upgrading.md` and the zip attached.
 
-One-off setup: repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token that can push to `d4nt/query-tree`).
+One-off setup: repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token that can push to `thompdaniel/query-tree`).
 
 Dry run: Actions > Release > *Run workflow* (a manual run never publishes, even with a tag selected; it takes the version from the tag) runs the same tests and builds the zip and the image but pushes
 nothing and creates no release. To rehearse the real thing, push a pre-release tag such as `v0.0.1-rc.1`, check the

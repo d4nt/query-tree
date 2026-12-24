@@ -196,8 +196,8 @@ jobs:
         with:
           context: .
           tags: |
-            d4nt/query-tree:${{ github.ref_name }}
-            d4nt/query-tree:${{ github.sha }}
+            thompdaniel/query-tree:${{ github.ref_name }}
+            thompdaniel/query-tree:${{ github.sha }}
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max

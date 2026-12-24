@@ -1,9 +1,10 @@
 # Running QueryTree with Docker
 
-> **Docker Hub:** the old `d4software/querytree` image on Docker Hub is from before the current
-> version (the React UI, .NET 10) and isn't updated. Releases publish the current version as
-> `thompdaniel/query-tree`. There is no stable release yet, so until there is, build the image yourself
-> from this repository, as below.
+> **Docker Hub:** releases are published as
+> [`thompdaniel/query-tree`](https://hub.docker.com/r/thompdaniel/query-tree) (`docker pull thompdaniel/query-tree:4.0.0`,
+> or `latest` for the newest stable release). The old `d4software/querytree` image is from before the
+> current version (the React UI, .NET 10) and isn't updated. To run a published image, use its name
+> where the commands below say `querytree` as the image; to run your own changes, build it as below.
 
 ## Build the image
 

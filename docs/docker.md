@@ -1,8 +1,9 @@
 # Running QueryTree with Docker
 
 > **Docker Hub:** the old `d4software/querytree` image on Docker Hub is from before the current
-> version (the React UI, .NET 10) and hasn't been updated. Until releases publish a new image
-> (`factory/tasks/release-workflow.md`), build the image yourself from this repository, as below.
+> version (the React UI, .NET 10) and isn't updated. Releases publish the current version as
+> `thompdaniel/query-tree`. There is no stable release yet, so until there is, build the image yourself
+> from this repository, as below.
 
 ## Build the image
 

@@ -26,6 +26,17 @@ namespace QueryTree.Engine
         public string ColumnName => string.Format("{0}_{1:D}", Hidden ? "SortKey" : "Column", ColumnIndex);
     }
 
+    /// <summary>How a column can break ties in a page's ORDER BY. In order of preference: the lowest wins.</summary>
+    internal enum TieBreak
+    {
+        /// <summary>Not at all: its type can't be ordered by, or isn't known to be.</summary>
+        None,
+        /// <summary>By the start of its value only (MySQL text, see <see cref="NodeBase.TieBreakForType"/>).</summary>
+        Prefix,
+        /// <summary>By its value.</summary>
+        Value
+    }
+
     public abstract class NodeBase
     {
         public DatabaseType DatabaseType = DatabaseType.MySQL;
@@ -91,10 +102,17 @@ namespace QueryTree.Engine
         /// else the node's default. A sort column that no longer exists (index -1: renamed or
         /// removed upstream) is skipped rather than written as "Column_-1"; if none remain, the
         /// default order (first column ascending) keeps the ORDER BY, and ROW_NUMBER() paging, valid.
+        /// <para>
+        /// A page needs <paramref name="tieBreakers"/>: the database may order tied rows differently
+        /// for each page, so that a row repeats on one and never appears on another. The node's
+        /// other columns (ascending) follow the sort keys, so that only rows equal in all of them tie.
+        /// Columns that may not be orderable are left out (<see cref="GetTieBreak"/>).
+        /// </para>
         /// </summary>
         /// <param name="qualifier">Table alias to qualify the columns with (so that an output
         /// column named like "Column_1" can't capture the term), or null.</param>
-        protected string GetSortColumns(string qualifier = null)
+        /// <param name="tieBreakers">Add the remaining columns, for a query that returns one page.</param>
+        protected string GetSortColumns(string qualifier = null, bool tieBreakers = false)
         {
             var prefix = qualifier == null ? "" : qualifier + ".";
             var order = GetRowOrder();
@@ -105,11 +123,106 @@ namespace QueryTree.Engine
                     .Select(i => new SortKey(SortColumnIndexes[i], GetSortDirection(i) == "ASC"))
                     .ToList();
 
+            if (keys.Count == 0)
+            {
+                keys = new List<SortKey> { new SortKey(0, Ascending: true) };
+            }
+
             var terms = keys
                 .Select(k => string.Format("{0}{1} {2}", prefix, k.ColumnName, k.Ascending ? "ASC" : "DESC"))
                 .ToList();
 
-            return terms.Count > 0 ? String.Join(",", terms) : prefix + "Column_0 ASC";
+            if (tieBreakers)
+            {
+                // Each column once: SQL Server refuses an ORDER BY that names one twice.
+                var used = keys.Where(k => !k.Hidden).Select(k => k.ColumnIndex).ToHashSet();
+                for (var i = 0; i < GetColumns().Count; i++)
+                {
+                    var tieBreak = used.Contains(i) ? TieBreak.None : GetTieBreak(i);
+                    if (tieBreak != TieBreak.None)
+                    {
+                        terms.Add(string.Format(tieBreak == TieBreak.Prefix ? "SUBSTRING({0}Column_{1:D},1,100) ASC" : "{0}Column_{1:D} ASC", prefix, i));
+                    }
+                }
+            }
+
+            return String.Join(",", terms);
+        }
+
+        /// <summary>
+        /// How output column <paramref name="column"/> can break ties. Asked only for columns the
+        /// user didn't choose to sort by, where a term the database refuses would break a working
+        /// report, so each node answers for its own columns and "don't know" is
+        /// <see cref="TieBreak.None"/>.
+        /// </summary>
+        internal virtual TieBreak GetTieBreak(int column)
+        {
+            return TieBreak.None;
+        }
+
+        // Column types (as INFORMATION_SCHEMA names them, plus common short names) that every
+        // dialect that has them can ORDER BY. A list of what works, not of what doesn't: types not
+        // named here (json, PostgreSQL arrays and geometric types, SQL Server image and geography,
+        // MySQL blobs, extension types, ...) are taken as not orderable.
+        private static readonly HashSet<string> OrderableTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // numbers and booleans
+            "INTEGER", "INT", "SMALLINT", "TINYINT", "MEDIUMINT", "BIGINT", "DECIMAL", "NUMERIC", "FLOAT", "DOUBLE", "REAL",
+            "DOUBLE PRECISION", "MONEY", "SMALLMONEY", "SMALLSERIAL", "SERIAL", "BIGSERIAL", "OID", "BIT", "BIT VARYING", "BOOL", "BOOLEAN",
+            // text (SQL Server's own TEXT is excluded in TieBreakForType)
+            "VARCHAR", "NVARCHAR", "CHAR", "NCHAR", "CHARACTER VARYING", "CHARACTER", "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT",
+            "NAME", "ENUM", "SET",
+            // dates and times (TIMESTAMP is a rowversion on SQL Server: orderable too)
+            "DATE", "DATETIME", "DATETIME2", "SMALLDATETIME", "DATETIMEOFFSET", "TIME", "TIMESTAMP", "YEAR", "INTERVAL",
+            "TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE", "TIME WITHOUT TIME ZONE", "TIME WITH TIME ZONE",
+            // identifiers, short binary values, network addresses
+            "UNIQUEIDENTIFIER", "UUID", "ROWVERSION", "BINARY", "VARBINARY", "BYTEA", "INET", "CIDR", "MACADDR", "MACADDR8", "JSONB"
+        };
+
+        /// <summary>How a table column of this type, as a Data Table node returns it, can break ties.</summary>
+        internal TieBreak TieBreakForType(string colType)
+        {
+            if (!IsOrderableType(colType))
+            {
+                return TieBreak.None;
+            }
+
+            // MySQL copies the sort keys whole into its sort buffer (256 KB by default) and fails
+            // with "Out of sort memory" (1038) when some 15 rows don't fit: one 20,000-character
+            // text is enough. Text and binary columns are therefore compared by their start.
+            return DatabaseType == DatabaseType.MySQL && !(IsNumberType(colType) || IsDateType(colType) || IsBoolType(colType)
+                    || MySqlShortTypes.Contains(colType))
+                ? TieBreak.Prefix
+                : TieBreak.Value;
+        }
+
+        private static readonly HashSet<string> MySqlShortTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "TIME", "YEAR", "ENUM", "SET" };
+
+        private bool IsOrderableType(string colType)
+        {
+            if (string.IsNullOrEmpty(colType))
+            {
+                return false;
+            }
+
+            switch (DatabaseType)
+            {
+                case DatabaseType.SQLServer:
+                    // text and ntext can't be sorted. xml and user-defined types are read as NVARCHAR(MAX).
+                    return IsCaseTyoStringType(colType)
+                        || (OrderableTypes.Contains(colType) && !colType.Equals("TEXT", StringComparison.OrdinalIgnoreCase));
+                case DatabaseType.PostgreSQL:
+                    // xml and user-defined types (enums, citext, ...) are read as text.
+                    return IsCaseTyoStringType(colType) || OrderableTypes.Contains(colType);
+                case DatabaseType.MySQL:
+                    return OrderableTypes.Contains(colType);
+                case DatabaseType.Snowflake:
+                    // Semi-structured and spatial types count as text: they are read with TO_VARCHAR.
+                    return IsNumberType(colType) || IsTextType(colType) || IsDateType(colType) || IsBoolType(colType)
+                        || OrderableTypes.Contains(colType);
+            }
+
+            return false;
         }
 
         protected string QuoteName(string name)
@@ -325,14 +438,15 @@ namespace QueryTree.Engine
             {
                 // The ORDER BY goes on the outer query: inside the derived table MySQL may
                 // ignore it. GetQuerySql runs first, as some nodes set their sort columns there.
+                var paged = startRow.HasValue && rowCount.HasValue;
                 var columns = GetSelectColumns();
                 var body = GetQuerySql();
                 query.AppendFormat("SELECT {0} FROM ({1}) AS results ORDER BY {2}",
                     columns,
                     body,
-                    GetSortColumns("results"));
+                    GetSortColumns("results", tieBreakers: paged));
 
-                if (startRow.HasValue && rowCount.HasValue)
+                if (paged)
                 {
                     query.AppendFormat(" LIMIT {0:D}, {1:D}", startRow, rowCount);
                 }
@@ -343,15 +457,16 @@ namespace QueryTree.Engine
                 // The ORDER BY terms are qualified with the node's alias so an output column
                 // named like "COLUMN_1" (unquoted Column_1 folds to that) can't capture them.
                 // node_x / Column_n are unquoted everywhere, so they all fold to UPPER alike.
+                var paged = startRow.HasValue && rowCount.HasValue;
                 IList<NodeBase> nodes = new List<NodeBase>();
                 FetchOrderedDependencies(nodes);
                 query.Append(BuildWithSql(nodes));
                 query.AppendFormat("SELECT {0} FROM {1} ORDER BY {2}",
                     GetSelectColumns(),
                     GetNodeAlias(),
-                    GetSortColumns(GetNodeAlias()));
+                    GetSortColumns(GetNodeAlias(), tieBreakers: paged));
 
-                if (startRow.HasValue && rowCount.HasValue)
+                if (paged)
                 {
                     query.AppendFormat(" LIMIT {0} OFFSET {1}",
                         SqlDialect.Integer(rowCount.Value), SqlDialect.Integer(startRow.Value));
@@ -373,26 +488,32 @@ namespace QueryTree.Engine
                     //
                     // Keep ROW_NUMBER here rather than LIMIT / OFFSET. LIMIT makes PostgreSQL sort only
                     // the top rows, faster for the first page, but it then orders tied rows differently
-                    // for each page: rows repeat on one page and never appear on another.
+                    // for each page: rows repeat on one page and never appear on another. The tie-breakers
+                    // prevent that only while the rows differ in a column that can be ordered by.
+                    //
+                    // The final ORDER BY is qualified: with every column in it, an output column named
+                    // like "Column_1" would otherwise capture a term (or make it ambiguous).
 
                     query.AppendFormat(",{0}_with_row_num AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {1}) AS ROW_NUM FROM {2})",
                         GetNodeAlias(),
-                        GetSortColumns(),
+                        GetSortColumns(tieBreakers: true),
                         GetNodeAlias());
 
                     query.AppendFormat("SELECT {0} FROM {1}_with_row_num WHERE row_num BETWEEN {2:D} AND {3:D}",
                         GetSelectColumns(),
                         GetNodeAlias(),
                         startRow.Value + 1, startRow.Value + rowCount.Value);
+
+                    query.AppendFormat(" ORDER BY {0}", GetSortColumns(GetNodeAlias() + "_with_row_num", tieBreakers: true));
 				}
                 else 
                 {
                     query.AppendFormat("SELECT {0} FROM {1}",
                         GetSelectColumns(),
                         GetNodeAlias());    
+
+                    query.AppendFormat(" ORDER BY {0}", GetSortColumns());
                 }
-                
-                query.AppendFormat(" ORDER BY {0}", GetSortColumns());
             }
 
             return query.ToString();

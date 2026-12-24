@@ -103,18 +103,18 @@ namespace QueryTree.Engine.Tests
 
         [Theory]
         [MemberData(nameof(AllDialects), MemberType = typeof(EngineTestSupport))]
-        public void APageOfAFilteredSortIsTakenInTheSortOrder(DatabaseType d)
+        public void APageOfAFilteredSortIsTakenInTheSortOrderWithTheOtherColumnsAsTieBreakers(DatabaseType d)
         {
             var sql = BuildQuery(d, Employees, SortByNameThenId(), Filter("f", "s", 0, "GreaterThan", "1")).GetCommand("f", 2, 3).Sql;
 
             if (d == MY)
             {
-                Assert.EndsWith(") AS results ORDER BY results.Column_1 DESC,results.Column_0 ASC LIMIT 2, 3", sql);
+                Assert.EndsWith(") AS results ORDER BY results.Column_1 DESC,results.Column_0 ASC,results.Column_2 ASC,results.Column_3 ASC,results.Column_4 ASC LIMIT 2, 3", sql);
             }
             else
             {
-                Assert.Contains("ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC) AS ROW_NUM FROM node_f)", sql);
-                Assert.EndsWith("WHERE row_num BETWEEN 3 AND 5 ORDER BY Column_1 DESC,Column_0 ASC", sql);
+                Assert.Contains("ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC,Column_2 ASC,Column_3 ASC,Column_4 ASC,Column_5 ASC) AS ROW_NUM FROM node_f)", sql);
+                Assert.EndsWith("WHERE row_num BETWEEN 3 AND 5 ORDER BY " + string.Join(",", new[] { "1 DESC", "0 ASC", "2 ASC", "3 ASC", "4 ASC", "5 ASC" }.Select(c => "node_f_with_row_num.Column_" + c)), sql);
             }
         }
 
@@ -134,12 +134,12 @@ namespace QueryTree.Engine.Tests
             Assert.Contains(output, sql);
             if (d == MY)
             {
-                Assert.EndsWith(") AS results ORDER BY results.SortKey_0 DESC,results.Column_0 ASC LIMIT 2, 3", sql);
+                Assert.EndsWith(") AS results ORDER BY results.SortKey_0 DESC,results.Column_0 ASC,results.Column_1 ASC LIMIT 2, 3", sql);
             }
             else
             {
-                Assert.Contains("(SELECT *, ROW_NUMBER() OVER (ORDER BY SortKey_0 DESC,Column_0 ASC) AS ROW_NUM FROM node_x)", sql);
-                Assert.EndsWith("WHERE row_num BETWEEN 3 AND 5 ORDER BY SortKey_0 DESC,Column_0 ASC", sql);
+                Assert.Contains("(SELECT *, ROW_NUMBER() OVER (ORDER BY SortKey_0 DESC,Column_0 ASC,Column_1 ASC) AS ROW_NUM FROM node_x)", sql);
+                Assert.EndsWith("WHERE row_num BETWEEN 3 AND 5 ORDER BY node_x_with_row_num.SortKey_0 DESC,node_x_with_row_num.Column_0 ASC,node_x_with_row_num.Column_1 ASC", sql);
             }
         }
 

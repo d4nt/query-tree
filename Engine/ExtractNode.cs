@@ -101,6 +101,12 @@ namespace QueryTree.Engine
             return InputRowOrder();
         }
 
+        /// <summary>The extracted text may be the input column itself, so it breaks ties the same way.</summary>
+        internal override TieBreak GetTieBreak(int column)
+        {
+            return GetInputTieBreak(0, column < base.GetColumns().Count ? column : InputColumnIndex);
+        }
+
         public override IList<string> GetColumns()
         {
             var baseCols = new List<string>();

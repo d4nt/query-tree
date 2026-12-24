@@ -17,5 +17,10 @@ namespace QueryTree.Engine
         {
             return ColumnTypes;
         }
+
+        internal override TieBreak GetTieBreak(int column)
+        {
+            return column >= 0 && column < ColumnTypes.Count ? TieBreakForType(ColumnTypes[column]) : TieBreak.None;
+        }
     }
 }

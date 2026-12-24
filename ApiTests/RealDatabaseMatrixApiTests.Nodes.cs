@@ -244,6 +244,48 @@ namespace QueryTree.ApiTests
             Assert.Equal(byCategory.Where(p => p.Price > 15m).Select(p => p.Name), rows.Select(r => Text(r[0])));
         }
 
+        /// <summary>
+        /// 480 order items, sorted on a quantity that has only 4 values, read as 20 pages: each row
+        /// must be on exactly one of them. Tied rows used to come in another order on each page.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PagesOfASortWithTies_ReturnEveryRowExactlyOnce(string type, string transport)
+        {
+            const int pages = 20, pageSize = 24;
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var items = ColumnNames(tables, "order_items");
+            int key = Index(items, "order_item_id"), order = Index(items, "order_id"), product = Index(items, "product_id"), quantity = Index(items, "quantity");
+            var sorted = new[] { DataTable(tables, "itm", "order_items"), SortNode("srt", "itm", (items[quantity], false)) };
+
+            async Task<List<JsonArray>> ReadPages(string nodeId, params JsonObject[] nodes)
+            {
+                var rows = new List<JsonArray>();
+                for (int page = 0; page < pages; page++)
+                {
+                    var result = await PreviewAsync(id, Nodes(nodes.Select(n => (JsonObject)n.DeepClone()).ToArray()), nodeId, page * pageSize, pageSize);
+                    Assert.Equal(pages * pageSize, result.GetValue<int>("rowCount"));
+                    var pageRows = result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r).ToList();
+                    Assert.Equal(pageSize, pageRows.Count);
+                    rows.AddRange(pageRows);
+                }
+                return rows;
+            }
+
+            var all = await ReadPages("srt", sorted);
+            Assert.Equal(Enumerable.Range(1, pages * pageSize), Ids(all, key));
+            var quantities = all.Select(r => (int)Dec(r[quantity])).ToList();
+            Assert.Equal(quantities.OrderByDescending(q => q), quantities);
+
+            // Without the key or the sort column in the result: (order, product) still tells rows apart.
+            var selected = await ReadPages("sel", sorted.Append(SelectNode("sel", "srt", (order, null), (product, null))).ToArray());
+            Assert.Equal(
+                Enumerable.Range(1, 240).SelectMany(o => new[] { (o, (o % 8) + 1), (o, ((o + 1) % 8) + 1) }).OrderBy(p => p),
+                selected.Select(r => ((int)Dec(r[0]), (int)Dec(r[1]))).OrderBy(p => p));
+        }
+
         // ------------------------------------------------------------------ Summarize
 
         /// <summary>

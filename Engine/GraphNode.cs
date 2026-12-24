@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace QueryTree.Engine
 {
@@ -97,6 +98,19 @@ namespace QueryTree.Engine
             }
 
             return newColTypes;
+        }
+
+        /// <summary>The axis column, then the data series (as <see cref="GetQuerySql"/> numbers them).</summary>
+        internal override TieBreak GetTieBreak(int column)
+        {
+            var inputCols = InputDict[Inputs[0]].GetColumns();
+            if (column == 0)
+            {
+                return GetInputTieBreak(0, inputCols.IndexOf(HorizontalAxis));
+            }
+
+            var series = DataSeriesColumnIndexes.Where(i => i < inputCols.Count).ToList();
+            return column <= series.Count ? GetInputTieBreak(0, series[column - 1]) : TieBreak.None;
         }
 
         public override string GetQuerySql()

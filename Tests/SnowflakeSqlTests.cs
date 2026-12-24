@@ -260,10 +260,10 @@ namespace QueryTree.Engine.Tests
             var query = Build(Dept);
 
             Assert.Equal(
-                $"WITH node_d AS ({DeptBody})SELECT {Output("ID", "NAME")} FROM node_d ORDER BY node_d.Column_0 ASC LIMIT 10 OFFSET 20",
+                $"WITH node_d AS ({DeptBody})SELECT {Output("ID", "NAME")} FROM node_d ORDER BY node_d.Column_0 ASC,node_d.Column_1 ASC LIMIT 10 OFFSET 20",
                 query.GetSql("d", 20, 10));
             Assert.Equal(
-                $"WITH node_d AS ({DeptBody})SELECT {Output("ID", "NAME")} FROM node_d ORDER BY node_d.Column_0 ASC LIMIT 1 OFFSET 0",
+                $"WITH node_d AS ({DeptBody})SELECT {Output("ID", "NAME")} FROM node_d ORDER BY node_d.Column_0 ASC,node_d.Column_1 ASC LIMIT 1 OFFSET 0",
                 query.GetCommand("d", 0, 1).Sql);
             Assert.DoesNotContain("ROW_NUMBER", query.GetSql("d", 20, 10));
         }
@@ -482,7 +482,7 @@ namespace QueryTree.Engine.Tests
             var head = $"WITH node_e AS ({EmpBody}),node_s AS (SELECT * FROM node_e)SELECT {Output(EmpNames)} FROM node_s " +
                        "ORDER BY node_s.Column_1 DESC,node_s.Column_0 ASC";
             Assert.Equal(head, query.GetSql("s"));
-            Assert.Equal(head + " LIMIT 50 OFFSET 100", query.GetSql("s", 100, 50));
+            Assert.Equal(head + string.Concat(Enumerable.Range(2, EmpNames.Length - 2).Select(i => $",node_s.Column_{i} ASC")) + " LIMIT 50 OFFSET 100", query.GetSql("s", 100, 50));
         }
 
         [Fact]
@@ -506,7 +506,7 @@ namespace QueryTree.Engine.Tests
             var expected = "node_p AS (SELECT node_s.Column_1 AS Column_0,node_s.Column_3 AS SortKey_0 FROM node_s )" +
                            $"SELECT {Output("NAME")} FROM node_p ORDER BY node_p.SortKey_0 DESC";
             Assert.EndsWith(expected, query.GetSql("p"));
-            Assert.EndsWith(expected + " LIMIT 50 OFFSET 100", query.GetSql("p", 100, 50));
+            Assert.EndsWith(expected + ",node_p.Column_0 ASC LIMIT 50 OFFSET 100", query.GetSql("p", 100, 50));
         }
 
         // ------------------------------------------------------------------ Select

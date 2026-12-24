@@ -1,9 +1,10 @@
 ---
 title: "Stable paging when the sort column has ties"
-status: in-progress
+status: done
 priority: p2
 initiative: engine-review
 branch: task/stable-paging-when-the-sort-column-has-ties
+pr: 95
 created: 2026-12-24
 updated: 2026-12-24
 ---
@@ -30,3 +31,4 @@ Found in dbmanager-performance-review (PR #90). When the sort column has ties, p
 - 2026-12-24: cost on a 1M-row, 5-column table, run as SQL, before / after in ms. Sorted by a 4-value column, first page:
   PostgreSQL 145 / 268, MySQL 220 / 390, SQL Server 245 / 307; last page: 433 / 564, 500 / 920, 616 / 694. Ordered by the
   primary key, first page: 1 / 21, under 10 / 430, 3 / 2 (MySQL no longer reads the page from the index).
+- 2026-12-24: PR #95 opened; evidence posted.

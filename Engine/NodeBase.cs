@@ -370,6 +370,10 @@ namespace QueryTree.Engine
                     // clause. To make this work we"ll need all nodes to have a default sort column which
                     // we put into the ROW_NUMBER"s ORDER BY clause. The Sort node would then override that sort
                     // column with the user selected column
+                    //
+                    // Keep ROW_NUMBER here rather than LIMIT / OFFSET. LIMIT makes PostgreSQL sort only
+                    // the top rows, faster for the first page, but it then orders tied rows differently
+                    // for each page: rows repeat on one page and never appear on another.
 
                     query.AppendFormat(",{0}_with_row_num AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {1}) AS ROW_NUM FROM {2})",
                         GetNodeAlias(),

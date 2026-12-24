@@ -37,102 +37,6 @@ namespace QueryTree.Managers
             _scopeFactory = scopeFactory;
         }
 
-        private DbTable GetDbTable(DatabaseType type, DbConnection conn, int connectionId, string databaseName, string tableName)
-        {
-            string key = string.Format("DbTable:{0}:{1}", connectionId, tableName);
-            DbTable existingDbTable = null;
-
-            if (_cache.TryGetValue(key, out existingDbTable))
-            {
-                if (existingDbTable != null)
-                {
-                    return existingDbTable;
-                }
-            }
-
-            DbTable result = new DbTable
-            {
-                Name = tableName
-            };
-
-            DbCommand cmd = null;
-            switch (type)
-            {
-                case DatabaseType.MySQL:
-                    {
-                        string sql = "SELECT COLUMN_NAME, DATA_TYPE"
-                            + " FROM INFORMATION_SCHEMA.COLUMNS"
-                            + " WHERE TABLE_SCHEMA = @schema AND TABLE_NAME = @table";
-                        cmd = CreateCommand(type, conn, sql);
-                        cmd.Parameters.Add(new MySqlParameter("@schema", databaseName));
-                        cmd.Parameters.Add(new MySqlParameter("@table", tableName));
-                    }
-                    break;
-                case DatabaseType.PostgreSQL:
-                    {
-                        var tableNameParts = tableName.Split('.');
-                        string schema, table;
-                        if (tableNameParts.Length == 1)
-                        {
-                            schema = "public";
-                            table = tableNameParts.First();
-                        }
-                        else
-                        {
-                            schema = tableNameParts.First();
-                            table = tableNameParts.Last();
-                        }
-
-                        string sql = "SELECT COLUMN_NAME, DATA_TYPE"
-                            + " FROM INFORMATION_SCHEMA.COLUMNS"
-                            + " WHERE TABLE_SCHEMA = @schema AND TABLE_NAME = @table";
-                        cmd = CreateCommand(type, conn, sql);
-                        cmd.Parameters.Add(new NpgsqlParameter("@schema", schema));
-                        cmd.Parameters.Add(new NpgsqlParameter("@table", table));
-                    }
-                    break;
-                case DatabaseType.SQLServer:
-                    {
-                        var tableNameParts = tableName.Split('.');
-                        string schema, table;
-                        if (tableNameParts.Length == 1)
-                        {
-                            schema = "dbo";
-                            table = tableNameParts.First();
-                        }
-                        else
-                        {
-                            schema = tableNameParts.First();
-                            table = tableNameParts.Last();
-                        }
-
-                        string sql = "SELECT COLUMN_NAME, DATA_TYPE"
-                            + " FROM INFORMATION_SCHEMA.COLUMNS"
-                            + " WHERE TABLE_SCHEMA = @schema AND TABLE_NAME = @table";
-                        cmd = CreateCommand(type, conn, sql);
-                        cmd.Parameters.Add(new SqlParameter("@schema", schema));
-                        cmd.Parameters.Add(new SqlParameter("@table", table));
-                    }
-                    break;
-            }
-
-            using (var reader = cmd.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    result.Columns.Add(new QueryTree.Models.DbColumn
-                    {
-                        Name = reader.GetString(0),
-                        DataType = reader.GetString(1)
-                    });
-                }
-            }
-
-            _cache.Set(key, result, DateTime.Now.AddHours(1));
-
-            return result;
-        }
-
         /// <summary>Schema (tables, columns, keys) of a connection's database; null when it can't be reached. Virtual for tests.</summary>
         public virtual DbModel GetDbModel(DatabaseConnection connection)
         {
@@ -140,14 +44,28 @@ namespace QueryTree.Managers
             string error = null;
             TryUseDbConnection(connection, (dbConn) =>
             {
-                result = GetDbModel(connection.Type, dbConn, connection.DatabaseConnectionID, connection.DatabaseName);
+                result = GetDbModel(connection, dbConn);
             }, out error);
             return result;
         }
 
-        private DbModel GetDbModel(DatabaseType type, DbConnection conn, int connectionId, string databaseName)
+        /// <summary>
+        /// Names a connection's cached schema by everything that decides which schema it sees
+        /// (place, account and, as privileges hide tables, user). Editing any of these is a cache
+        /// miss, on every server sharing the data store, with nothing to invalidate by hand.
+        /// </summary>
+        internal sealed record DbModelCacheKey(int ConnectionId, DatabaseType Type, string Server, int Port, string DatabaseName, string Username,
+            bool UseSsh, string SshServer, int? SshPort, SnowflakeSettings Snowflake)
         {
-            string key = string.Format("DbTables:{0}", connectionId);
+            public static DbModelCacheKey For(DatabaseConnection c) => new DbModelCacheKey(c.DatabaseConnectionID, c.Type, c.Server, c.Port,
+                c.DatabaseName, c.Username, c.UseSsh, c.SshServer, c.SshPort, SnowflakeSettings.From(c));
+        }
+
+        private DbModel GetDbModel(DatabaseConnection connection, DbConnection conn)
+        {
+            var type = connection.Type;
+            string databaseName = connection.DatabaseName;
+            var key = DbModelCacheKey.For(connection);
             DbModel existingDbTable = null;
 
             if (_cache.TryGetValue(key, out existingDbTable))
@@ -318,14 +236,49 @@ namespace QueryTree.Managers
                 }
             }
 
-            SetDbForeignKeys(result, type, conn, connectionId, databaseName);
+            SetDbForeignKeys(result, type, conn, databaseName);
 
             _cache.Set(key, result, DateTime.Now.AddHours(1));
 
             return result;
         }
 
-        private static void SetDbForeignKeys(DbModel dbModel, DatabaseType type, DbConnection conn, int connectionId, string databaseName)
+        // PostgreSQL and SQL Server foreign keys come from the system catalogs. The same question
+        // asked of INFORMATION_SCHEMA (REFERENTIAL_CONSTRAINTS joined to KEY_COLUMN_USAGE twice)
+        // takes seconds on a schema of 600 tables, and matches keys by constraint name, which
+        // PostgreSQL doesn't keep unique within a schema. Columns: child schema, table, column,
+        // parent schema, table, column.
+
+        /// <summary>
+        /// Oldest constraint last, as the last row for a child column wins: a key to a partitioned
+        /// table also has a (newer) constraint for each of its partitions.
+        /// Unlike INFORMATION_SCHEMA, the catalog also lists the keys for a user with only SELECT.
+        /// </summary>
+        internal const string PostgreSqlForeignKeysSql =
+            "SELECT CN.nspname, CT.relname, CA.attname, PN.nspname, PT.relname, PA.attname "
+            + "FROM pg_catalog.pg_constraint AS FK "
+            + "CROSS JOIN LATERAL unnest(FK.conkey, FK.confkey) AS K(child_column, parent_column) "
+            + "INNER JOIN pg_catalog.pg_class AS CT ON CT.oid = FK.conrelid "
+            + "INNER JOIN pg_catalog.pg_namespace AS CN ON CN.oid = CT.relnamespace "
+            + "INNER JOIN pg_catalog.pg_attribute AS CA ON CA.attrelid = FK.conrelid AND CA.attnum = K.child_column "
+            + "INNER JOIN pg_catalog.pg_class AS PT ON PT.oid = FK.confrelid "
+            + "INNER JOIN pg_catalog.pg_namespace AS PN ON PN.oid = PT.relnamespace "
+            + "INNER JOIN pg_catalog.pg_attribute AS PA ON PA.attrelid = FK.confrelid AND PA.attnum = K.parent_column "
+            + "WHERE FK.contype = 'f' "
+            + "ORDER BY FK.oid DESC;";
+
+        internal const string SqlServerForeignKeysSql =
+            "SELECT CS.name, CT.name, CC.name, PS.name, PT.name, PC.name "
+            + "FROM sys.foreign_key_columns AS FK "
+            + "INNER JOIN sys.tables AS CT ON CT.object_id = FK.parent_object_id " // sys calls the child "parent"
+            + "INNER JOIN sys.schemas AS CS ON CS.schema_id = CT.schema_id "
+            + "INNER JOIN sys.columns AS CC ON CC.object_id = FK.parent_object_id AND CC.column_id = FK.parent_column_id "
+            + "INNER JOIN sys.tables AS PT ON PT.object_id = FK.referenced_object_id "
+            + "INNER JOIN sys.schemas AS PS ON PS.schema_id = PT.schema_id "
+            + "INNER JOIN sys.columns AS PC ON PC.object_id = FK.referenced_object_id AND PC.column_id = FK.referenced_column_id "
+            + "ORDER BY FK.constraint_object_id DESC, FK.constraint_column_id;";
+
+        private static void SetDbForeignKeys(DbModel dbModel, DatabaseType type, DbConnection conn, string databaseName)
         {
             DbCommand cmd = null;
             switch (type)
@@ -357,45 +310,13 @@ namespace QueryTree.Managers
                     break;
                 case DatabaseType.PostgreSQL:
                     {
-                        string sql = "SELECT C.TABLE_SCHEMA AS CHILD_TABLE_SCHEMA, "
-                               + "    C.TABLE_NAME AS CHILD_TABLE_NAME, "
-                               + "    C.COLUMN_NAME AS CHILD_COLUMN_NAME, "
-                               + "    P.TABLE_SCHEMA AS PARENT_TABLE_SCHEMA, "
-                               + "    P.TABLE_NAME AS PARENT_TABLE_NAME, "
-                               + "    P.COLUMN_NAME AS PARENT_COLUMN_NAME "
-                               + "FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS AS RC "
-                               + "INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS C "
-                               + "    ON C.CONSTRAINT_CATALOG = RC.CONSTRAINT_CATALOG "
-                               + "        AND C.CONSTRAINT_SCHEMA = RC.CONSTRAINT_SCHEMA "
-                               + "        AND C.CONSTRAINT_NAME = RC.CONSTRAINT_NAME "
-                               + "INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS P "
-                               + "    ON P.CONSTRAINT_CATALOG = RC.UNIQUE_CONSTRAINT_CATALOG "
-                               + "        AND P.CONSTRAINT_SCHEMA = RC.UNIQUE_CONSTRAINT_SCHEMA "
-                               + "        AND P.CONSTRAINT_NAME = RC.UNIQUE_CONSTRAINT_NAME "
-                               + "        AND P.ORDINAL_POSITION = C.ORDINAL_POSITION "
-                               + "WHERE C.TABLE_SCHEMA <> 'sys' AND P.TABLE_SCHEMA <> 'sys';";
+                        string sql = PostgreSqlForeignKeysSql;
                         cmd = CreateCommand(type, conn, sql);
                     }
                     break;
                 case DatabaseType.SQLServer:
                     {
-                        string sql = "SELECT C.TABLE_SCHEMA AS CHILD_TABLE_SCHEMA, " 
-                            + "    C.TABLE_NAME AS CHILD_TABLE_NAME, "
-                            + "    C.COLUMN_NAME AS CHILD_COLUMN_NAME, "
-                            + "    P.TABLE_SCHEMA AS PARENT_TABLE_SCHEMA, "
-                            + "    P.TABLE_NAME AS PARENT_TABLE_NAME, "
-                            + "    P.COLUMN_NAME AS PARENT_COLUMN_NAME "
-                            + "FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS AS RC "
-                            + "INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS C "
-                            + "    ON C.CONSTRAINT_CATALOG = RC.CONSTRAINT_CATALOG "
-                            + "        AND C.CONSTRAINT_SCHEMA = RC.CONSTRAINT_SCHEMA "
-                            + "        AND C.CONSTRAINT_NAME = RC.CONSTRAINT_NAME "
-                            + "INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS P "
-                            + "    ON P.CONSTRAINT_CATALOG = RC.UNIQUE_CONSTRAINT_CATALOG "
-                            + "        AND P.CONSTRAINT_SCHEMA = RC.UNIQUE_CONSTRAINT_SCHEMA "
-                            + "        AND P.CONSTRAINT_NAME = RC.UNIQUE_CONSTRAINT_NAME "
-                            + "        AND P.ORDINAL_POSITION = C.ORDINAL_POSITION "
-                            + "WHERE C.TABLE_SCHEMA <> 'sys' AND P.TABLE_SCHEMA <> 'sys';";
+                        string sql = SqlServerForeignKeysSql;
                         cmd = CreateCommand(type, conn, sql);
                     }
                     break;
@@ -422,7 +343,7 @@ namespace QueryTree.Managers
         /// <c>&lt;table&gt;_id</c> / <c>&lt;table&gt;id</c> references that table's first column
         /// (same schema).
         /// </summary>
-        private static void ApplyForeignKeys(DbModel dbModel, IEnumerable<Tuple<DbColumnReference, DbColumnReference>> fkData)
+        internal static void ApplyForeignKeys(DbModel dbModel, IEnumerable<Tuple<DbColumnReference, DbColumnReference>> fkData)
         {
             var columnLookup = dbModel.Tables.SelectMany(t => t.Columns)
                                       .Select(c => c as Models.DbColumn)
@@ -438,23 +359,33 @@ namespace QueryTree.Managers
                 }
             }
 
-            foreach (var table in dbModel.Tables)
+            // Position of the first table with each name, so that each column is looked up once
+            // instead of being compared with every table.
+            var tableLookup = new Dictionary<(string Schema, string Name), int>();
+            for (int i = 0; i < dbModel.Tables.Count; i++)
             {
-                foreach (var column in table.Columns.Select(c => c as Models.DbColumn))
+                tableLookup.TryAdd((dbModel.Tables[i].Schema, dbModel.Tables[i].Name.ToLower()), i);
+            }
+
+            foreach (var column in dbModel.Tables.SelectMany(t => t.Columns))
+            {
+                if (column.IsPrimaryKey || column.Parent != null) continue;
+
+                // "x_id" names table "x", or a table "x_": the first in the model wins.
+                string name = column.Name.ToLower();
+                int first = int.MaxValue;
+                foreach (var suffix in new[] { "_id", "id" })
                 {
-                    DbTable dbTable = null;
-                    if (column.IsPrimaryKey == false && column.Parent == null)
+                    if (name.EndsWith(suffix, StringComparison.Ordinal)
+                        && tableLookup.TryGetValue((column.Table.Schema, name.Substring(0, name.Length - suffix.Length)), out int index))
                     {
-                        dbTable = dbModel.Tables.FirstOrDefault(t => 
-                            t.Schema == table.Schema &&
-                            ((t.Name.ToLower() + "_id") == column.Name.ToLower() ||
-                             (t.Name.ToLower() + "id") == column.Name.ToLower()));
-                     
-                        if (dbTable != null)
-                        {
-                            column.Parent = dbTable.Columns[0] as Models.DbColumn;
-                        }
+                        first = Math.Min(first, index);
                     }
+                }
+
+                if (first != int.MaxValue)
+                {
+                    column.Parent = dbModel.Tables[first].Columns[0];
                 }
             }
         }

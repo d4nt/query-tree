@@ -1,12 +1,14 @@
 ---
 title: Review introspection and preview-paging performance in DbManager
-status: todo
+status: in-progress
 priority: p3
 initiative: engine-review
 phase: 4
 tags: [performance]
 depends_on: [real-database-test-matrix]
+branch: task/dbmanager-performance-review
 created: 2026-11-30
+updated: 2026-12-24
 ---
 
 ## Context

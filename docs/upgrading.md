@@ -119,17 +119,17 @@ entered again.
 ### With Docker
 
 The image keeps its data in the same place as the old one: the volume at `/var/lib/querytree`,
-with `ConnectionStrings__DefaultConnection` and `Passwords__Keyfile` pointing at it. Build the new
-image (see [Running with Docker](docker.md#build-the-image)), remove the old container and start a
+with `ConnectionStrings__DefaultConnection` and `Passwords__Keyfile` pointing at it. Pull the new
+image (see [Running with Docker](docker.md)), remove the old container and start a
 new one **on the same volume**:
 
 ```sh
-docker build -t querytree .
+docker pull thompdaniel/query-tree:4.0.0
 docker rm querytree
 # The old image ran as root; the new one runs as the non-root user 1654, so hand it the files:
-docker run --rm -u 0 -v querytree-data:/var/lib/querytree --entrypoint chown querytree \
+docker run --rm -u 0 -v querytree-data:/var/lib/querytree --entrypoint chown thompdaniel/query-tree:4.0.0 \
   -R 1654:1654 /var/lib/querytree
-docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree querytree
+docker run -d --name querytree -p 8080:8080 -v querytree-data:/var/lib/querytree thompdaniel/query-tree:4.0.0
 ```
 
 - **It runs as a non-root user now** (uid 1654). Without the `chown` step above, the files the

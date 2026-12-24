@@ -1,9 +1,10 @@
 ---
 title: "First release rehearsal"
-status: todo
+status: blocked
 priority: p2
 initiative: release
 created: 2026-12-15
+updated: 2026-12-23
 depends_on: [release-workflow]
 decisions: [default-branch-and-releases]
 ---
@@ -20,6 +21,11 @@ has never run end to end. Only the maintainer can add the secrets and push a tag
 - [ ] A pre-release tag such as `v0.0.1-rc.1` publishes the image (no `latest`) and a GitHub release with the zip and notes linking docs/upgrading.md
 - [ ] The rehearsal tag, release and image tag are deleted; any fix found is made or recorded as a task
 
+## Blocked
+
+Every criterion needs the maintainer: adding the Docker Hub repository secrets, running the workflow on GitHub and pushing a tag. Unblock (`status: todo`) once the secrets are added.
+
 ## Notes
 
 - 2026-12-15: created.
+- 2026-12-23: set to blocked by an unattended factory run: needs maintainer-only actions (secrets, tag push), so the factory skips it.

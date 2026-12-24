@@ -63,4 +63,5 @@ The preview code is unchanged: its differences are noise between runs. App memor
   `LIMIT` (not checked). A tie-breaker column in the ORDER BY would fix it.
 - 2026-12-24: seen on master too: `LegacySqlServerUpgradeApiTests.Startup_AcceptsACreatedByIdColumnRenamedByHand` (live) fails
   because it expects two migrations after the legacy ones and there are now four.
-- 2026-12-24: PR #90 opened; the Measured criterion is ticked for the three dialects that could be measured (Snowflake needs an account). Follow-up task: stable-paging-tiebreaker.
+- 2026-12-24: PR #90 opened; the Measured criterion is ticked for the three dialects that could be measured (Snowflake needs an account). Follow-up task: stable-paging-when-the-sort-column-has-ties.
+- 2026-12-24: Answered the Defence (D1 slug, D2 AGENTS.md wording: only foreign keys use the catalogs; primary keys still come from INFORMATION_SCHEMA).

@@ -36,9 +36,10 @@ Settings are read when QueryTree starts: restart it after a change.
 ```
 
 - **SystemName**: the application name shown at the top of the sidebar, on the sign-in pages and
-  in the browser tab.
+  in the browser tab, and in the [scheduled report and invitation emails](mail.md#templates).
 - **SystemLogo**: the URL of the image shown next to the name. It can be a path inside the app
-  (`/images/...`, served from `Web/wwwroot`) or a full URL on another site.
+  (`/images/...`, served from `Web/wwwroot`) or a full URL on another site. Emails
+  include it only when it is a PNG, JPEG or GIF inside the app.
 - **ExtraCSS**: the URL of a `.css` file that every page loads after QueryTree's own styles. A
   path starting with `/` is relative to the application, and `BaseUri` is added for you. The
   colours are CSS custom properties (`--primary`, `--surface`, … in

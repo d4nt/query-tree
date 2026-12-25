@@ -28,6 +28,26 @@ pass it this way.
 
 To check it works, open any report, click **Schedule & email**, then **Send test email to me**.
 
+## Templates
+
+The scheduled report and invitation emails are filled in from the `EmailTemplates` folder
+(`Web/EmailTemplates` in the source, the app folder of a published build). Each has an `.html` and
+a `.txt` file, and both are sent, so mail clients can show either. These placeholders are replaced:
+
+| Placeholder | Where | Value |
+|---|---|---|
+| `{systemname}` | every template | `Customization:SystemName` |
+| `{logo}` | every `.html` template | `Customization:SystemLogo` as an image, or nothing (see below) |
+| `{reportname}`, `{editurl}` | `ScheduledReport` | the report's name and the link to it |
+| `{sender}`, `{url}` | `Invite…` | who sent the invitation and the link to accept it |
+
+The logo is embedded in the message, so the emails load nothing from the network. It has to be a
+PNG, JPEG or GIF file inside the app (`/images/...`, in `wwwroot`). With an SVG, or a logo on
+another site, the emails show the system name alone. See [Customizing](customizing.md) for both
+settings.
+
+Email confirmation and password reset emails are short messages without a template.
+
 ## Gmail
 
 ```json

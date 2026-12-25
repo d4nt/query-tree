@@ -1,7 +1,6 @@
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
-using Microsoft.AspNetCore.Hosting;
 using QueryTree.Models;
 
 using MimeKit;
@@ -40,7 +39,7 @@ namespace QueryTree.Managers
 		private readonly IConfiguration _config;
 		private readonly ApplicationDbContext _db;
 		private readonly DbManager _dbMgr;
-		private readonly IWebHostEnvironment _env;
+		private readonly EmailTemplateRenderer _templates;
 		private readonly ConvertManager _convertManager;
 		private readonly ILogger<ScheduledEmailManager> _logger;
 
@@ -50,7 +49,7 @@ namespace QueryTree.Managers
 			IEmailSender emailSender,
 			IConfiguration config,
 			ApplicationDbContext db,
-			IWebHostEnvironment env,
+			EmailTemplateRenderer templates,
 			DbManager dbManager,
 			ILogger<ScheduledEmailManager> logger)
 		{
@@ -58,7 +57,7 @@ namespace QueryTree.Managers
 			_emailSender = emailSender;
 			_config = config;
 			_db = db;
-			_env = env;
+			_templates = templates;
 			_dbMgr = dbManager;
 			_logger = logger;
 			_convertManager = new ConvertManager();
@@ -134,29 +133,12 @@ namespace QueryTree.Managers
                 message.From.Add(new MailboxAddress("QueryTree", _config.GetValue<string>("Email:SenderAddress")));
                 message.Subject = string.Format("Here's your scheduled report {0}", queryName);
 
-                // load template
-                string text = System.IO.File.ReadAllText(Path.Combine(_env.WebRootPath, @"../EmailTemplates/ScheduledReport.txt"));
-                string html = System.IO.File.ReadAllText(Path.Combine(_env.WebRootPath, @"../EmailTemplates/ScheduledReport.html"));
-
-                // set up replacements
-                var replacements = new Dictionary<string, string>
+                var builder = _templates.Render("ScheduledReport", new Dictionary<string, string>
                 {
                     { "{reportname}", queryName },
                     // Schedules saved by the legacy UI still carry its report link.
                     { "{editurl}", QueryTree.Api.SpaLinks.UpgradeLegacyLink(editUrl) }
-                };
-
-                // do replacement
-                foreach (var key in replacements.Keys)
-                {
-                    text = text.Replace(key, replacements[key]);
-                    html = html.Replace(key, replacements[key]);
-                }
-
-                var builder = new BodyBuilder();
-
-                builder.TextBody = text;
-                builder.HtmlBody = html;
+                });
 
                 using (var stream = new MemoryStream(attachment))
                 {

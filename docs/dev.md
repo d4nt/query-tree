@@ -331,6 +331,13 @@ GitHub Actions (`.github/workflows/ci.yml`):
 
 Tag releases: see *Releasing* below.
 
+## Dependency licences
+
+QueryTree is LGPL-3.0-or-later; [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) lists what it
+ships with. When you add or upgrade a package, read its licence (`https://api.nuget.org/v3-flatcontainer/<id>/<version>/<id>.nuspec`
+for NuGet; `license` in `package-lock.json` / the package's `package.json` for npm) and update that file.
+GPL-only, AGPL, SSPL or proprietary licences are not acceptable.
+
 ## Releasing
 
 `.github/workflows/release.yml` runs when a `v*` tag is pushed (`git tag v1.2.3 && git push origin v1.2.3`; a

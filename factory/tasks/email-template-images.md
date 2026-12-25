@@ -7,6 +7,7 @@ phase: 5
 created: 2026-11-30
 updated: 2026-12-25
 branch: task/email-template-images
+pr: 96
 tags: [email]
 ---
 

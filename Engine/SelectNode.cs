@@ -92,6 +92,13 @@ namespace QueryTree.Engine
             return keys;
         }
 
+        internal override TieBreak GetTieBreak(int column)
+        {
+            var inputCount = InputDict[Inputs[0]].GetColumns().Count;
+            var included = IncludedColumnIndexes.Where(i => i < inputCount).ToList();
+            return column < included.Count ? GetInputTieBreak(0, included[column]) : TieBreak.None;
+        }
+
         public override IList<string> GetColumnTypes()
         {
             var newColTypes = new List<string>();

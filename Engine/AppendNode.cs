@@ -99,6 +99,19 @@ namespace QueryTree.Engine
             }
         }
 
+        /// <summary>
+        /// The most cautious answer of the inputs that have the column: the UNION's type can be any
+        /// of theirs (varchar with text is text on SQL Server).
+        /// </summary>
+        internal override TieBreak GetTieBreak(int column)
+        {
+            var name = GetColumns()[column];
+            return Enumerable.Range(0, Inputs.Count)
+                .Select(i => (Input: i, Index: InputDict[Inputs[i]].GetColumns().IndexOf(name)))
+                .Where(c => c.Index >= 0)
+                .Min(c => GetInputTieBreak(c.Input, c.Index));
+        }
+
         public override IList<string> GetColumnTypes()
         {
             var result = new List<string>();

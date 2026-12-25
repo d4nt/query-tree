@@ -70,9 +70,9 @@ namespace QueryTree.Engine.Tests
             var sql = BuildQuery(d, Departments).GetSql("d", 20, 10);
 
             var expected = d == MY
-                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)}) AS results ORDER BY results.Column_0 ASC LIMIT 20, 10"
-                : $"WITH {Cte("d", DeptBody(d))},node_d_with_row_num AS (SELECT *, ROW_NUMBER() OVER (ORDER BY Column_0 ASC) AS ROW_NUM FROM node_d)" +
-                  $"SELECT {OutputColumns(d, "ID", "Name")} FROM node_d_with_row_num WHERE row_num BETWEEN 21 AND 30 ORDER BY Column_0 ASC";
+                ? $"SELECT {OutputColumns(d, "ID", "Name")} FROM ({DeptBody(d)}) AS results ORDER BY results.Column_0 ASC,SUBSTRING(results.Column_1,1,100) ASC LIMIT 20, 10"
+                : $"WITH {Cte("d", DeptBody(d))},node_d_with_row_num AS (SELECT *, ROW_NUMBER() OVER (ORDER BY Column_0 ASC,Column_1 ASC) AS ROW_NUM FROM node_d)" +
+                  $"SELECT {OutputColumns(d, "ID", "Name")} FROM node_d_with_row_num WHERE row_num BETWEEN 21 AND 30 ORDER BY node_d_with_row_num.Column_0 ASC,node_d_with_row_num.Column_1 ASC";
             Assert.Equal(expected, sql);
         }
 
@@ -381,15 +381,23 @@ namespace QueryTree.Engine.Tests
         }
 
         [Theory]
-        [InlineData(SS, "ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC) AS ROW_NUM FROM node_s)", "WHERE row_num BETWEEN 1 AND 25 ORDER BY Column_1 DESC,Column_0 ASC")]
-        [InlineData(PG, "ROW_NUMBER() OVER (ORDER BY Column_1 DESC,Column_0 ASC) AS ROW_NUM FROM node_s)", "WHERE row_num BETWEEN 1 AND 25 ORDER BY Column_1 DESC,Column_0 ASC")]
-        [InlineData(MY, ") AS results ORDER BY results.Column_1 DESC,results.Column_0 ASC LIMIT 0, 25", "LIMIT 0, 25")]
-        public void SortedPage(DatabaseType d, string order, string page)
+        // Notes (Column_5) is xml: read as text on SQL Server and PostgreSQL; MySQL has no such type.
+        [InlineData(SS, "Column_1 DESC,Column_0 ASC,Column_2 ASC,Column_3 ASC,Column_4 ASC,Column_5 ASC")]
+        [InlineData(PG, "Column_1 DESC,Column_0 ASC,Column_2 ASC,Column_3 ASC,Column_4 ASC,Column_5 ASC")]
+        [InlineData(MY, "Column_1 DESC,Column_0 ASC,Column_2 ASC,Column_3 ASC,Column_4 ASC")]
+        public void SortedPage(DatabaseType d, string order)
         {
             var sql = BuildQuery(d, SortNodes).GetSql("s", 0, 25);
 
-            Assert.Contains(order, sql);
-            Assert.EndsWith(page, sql);
+            if (d == MY)
+            {
+                Assert.EndsWith(") AS results ORDER BY " + order.Replace("Column_", "results.Column_") + " LIMIT 0, 25", sql);
+            }
+            else
+            {
+                Assert.Contains("ROW_NUMBER() OVER (ORDER BY " + order + ") AS ROW_NUM FROM node_s)", sql);
+                Assert.EndsWith("WHERE row_num BETWEEN 1 AND 25 ORDER BY " + order.Replace("Column_", "node_s_with_row_num.Column_"), sql);
+            }
         }
 
         [Theory]
@@ -404,7 +412,7 @@ namespace QueryTree.Engine.Tests
             foreach (var sql in new[] { query.GetSql("s"), query.GetSql("s", 0, 25), query.GetCommand("s", 0, 25).Sql })
             {
                 Assert.DoesNotContain("Column_-1", sql);
-                Assert.Contains("ORDER BY Column_1 DESC,Column_0 ASC", sql.Replace("results.", ""));
+                Assert.Contains("ORDER BY Column_1 DESC,Column_0 ASC", sql.Replace("results.", "").Replace("node_s_with_row_num.", ""));
             }
         }
 
@@ -421,11 +429,8 @@ namespace QueryTree.Engine.Tests
                 var sql = query.GetSql(id, 0, 25);
                 Assert.DoesNotContain("Column_-1", sql);
                 Assert.DoesNotContain("ORDER BY )", sql);
-                Assert.Contains("ORDER BY Column_0 ASC", sql.Replace("results.", ""));
-                if (d != MY)
-                {
-                    Assert.EndsWith("ORDER BY Column_0 ASC", sql);
-                }
+                Assert.Contains(d == MY ? "ORDER BY Column_0 ASC,SUBSTRING(Column_1,1,100) ASC,Column_2 ASC" : "ORDER BY Column_0 ASC,Column_1 ASC,Column_2 ASC", sql.Replace("results.", ""));
+                Assert.EndsWith("ORDER BY " + (d == MY ? "results." : "") + "Column_0 ASC", query.GetSql(id));
             }
         }
 

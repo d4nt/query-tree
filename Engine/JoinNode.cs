@@ -194,6 +194,12 @@ namespace QueryTree.Engine
             return key.Hidden ? HiddenKeySource(key) : GetRawColumnName(key.ColumnIndex);
         }
 
+        internal override TieBreak GetTieBreak(int column)
+        {
+            var offset = InputDict[Inputs[0]].GetColumns().Count;
+            return column < offset ? GetInputTieBreak(0, column) : GetInputTieBreak(1, column - offset);
+        }
+
         public override IList<string> GetColumnTypes()
         {
             if (Inputs.All(i => InputDict.ContainsKey(i)))

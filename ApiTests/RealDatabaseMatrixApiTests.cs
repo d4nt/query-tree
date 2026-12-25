@@ -318,10 +318,10 @@ namespace QueryTree.ApiTests
             }
         }
 
-        private async Task<JsonNode> PreviewAsync(int connectionId, JsonArray nodes, string nodeId)
+        private async Task<JsonNode> PreviewAsync(int connectionId, JsonArray nodes, string nodeId, int start = 0, int length = 1000)
         {
             using var response = await Send(HttpMethod.Post, $"/api/v1/connections/{connectionId}/preview",
-                new JsonObject { ["nodes"] = nodes.DeepClone(), ["nodeId"] = nodeId, ["start"] = 0, ["length"] = 1000 });
+                new JsonObject { ["nodes"] = nodes.DeepClone(), ["nodeId"] = nodeId, ["start"] = start, ["length"] = length });
             var body = await Ok(response);
             _output.WriteLine(body["sql"]?.GetValue<string>());
             return body;

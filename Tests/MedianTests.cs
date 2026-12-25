@@ -146,7 +146,7 @@ namespace QueryTree.Engine.Tests
 
             Assert.Contains(" GROUP BY Column_7", sql);
             if (d != PG) Assert.Contains("SELECT node_j.*,ROW_NUMBER() OVER (PARTITION BY Column_7 ORDER BY", sql);
-            Assert.Contains(d == MY ? "ORDER BY results.Column_1 DESC LIMIT 0, 10" : "ORDER BY Column_1 DESC", sql);
+            Assert.Contains(d == MY ? "ORDER BY results.Column_1 DESC,SUBSTRING(results.Column_0,1,100) ASC LIMIT 0, 10" : "ORDER BY Column_1 DESC,Column_0 ASC)", sql);
             Assert.Contains("Column_1 AS " + SqlDialect.QuoteIdentifier(d, "Median ID"), sql);
         }
 

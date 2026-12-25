@@ -252,6 +252,33 @@ namespace QueryTree.Engine
         }
 
         /// <summary>
+        /// The group-by columns come first: a month or year is a number, any other is the input's
+        /// column. Then the calculations: a minimum or maximum is a value of the input's column, the
+        /// others are numbers. A group-by column that the input doesn't offer (Extract's, which it
+        /// would have to compute for every row) is judged by its type: grouping has computed it already.
+        /// </summary>
+        internal override TieBreak GetTieBreak(int column)
+        {
+            if (column >= GroupByColumnIndexes.Count)
+            {
+                var i = column - GroupByColumnIndexes.Count;
+                return AggFunctions[i] == AggregationFunction.Minimum || AggFunctions[i] == AggregationFunction.Maximum
+                    ? GetInputTieBreak(0, AggColumnIndexes[i])
+                    : TieBreak.Value;
+            }
+
+            var function = column < GroupByFunctions.Count ? GroupByFunctions[column] : null;
+            if (function == GroupByFunction.Month || function == GroupByFunction.Year)
+            {
+                return TieBreak.Value;
+            }
+
+            var tieBreak = GetInputTieBreak(0, GroupByColumnIndexes[column]);
+            var types = GetColumnTypes();
+            return tieBreak == TieBreak.None && column < types.Count ? TieBreakForType(types[column]) : tieBreak;
+        }
+
+        /// <summary>
         /// Median is a number-only calculation. A column whose type is known not to hold numbers
         /// (text, dates, booleans) is refused with a clear message instead of a database error
         /// (PostgreSQL has no percentile_cont over text; MySQL would silently average converted

@@ -101,6 +101,16 @@ namespace QueryTree.Engine
             return InputRowOrder();
         }
 
+        /// <summary>
+        /// The input's columns only. Ordering by the extracted text would compute it for every row
+        /// rather than the page's: one row without the end text then fails the whole page on
+        /// PostgreSQL and SQL Server (negative SUBSTRING length).
+        /// </summary>
+        internal override TieBreak GetTieBreak(int column)
+        {
+            return column < base.GetColumns().Count ? GetInputTieBreak(0, column) : TieBreak.None;
+        }
+
         public override IList<string> GetColumns()
         {
             var baseCols = new List<string>();

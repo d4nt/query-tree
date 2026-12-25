@@ -244,6 +244,126 @@ namespace QueryTree.ApiTests
             Assert.Equal(byCategory.Where(p => p.Price > 15m).Select(p => p.Name), rows.Select(r => Text(r[0])));
         }
 
+        /// <summary>
+        /// 480 order items, sorted on a quantity that has only 4 values, read as 20 pages: each row
+        /// must be on exactly one of them. Tied rows used to come in another order on each page.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PagesOfASortWithTies_ReturnEveryRowExactlyOnce(string type, string transport)
+        {
+            const int pages = 20, pageSize = 24;
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var items = ColumnNames(tables, "order_items");
+            int key = Index(items, "order_item_id"), order = Index(items, "order_id"), product = Index(items, "product_id"), quantity = Index(items, "quantity");
+            var sorted = new[] { DataTable(tables, "itm", "order_items"), SortNode("srt", "itm", (items[quantity], false)) };
+
+            async Task<List<JsonArray>> ReadPages(string nodeId, params JsonObject[] nodes)
+            {
+                var rows = new List<JsonArray>();
+                for (int page = 0; page < pages; page++)
+                {
+                    var result = await PreviewAsync(id, Nodes(nodes.Select(n => (JsonObject)n.DeepClone()).ToArray()), nodeId, page * pageSize, pageSize);
+                    Assert.Equal(pages * pageSize, result.GetValue<int>("rowCount"));
+                    var pageRows = result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r).ToList();
+                    Assert.Equal(pageSize, pageRows.Count);
+                    rows.AddRange(pageRows);
+                }
+                return rows;
+            }
+
+            var all = await ReadPages("srt", sorted);
+            Assert.Equal(Enumerable.Range(1, pages * pageSize), Ids(all, key));
+            var quantities = all.Select(r => (int)Dec(r[quantity])).ToList();
+            Assert.Equal(quantities.OrderByDescending(q => q), quantities);
+
+            // Without the key or the sort column in the result: (order, product) still tells rows apart.
+            var selected = await ReadPages("sel", sorted.Append(SelectNode("sel", "srt", (order, null), (product, null))).ToArray());
+            Assert.Equal(
+                Enumerable.Range(1, 240).SelectMany(o => new[] { (o, (o % 8) + 1), (o, ((o + 1) % 8) + 1) }).OrderBy(p => p),
+                selected.Select(r => ((int)Dec(r[0]), (int)Dec(r[1]))).OrderBy(p => p));
+        }
+
+        /// <summary>
+        /// The first customer's name up to ".": Northwind Retail (3) has none, which must not matter to
+        /// a page it isn't on (SUBSTRING refuses its negative length on SQL Server and PostgreSQL). Not
+        /// tested with it right after the page: PostgreSQL reads one row further, to see the page end.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PageOfAnExtract_IgnoresRowsOnOtherPagesWithoutTheEndText(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            int key = Index(customers, "customer_id"), name = Index(customers, "name");
+
+            var result = await PreviewAsync(id, Nodes(
+                DataTable(tables, "cus", "customers"),
+                SortNode("srt", "cus", (customers[key], true)),
+                ExtractNode("ext", "srt", name, 1, 4, endSearch: ".")), "ext", 0, 1);
+
+            var row = (JsonArray)Assert.Single(result.GetValue<JsonArray>("rows"));
+            Assert.Equal("Contoso B", Text(row[customers.Count]));
+        }
+
+        /// <summary>
+        /// 1,000 rows of 40 utf8mb4_unicode_ci texts, sorted on one of them: ordering by all of them
+        /// fails with "Out of sort memory" (1038) with MySQL's default sort buffer
+        /// (not steadily: some counts between 20 and 35 fit again, so keep it at 40).
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PagesOfAMySqlTableWithManyTextColumns_FitTheSortBuffer(string type, string transport)
+        {
+            if (type != "mysql" || transport != Direct) return; // MySQL's own limit; the table is made over a direct connection
+
+            const int texts = 40, rowCount = 1000, pageSize = 100;
+            string table = "wide_" + Guid.NewGuid().ToString("N")[..8];
+            string Columns(Func<int, string> column) => string.Join(", ", Enumerable.Range(0, texts).Select(column));
+
+            var body = ConnectionBody(type);
+            await using var db = new MySql.Data.MySqlClient.MySqlConnection(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder
+            {
+                Server = body.GetValue<string>("server"), Port = (uint)body.GetValue<int>("port"), Database = body.GetValue<string>("databaseName"),
+                UserID = body.GetValue<string>("username"), Password = body.GetValue<string>("password")
+            }.ConnectionString);
+            await db.OpenAsync();
+            async Task Execute(string sql)
+            {
+                await using var command = new MySql.Data.MySqlClient.MySqlCommand(sql, db);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            try
+            {
+                await Execute($"CREATE TABLE {table} (id INT PRIMARY KEY, {Columns(i => $"t{i} VARCHAR(255) NOT NULL")}) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                await Execute($"INSERT INTO {table} WITH RECURSIVE seq (g) AS (SELECT 1 UNION ALL SELECT g + 1 FROM seq WHERE g < {rowCount}) "
+                    + $"SELECT g, {Columns(i => $"REPEAT(CHAR(97 + (g + {i}) % 4), 100)")} FROM seq");
+
+                await PrepareAsync(transport);
+                int id = await CreateConnectionAsync(type, transport);
+                var tables = await TablesAsync(id);
+                int key = Index(ColumnNames(tables, table), "id");
+                var nodes = Nodes(DataTable(tables, "wid", table), SortNode("srt", "wid", ("t0", false)));
+
+                var rows = new List<JsonArray>();
+                for (int start = 0; start < rowCount; start += pageSize)
+                {
+                    var result = await PreviewAsync(id, nodes, "srt", start, pageSize);
+                    rows.AddRange(result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r));
+                }
+                Assert.Equal(Enumerable.Range(1, rowCount), Ids(rows, key));
+            }
+            finally
+            {
+                await Execute($"DROP TABLE IF EXISTS {table}");
+            }
+        }
+
         // ------------------------------------------------------------------ Summarize
 
         /// <summary>

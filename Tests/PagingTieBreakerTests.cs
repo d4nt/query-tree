@@ -132,6 +132,58 @@ namespace QueryTree.Engine.Tests
                 "GroupByColumnIndexes", new[] { 0 }, "GroupByFunctions", new[] { "1" }, "AggFunctions", new[] { "3", "1", "2" }, "AggColumnIndexes", new[] { 1, 0, 2 })));
         }
 
+        /// <summary>
+        /// Many short texts overflow the sort buffer as one long one does (seen on MySQL 8.4 with 20
+        /// utf8mb4_unicode_ci columns), so only the first ten are compared; other columns all are.
+        /// </summary>
+        [Fact]
+        public void MySqlComparesAtMostTenTextColumns()
+        {
+            // c0 int, c1..c25 varchar, c26 int, c27 date
+            var tables = new ITableInfo[] { TableOf("t", new[] { "int" }.Concat(Enumerable.Repeat("varchar", 25)).Concat(new[] { "int", "date" }).ToArray()) };
+            string Prefixes(int from, int count) => string.Join(",", Enumerable.Range(from, count).Select(Prefix));
+
+            Assert.Equal($"{Asc(0)},{Prefixes(1, 10)},{Asc(26, 27)}", PageOrder(MY, "e", tables, Table("e", "t")));
+            // the user's own text sort key is whole and isn't one of the ten
+            Assert.Equal($"Column_1 DESC,{Asc(0)},{Prefixes(2, 10)},{Asc(26, 27)}", PageOrder(MY, "s", tables, Table("e", "t"), SortBy("s", "e", "c1")));
+            // the ten are per ORDER BY, not per joined table
+            Assert.Equal($"{Asc(0)},{Prefixes(1, 10)},{Asc(26, 27, 28, 54, 55)}",
+                PageOrder(MY, "j", tables, Table("e", "t"), Table("g", "t"), Join("j", "e", "g", "Inner", "c0", "c0")));
+            // the others sort by whole values, without a limit
+            foreach (var d in new[] { SS, PG, SF })
+            {
+                Assert.Equal(Asc(Enumerable.Range(0, 28).ToArray()), PageOrder(d, "e", tables, Table("e", "t")));
+            }
+        }
+
+        /// <summary>
+        /// Ordering by the extracted text computes it for every row, so one row outside the page that
+        /// lacks the end text fails it on SQL Server and PostgreSQL. A Summarize that groups by it has
+        /// computed it already, and has no other column to tell its groups apart.
+        /// </summary>
+        [Fact]
+        public void AnExtractedColumnIsNotATieBreaker_UnlessGroupedBy()
+        {
+            var tables = new ITableInfo[] { TableOf("t", "int", "varchar") };
+            object[] nodes =
+            {
+                Table("e", "t"),
+                Node("x", "Extract", "Inputs", new[] { "e" }, "InputColumnIndex", 1, "StartType", "1", "EndType", "4", "EndSearch", "@", "ResultColumnName", "Part"),
+                Filter("f", "x", 0, "GreaterThan", "1"),
+                Node("m", "Summarize", "Inputs", new[] { "f" }, "GroupByColumnIndexes", new[] { 2 }, "GroupByFunctions", new[] { "1" },
+                    "AggFunctions", new[] { "1" }, "AggColumnIndexes", new[] { 0 }),
+                Node("s", "Sort", "Inputs", new[] { "m" }, "SortColumns", new[] { "Count" }, "SortDirections", new[] { false })
+            };
+
+            foreach (var d in All)
+            {
+                var text = d == MY ? Prefix(1) : Asc(1);
+                Assert.Equal($"{Asc(0)},{text}", PageOrder(d, "x", tables, nodes));
+                Assert.Equal($"{Asc(0)},{text}", PageOrder(d, "f", tables, nodes));
+                Assert.Equal("Column_1 DESC," + (d == MY ? Prefix(0) : Asc(0)), PageOrder(d, "s", tables, nodes));
+            }
+        }
+
         /// <summary>t is (int, text, varchar, datetime): text can't be sorted on SQL Server, wherever a node moves it.</summary>
         [Fact]
         public void EveryNodeKnowsWhichOfItsColumnsAreNotOrderable()
@@ -144,11 +196,11 @@ namespace QueryTree.Engine.Tests
             Assert.Equal(Asc(0, 2), PageOrder(SS, "x", new[] { t }, e, Node("x", "Select", "Inputs", new[] { "e" }, "IncludedColumnIndexes", new[] { 2, 9, 1, 0 })));
             Assert.Equal(Asc(0, 2, 3, 4, 6, 7), PageOrder(SS, "j", new[] { t }, e, Table("g", "t"), Join("j", "e", "g", "Inner", "c0", "c0")));
 
-            // the extracted column can be the text column itself
+            // never the extracted column (see AnExtractedColumnIsNotATieBreaker)
             Dictionary<string, object> Extract(int column) =>
                 Node("x", "Extract", "Inputs", new[] { "e" }, "InputColumnIndex", column, "StartType", "1", "EndType", "1", "ResultColumnName", "Part");
             Assert.Equal(Asc(0, 2, 3), PageOrder(SS, "x", new[] { t }, e, Extract(1)));
-            Assert.Equal(Asc(0, 2, 3, 4), PageOrder(SS, "x", new[] { t }, e, Extract(3)));
+            Assert.Equal(Asc(0, 2, 3), PageOrder(SS, "x", new[] { t }, e, Extract(3)));
 
             Assert.Equal(Asc(0, 2), PageOrder(SS, "p", new[] { t }, e,
                 Node("p", "Pie Chart", "Inputs", new[] { "e" }, "HorizontalAxis", "c2", "DataSeriesColumnIndexes", new[] { 1, 0 })));

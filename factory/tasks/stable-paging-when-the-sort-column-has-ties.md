@@ -6,7 +6,7 @@ initiative: engine-review
 branch: task/stable-paging-when-the-sort-column-has-ties
 pr: 95
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Context
@@ -32,3 +32,10 @@ Found in dbmanager-performance-review (PR #90). When the sort column has ties, p
   PostgreSQL 145 / 268, MySQL 220 / 390, SQL Server 245 / 307; last page: 433 / 564, 500 / 920, 616 / 694. Ordered by the
   primary key, first page: 1 / 21, under 10 / 430, 3 / 2 (MySQL no longer reads the page from the index).
 - 2026-12-24: PR #95 opened; evidence posted.
+- 2026-12-25: review D1: Extract's own column is no longer a tie-breaker. Ordering by it computed it for every row, so one
+  row without the end text, on any page, failed the page on PostgreSQL and SQL Server. A Summarize that groups by it still
+  uses it (grouping has computed it already). Remaining limit: when a later Select drops the source column, rows that
+  differ only in the extracted text can still move between pages.
+- 2026-12-25: review D2: at most 10 MySQL text columns are tie-breakers in one ORDER BY; other types all still are. On
+  MySQL 8.4 with the default sort buffer, error 1038 started at 18 to 21 `utf8mb4_unicode_ci` columns;
+  10 leaves room for the user's own text sort keys. Rows that differ only in later text columns can still move between pages.

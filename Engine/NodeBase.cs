@@ -106,7 +106,8 @@ namespace QueryTree.Engine
         /// A page needs <paramref name="tieBreakers"/>: the database may order tied rows differently
         /// for each page, so that a row repeats on one and never appears on another. The node's
         /// other columns (ascending) follow the sort keys, so that only rows equal in all of them tie.
-        /// Columns that may not be orderable are left out (<see cref="GetTieBreak"/>).
+        /// Columns that may not be orderable are left out (<see cref="GetTieBreak"/>), as is MySQL
+        /// text after the first <see cref="MaxPrefixTieBreakers"/> such columns.
         /// </para>
         /// </summary>
         /// <param name="qualifier">Table alias to qualify the columns with (so that an output
@@ -136,9 +137,15 @@ namespace QueryTree.Engine
             {
                 // Each column once: SQL Server refuses an ORDER BY that names one twice.
                 var used = keys.Where(k => !k.Hidden).Select(k => k.ColumnIndex).ToHashSet();
+                var prefixes = 0;
                 for (var i = 0; i < GetColumns().Count; i++)
                 {
                     var tieBreak = used.Contains(i) ? TieBreak.None : GetTieBreak(i);
+                    if (tieBreak == TieBreak.Prefix && ++prefixes > MaxPrefixTieBreakers)
+                    {
+                        continue;
+                    }
+
                     if (tieBreak != TieBreak.None)
                     {
                         terms.Add(string.Format(tieBreak == TieBreak.Prefix ? "SUBSTRING({0}Column_{1:D},1,100) ASC" : "{0}Column_{1:D} ASC", prefix, i));
@@ -148,6 +155,13 @@ namespace QueryTree.Engine
 
             return String.Join(",", terms);
         }
+
+        /// <summary>
+        /// The most <see cref="TieBreak.Prefix"/> terms in one ORDER BY. Their total size counts too
+        /// (see <see cref="TieBreakForType"/>): on MySQL 8.4 with its default sort buffer,
+        /// error 1038 starts at 18 to 21 utf8mb4_unicode_ci columns, however short the text. The rest is left for the user's own sort keys, which aren't shortened.
+        /// </summary>
+        internal const int MaxPrefixTieBreakers = 10;
 
         /// <summary>
         /// How output column <paramref name="column"/> can break ties. Asked only for columns the

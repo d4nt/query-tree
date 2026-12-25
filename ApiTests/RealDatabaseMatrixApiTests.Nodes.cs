@@ -286,6 +286,84 @@ namespace QueryTree.ApiTests
                 selected.Select(r => ((int)Dec(r[0]), (int)Dec(r[1]))).OrderBy(p => p));
         }
 
+        /// <summary>
+        /// The first customer's name up to ".": Northwind Retail (3) has none, which must not matter to
+        /// a page it isn't on (SUBSTRING refuses its negative length on SQL Server and PostgreSQL). Not
+        /// tested with it right after the page: PostgreSQL reads one row further, to see the page end.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PageOfAnExtract_IgnoresRowsOnOtherPagesWithoutTheEndText(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            int key = Index(customers, "customer_id"), name = Index(customers, "name");
+
+            var result = await PreviewAsync(id, Nodes(
+                DataTable(tables, "cus", "customers"),
+                SortNode("srt", "cus", (customers[key], true)),
+                ExtractNode("ext", "srt", name, 1, 4, endSearch: ".")), "ext", 0, 1);
+
+            var row = (JsonArray)Assert.Single(result.GetValue<JsonArray>("rows"));
+            Assert.Equal("Contoso B", Text(row[customers.Count]));
+        }
+
+        /// <summary>
+        /// 1,000 rows of 40 utf8mb4_unicode_ci texts, sorted on one of them: ordering by all of them
+        /// fails with "Out of sort memory" (1038) with MySQL's default sort buffer
+        /// (not steadily: some counts between 20 and 35 fit again, so keep it at 40).
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_PagesOfAMySqlTableWithManyTextColumns_FitTheSortBuffer(string type, string transport)
+        {
+            if (type != "mysql" || transport != Direct) return; // MySQL's own limit; the table is made over a direct connection
+
+            const int texts = 40, rowCount = 1000, pageSize = 100;
+            string table = "wide_" + Guid.NewGuid().ToString("N")[..8];
+            string Columns(Func<int, string> column) => string.Join(", ", Enumerable.Range(0, texts).Select(column));
+
+            var body = ConnectionBody(type);
+            await using var db = new MySql.Data.MySqlClient.MySqlConnection(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder
+            {
+                Server = body.GetValue<string>("server"), Port = (uint)body.GetValue<int>("port"), Database = body.GetValue<string>("databaseName"),
+                UserID = body.GetValue<string>("username"), Password = body.GetValue<string>("password")
+            }.ConnectionString);
+            await db.OpenAsync();
+            async Task Execute(string sql)
+            {
+                await using var command = new MySql.Data.MySqlClient.MySqlCommand(sql, db);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            try
+            {
+                await Execute($"CREATE TABLE {table} (id INT PRIMARY KEY, {Columns(i => $"t{i} VARCHAR(255) NOT NULL")}) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                await Execute($"INSERT INTO {table} WITH RECURSIVE seq (g) AS (SELECT 1 UNION ALL SELECT g + 1 FROM seq WHERE g < {rowCount}) "
+                    + $"SELECT g, {Columns(i => $"REPEAT(CHAR(97 + (g + {i}) % 4), 100)")} FROM seq");
+
+                await PrepareAsync(transport);
+                int id = await CreateConnectionAsync(type, transport);
+                var tables = await TablesAsync(id);
+                int key = Index(ColumnNames(tables, table), "id");
+                var nodes = Nodes(DataTable(tables, "wid", table), SortNode("srt", "wid", ("t0", false)));
+
+                var rows = new List<JsonArray>();
+                for (int start = 0; start < rowCount; start += pageSize)
+                {
+                    var result = await PreviewAsync(id, nodes, "srt", start, pageSize);
+                    rows.AddRange(result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r));
+                }
+                Assert.Equal(Enumerable.Range(1, rowCount), Ids(rows, key));
+            }
+            finally
+            {
+                await Execute($"DROP TABLE IF EXISTS {table}");
+            }
+        }
+
         // ------------------------------------------------------------------ Summarize
 
         /// <summary>

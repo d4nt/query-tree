@@ -2,7 +2,7 @@
 title: Reconcile licence references and check dependency licences
 status: done
 branch: task/license-compliance
-pr: 1
+pr: 97
 updated: 2026-12-25
 priority: p3
 initiative: release

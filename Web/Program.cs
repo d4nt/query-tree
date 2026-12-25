@@ -146,6 +146,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddSingleton<IEmailSenderService, EmailSenderService>();
 builder.Services.AddTransient<IEmailSender, EmailSender>();
 builder.Services.AddTransient<IPasswordManager, PasswordManager>(); // Allows controllers to set/get/delete database credentials
+builder.Services.AddSingleton<EmailTemplateRenderer>();
 builder.Services.AddTransient<IScheduledEmailManager, ScheduledEmailManager>();
 builder.Services.AddTransient<ScheduleManager>();
 builder.Services.AddTransient<IOrganisationInviteManager, OrganisationInviteManager>();

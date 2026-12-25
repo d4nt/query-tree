@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using MailKit;
 using MailKit.Net.Smtp;
 using MimeKit;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -29,18 +27,18 @@ namespace QueryTree.Managers
     public sealed class OrganisationInviteManager : IOrganisationInviteManager
     {
         private readonly IEmailSender _emailSender;
-        private readonly IWebHostEnvironment _env;
+        private readonly EmailTemplateRenderer _templates;
         private readonly IConfiguration _config;
         private readonly ILogger<OrganisationInviteManager> _logger;
 
         public OrganisationInviteManager(
             IEmailSender emailSender,
-            IWebHostEnvironment env,
+            EmailTemplateRenderer templates,
             IConfiguration config,
             ILogger<OrganisationInviteManager> logger)
         {
             _emailSender = emailSender;
-            _env = env;
+            _templates = templates;
             _config = config;
             _logger = logger;
         }
@@ -66,35 +64,12 @@ namespace QueryTree.Managers
             email.To.Add(new MailboxAddress("", inviteEmail));
             email.Subject = string.Format("You have been invited to use QueryTree by {0}", fromEmail);
 
-            var templatePath = _env.ContentRootPath.TrimEnd('/') + '/';
-
-            // load template
-            string text, html;
-            if (inviteeAlreadyRegistered)
+            var template = inviteeAlreadyRegistered ? "InviteExistingOrganisationUser" : "InviteNewOrganisationUser";
+            email.Body = _templates.Render(template, new Dictionary<string, string>
             {
-                text = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.txt"));
-                html = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteExistingOrganisationUser.html"));
-            }
-            else
-            {
-                text = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.txt"));
-                html = File.ReadAllText(Path.Combine(templatePath, @"EmailTemplates/InviteNewOrganisationUser.html"));
-            }
-
-            // set up replacements
-            var replacements = new Dictionary<string, string>();
-
-            replacements.Add("{sender}", fromEmail);
-            replacements.Add("{url}", inviteUrl);
-
-            // do replacement
-            foreach (var key in replacements.Keys)
-            {
-                text = text.Replace(key, replacements[key]);
-                html = html.Replace(key, replacements[key]);
-            }
-
-            email.Body = new TextPart("html") { Text = html };
+                { "{sender}", fromEmail },
+                { "{url}", inviteUrl }
+            }).ToMessageBody();
 
             _emailSender.SendMail(email);
         }

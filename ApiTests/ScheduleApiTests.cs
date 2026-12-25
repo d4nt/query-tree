@@ -103,6 +103,9 @@ namespace QueryTree.ApiTests
             Assert.Equal("sched-admin@example.com", message.To.Mailboxes.Single().Address);
             var attachment = Assert.Single(message.Attachments.OfType<MimePart>());
             Assert.Equal("Scheduled query.xlsx", attachment.FileName);
+            Assert.Contains("scheduled report Scheduled query:", message.HtmlBody);
+            Assert.Contains($"/reports/{_queryId}\"", message.HtmlBody);
+            Assert.Contains($"/reports/{_queryId}", message.TextBody);
         }
 
         [Fact]

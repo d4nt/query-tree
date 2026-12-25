@@ -46,7 +46,7 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   Snowflake connection fields, password/key pair sign-in (the driver signs its
                        #   login JWT offline), driver plumbing and introspection without an
                        #   account (SnowflakeConnectionApiTests), implied keys and the
-                       #   schema cache key (DbModelIntrospectionTests), the OpenAPI document against the mapped
+                       #   schema cache key (DbModelIntrospectionTests), email templates (EmailTemplateTests), the OpenAPI document against the mapped
                        #   routes and the matrix's statuses (OpenApiDocumentApiTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)
@@ -93,6 +93,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
                        #   DatabaseAccessManager (invite, grant/revoke, member access, remove),
                        #   InvitationManager (invitations received: list, accept, decline, claim),
                        #   AccountEmails (confirmation / password-reset emails),
+                       #   EmailTemplateRenderer (fills EmailTemplates/, embeds the logo as a CID image),
                        #   Excel/ConvertManager (exports), PermissionMgr
   Models/              # EF Core entities: ApplicationDbContext (+ SqlServerApplicationDbContext), DatabaseConnection,
                        #   Query, ScheduledReport, UserDatabaseConnection, Organisation, ...;
@@ -105,7 +106,7 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
   wwwroot/             # favicon.ico + images/querytree_logo.png (default SystemLogo); the SPA
                        #   build (index.html + assets/) is copied here by `npm run build:deploy`
                        #   / the Dockerfile (git-ignored)
-  EmailTemplates/      # HTML templates for scheduled report emails
+  EmailTemplates/      # .html + .txt templates for scheduled report and invitation emails
   appsettings.json     # Default config (Email, ConnectionStrings, Passwords, Customization)
 factory/               # Software factory: tasks/, decisions/, scripts/ (see factory/README.md)
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
@@ -189,7 +190,7 @@ coverage, and builds the Docker image on pushes to the default branch.
 - The default data store is a SQLite file `querytree.db` in the working directory; the Hangfire connection string must retain its trailing `;` (see comment in `appsettings.json`).
 - Local settings overrides go in `Web/usersettings.json` (git-ignored) or environment variables.
 - README and `docs/` screenshots live in `docs/images/` (taken from the running SPA against the seeded compose PostgreSQL); retake them when a pictured page changes.
-- `EmailTemplates/` ships with `dotnet publish` (a `Content` item in `QueryTree.csproj`) and is expected at the app root at runtime.
+- `EmailTemplates/` ships with `dotnet publish` (a `Content` item in `QueryTree.csproj`) and is expected at the app root at runtime. Render templates through `EmailTemplateRenderer` (it HTML-encodes values and adds `{systemname}` / `{logo}`; placeholders in docs/mail.md), keep each `.html` and `.txt` in step, and never write an image or link address into a template (`ApiTests/EmailTemplateTests.cs`).
 - Keep `Engine/` free of ASP.NET / EF dependencies — it is consumed standalone by `Tests/`.
 - The React SPA is the only UI. The old jQuery/Razor UI (`/legacy/...`, `/Account/...`, the pre-v1 `/api/...` endpoints) has been removed; every controller action is an `/api/v1` route (`ApiPlumbingTests.EveryControllerAction_IsAnApiV1Route`). Identity's cookie redirects point at SPA routes (`/login?returnUrl=`, `/`).
 - Saved report definitions are the Engine's node JSON. Reports saved by the old jQuery builder must keep loading, so the SPA keeps its shape: canvas positions use the old `Top`/`Left`/`Name` keys, a multi-condition Filter is stored as a chain of single-condition engine Filters (`Group` key), and wizard reports add top-level `Builder: "wizard"` + `Wizard: {...}` (ignored by the Engine). Definitions carry a top-level `SchemaVersion` (missing = 1; `Engine/QuerySchema.cs`): when an engine change alters saved settings, append an upgrade step there with fixtures of real reports (`Tests/QuerySchemaTests.cs`) and bump `SCHEMA_VERSION` in `src/lib/graph.ts`; the API serves and saves the current version (docs/api.md, *Query definition*).

@@ -19,3 +19,8 @@ Found by `migration-guide`: Hangfire.SQLite 1.4.2 hands each job to every one of
 ## Notes
 
 - 2026-12-10: created.
+- 2026-12-26: `live-email-delivery-check` found this also hid failures (a skipping worker marked the
+  failed job succeeded), and set the job server to one worker on SQLite
+  (`HostConfiguration.ConfigureHangfireServer`). A job now runs once per fire on SQLite, with a test
+  (`HangfireServer_OnSqlite_RunsAJobOnce_AndRecordsItsFailure`). What's left here is whether the storage
+  still needs replacing (sending reports in parallel, or several processes on one SQLite file).

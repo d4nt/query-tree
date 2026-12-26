@@ -83,11 +83,11 @@ namespace QueryTree.ApiTests
         private static async Task<string> ErrorCode(HttpResponseMessage response) =>
             (await response.Content.ReadFromJsonAsync<JsonObject>()).GetValue<JsonObject>("error").GetValue<string>("code");
 
-        private void RunScheduledJob()
+        private void RunScheduledJob(string recipients = "cto@example.com")
         {
             using var scope = _factory.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<IScheduledEmailManager>()
-                .BuildScheduledEmail("Scheduled query", "http://x/reports/1", "cto@example.com", _queryId);
+                .BuildScheduledEmail("Scheduled query", "http://x/reports/1", recipients, _queryId);
         }
 
         [Fact]
@@ -166,6 +166,20 @@ namespace QueryTree.ApiTests
             Assert.Single(message.Attachments);
         }
 
+        [Theory]
+        [InlineData("cto@example.com, cfo@example.com")] // as the API saves them
+        [InlineData("cto@example.com,cfo@example.com,")]
+        public async Task ScheduledJob_SeveralRecipients_EmailsThemAll(string recipients)
+        {
+            await SeedAsync();
+            StoreDefinition(WorkingReport);
+
+            RunScheduledJob(recipients);
+
+            var message = Assert.Single(_mail.Messages);
+            Assert.Equal(new[] { "cto@example.com", "cfo@example.com" }, message.To.Mailboxes.Select(m => m.Address));
+        }
+
         [Fact]
         public async Task ScheduledJob_DatabaseUnreachable_FailsTheRunAndSendsNothing()
         {
@@ -173,7 +187,7 @@ namespace QueryTree.ApiTests
             StoreDefinition(WorkingReport);
             MakeDatabaseUnreachable();
 
-            var ex = Assert.Throws<ReportRunException>(RunScheduledJob);
+            var ex = Assert.Throws<ReportRunException>(() => RunScheduledJob());
             Assert.IsNotType<ReportDefinitionException>(ex);
             Assert.Empty(_mail.Messages);
 
@@ -187,7 +201,7 @@ namespace QueryTree.ApiTests
             await SeedAsync();
             StoreDefinition(UnrunnableReport);
 
-            Assert.Throws<ReportDefinitionException>(RunScheduledJob);
+            Assert.Throws<ReportDefinitionException>(() => RunScheduledJob());
             Assert.Empty(_mail.Messages);
         }
 

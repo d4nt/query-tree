@@ -94,6 +94,19 @@ namespace QueryTree.Api
         }
 
         /// <summary>
+        /// One worker on the SQLite data store: Hangfire.SQLite hands a queued job to every idle
+        /// worker, and the workers that skip the email (already being sent) then mark the job
+        /// succeeded, so a failed send was neither retried nor shown as failed.
+        /// </summary>
+        public static void ConfigureHangfireServer(Hangfire.BackgroundJobServerOptions options, IConfiguration config)
+        {
+            if (config.GetValue<QueryTree.Enums.DataStoreType>("Customization:DataStore") != QueryTree.Enums.DataStoreType.MSSqlServer)
+            {
+                options.WorkerCount = 1;
+            }
+        }
+
+        /// <summary>
         /// The folder named by <c>DataProtection:KeysFolder</c>, resolved against
         /// <paramref name="contentRoot"/> when relative; null when the setting is unset or empty
         /// (ASP.NET Core then keeps the keys in its default place).

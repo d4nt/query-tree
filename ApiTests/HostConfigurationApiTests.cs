@@ -69,6 +69,43 @@ namespace QueryTree.ApiTests
                 $"No Hangfire server registered in storage after {clock.Elapsed.TotalSeconds:0}s.");
         }
 
+        /// <summary>A job that always fails, counting its runs.</summary>
+        public class FailingJob
+        {
+            public static int Runs;
+
+            [AutomaticRetry(Attempts = 0)]
+            public void Run()
+            {
+                System.Threading.Interlocked.Increment(ref Runs);
+                throw new InvalidOperationException("job failed");
+            }
+        }
+
+        [Fact]
+        public async Task HangfireServer_OnSqlite_RunsAJobOnce_AndRecordsItsFailure()
+        {
+            // With several workers Hangfire.SQLite gives each of them the job, and one that
+            // skips the email marks a failed send as succeeded.
+            _factory = new QueryTreeFactory(b => b.UseSetting(HostConfiguration.RunHangfireKey, "true"));
+            using var client = _factory.CreateClient();
+            var storage = _factory.Services.GetRequiredService<JobStorage>();
+            FailingJob.Runs = 0;
+
+            var id = new BackgroundJobClient(storage).Enqueue<FailingJob>(j => j.Run());
+
+            // The queue is polled every 15 seconds.
+            var monitoring = storage.GetMonitoringApi();
+            for (int i = 0; i < 120 && monitoring.JobDetails(id).History.All(h => h.StateName != "Failed"); i++)
+            {
+                await Task.Delay(500);
+            }
+            await Task.Delay(500); // any other worker would have run it by now
+
+            Assert.Equal(1, FailingJob.Runs);
+            Assert.Equal("Failed", monitoring.JobDetails(id).History.First().StateName);
+        }
+
         [Fact]
         public void HangfireServer_RunHangfireFalse_TurnsItOff()
         {

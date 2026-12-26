@@ -162,7 +162,7 @@ builder.Services.AddMemoryCache();
 // such as `dotnet ef`, which stops at Build()).
 if (HostConfiguration.RunHangfire(builder.Configuration))
 {
-    builder.Services.AddHangfireServer();
+    builder.Services.AddHangfireServer(options => HostConfiguration.ConfigureHangfireServer(options, builder.Configuration));
 }
 var app = builder.Build();
 

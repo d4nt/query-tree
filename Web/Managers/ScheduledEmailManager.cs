@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -89,8 +90,9 @@ namespace QueryTree.Managers
 				_emailSenderService.ClearDelivered(queryId);
 				throw;
 			}
-			catch
+			catch (Exception ex)
 			{
+				_logger.LogError(ex, "Scheduled report {QueryId} ({QueryName}) was not emailed: sending failed", queryId, queryName);
 				// A failed send must not suppress Hangfire's retry (it falls inside the window).
 				_emailSenderService.ClearDelivered(queryId);
 				throw;
@@ -127,7 +129,8 @@ namespace QueryTree.Managers
 
                 var message = new MimeKit.MimeMessage();
 
-                foreach (var email in recipients.Split(','))
+                // Saved as "a@x.com, b@x.com": MimeKit refuses an address with a space in front.
+                foreach (var email in recipients.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                     message.To.Add(new MailboxAddress("", email));
 
                 message.From.Add(new MailboxAddress("QueryTree", _config.GetValue<string>("Email:SenderAddress")));

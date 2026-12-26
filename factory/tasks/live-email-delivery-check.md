@@ -1,12 +1,14 @@
 ---
 title: Verify scheduled report email delivery against a real SMTP server
-status: todo
+status: in-progress
 priority: p3
 initiative: release
 phase: 5
 use_case: Schedule a report
 tags: [email]
+branch: task/live-email-delivery-check
 created: 2026-11-30
+updated: 2026-12-26
 ---
 
 ## Context
@@ -24,3 +26,4 @@ time) hasn't been checked.
 ## Notes
 
 - 2026-11-30: migrated from the old `factory/tasks.md` plan (Phase 1 deferred check).
+- 2026-12-26: started. No Docker in this environment, so a local SMTP server (aiosmtpd) stands in for MailHog.

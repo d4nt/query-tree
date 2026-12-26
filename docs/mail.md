@@ -28,6 +28,29 @@ pass it this way.
 
 To check it works, open any report, click **Schedule & email**, then **Send test email to me**.
 
+## Verified settings
+
+Checked on 2026-12-26 with a published build, reports from PostgreSQL and a local test SMTP server
+([aiosmtpd](https://aiosmtpd.aio-libs.org/)). In each mode the test email and a schedule fired by the
+background job server arrived, the schedule once for both of its recipients, with the text and HTML
+versions and the `.xlsx` attachment. The attachment had every row of the report.
+
+| Mode | `UseSSL` | `UseAuthentication` | Test port | Usual port |
+|---|---|---|---|---|
+| STARTTLS (TLS 1.3), signed in with `AUTH PLAIN` | `false` | `true` | 5587 | 587 |
+| TLS from the start (TLS 1.3), signed in with `AUTH PLAIN` | `true` | `true` | 5465 | 465 |
+| No encryption, no sign-in (like MailHog) | `false` | `false` | 5025 | 1025 |
+
+With the wrong password, or `UseSSL` the wrong way round for the port, the test email reports an error.
+A scheduled report with the wrong password is retried.
+
+**Not verified:** a real provider (Gmail, Microsoft 365, Amazon SES, …), delivery over the
+internet, the standard ports themselves, TLS 1.2 or older, and OAuth sign-in, which QueryTree doesn't support.
+
+**The mail server's certificate isn't checked.** QueryTree accepts any certificate, including an
+expired or self-signed one or one for another host name, so the connection is encrypted but the server's
+identity isn't proven. Use a mail server you reach over a network you trust.
+
 ## Templates
 
 The scheduled report and invitation emails are filled in from the `EmailTemplates` folder

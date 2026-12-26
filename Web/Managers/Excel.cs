@@ -176,6 +176,28 @@ namespace QueryTree.Managers
                BorderId = 0
             },
                3);
+         // Date only (built-in 14, shown in the reader's own date format)
+         stylesheet.GetFirstChild<DocumentFormat.OpenXml.Spreadsheet.CellFormats>().InsertAt<DocumentFormat.OpenXml.Spreadsheet.CellFormat>(
+            new DocumentFormat.OpenXml.Spreadsheet.CellFormat() {
+               ApplyNumberFormat = true,
+               FormatId = 0,
+               NumberFormatId = 14,
+               FontId = 0,
+               FillId = 0,
+               BorderId = 0
+            },
+               4);
+         // Time of day (built-in 21, h:mm:ss)
+         stylesheet.GetFirstChild<DocumentFormat.OpenXml.Spreadsheet.CellFormats>().InsertAt<DocumentFormat.OpenXml.Spreadsheet.CellFormat>(
+            new DocumentFormat.OpenXml.Spreadsheet.CellFormat() {
+               ApplyNumberFormat = true,
+               FormatId = 0,
+               NumberFormatId = 21,
+               FontId = 0,
+               FillId = 0,
+               BorderId = 0
+            },
+               5);
 
          stylesheet.Save();
 
@@ -303,7 +325,7 @@ namespace QueryTree.Managers
       /// <returns>True if succesful</returns>
       public static bool SetCellValue(DocumentFormat.OpenXml.Packaging.SpreadsheetDocument spreadsheet, DocumentFormat.OpenXml.Spreadsheet.Worksheet worksheet, uint columnIndex, uint rowIndex, System.DateTime datetimeValue, uint? styleIndex, bool save = true) {
           var columnValue = datetimeValue.ToOADate().ToString(CultureInfo.InvariantCulture);
-          return SetCellValue(spreadsheet, worksheet, columnIndex, rowIndex, DocumentFormat.OpenXml.Spreadsheet.CellValues.Date, columnValue, styleIndex, save);
+          return SetCellValue(spreadsheet, worksheet, columnIndex, rowIndex, DocumentFormat.OpenXml.Spreadsheet.CellValues.Number, columnValue, styleIndex, save);
       }
 
       /// <summary>
@@ -318,11 +340,8 @@ namespace QueryTree.Managers
       /// <param name="save">Save the worksheet</param>
       /// <returns>True if succesful</returns>
       public static bool SetCellValue(DocumentFormat.OpenXml.Packaging.SpreadsheetDocument spreadsheet, DocumentFormat.OpenXml.Spreadsheet.Worksheet worksheet, uint columnIndex, uint rowIndex, double doubleValue, uint? styleIndex, bool save = true) {
-#if EN_US_CULTURE
-         string columnValue = doubleValue.ToString();
-#else
-         string columnValue = doubleValue.ToString().Replace(",", ".");
-#endif
+         // The file format always uses a '.' decimal point, whatever the server's culture.
+         string columnValue = doubleValue.ToString("R", CultureInfo.InvariantCulture);
 
          return SetCellValue(spreadsheet, worksheet, columnIndex, rowIndex, DocumentFormat.OpenXml.Spreadsheet.CellValues.Number, columnValue, styleIndex, save);
       }

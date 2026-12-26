@@ -2,7 +2,7 @@
 title: "Write decimals, big integers and dates as real Excel cells"
 status: done
 branch: task/excel-export-cell-types
-pr: PRNUM
+pr: 101
 priority: p2
 initiative: release
 phase: 5
@@ -28,4 +28,4 @@ can't sum or sort them, and the date's format depends on the server's culture. F
 ## Notes
 
 - 2026-12-26: created.
-- 2026-12-26: done on PR #PRNUM (takes effect on merge). `ConvertManager.WriteCell` types every cell (numbers, `DateTime`/`DateTimeOffset`/`DateOnly`, `TimeOnly`/`TimeSpan` under a day, booleans); dates are number cells with date styles (the old `t="d"` serial was wrong), doubles are written invariant. `ApiTests/ExcelExportTests.cs` reads the workbook back, including under de-DE/tr-TR/fr-FR.
+- 2026-12-26: done on PR #101 (takes effect on merge). `ConvertManager.WriteCell` types every cell (numbers, `DateTime`/`DateTimeOffset`/`DateOnly`, `TimeOnly`/`TimeSpan` under a day, booleans); dates are number cells with date styles (the old `t="d"` serial was wrong), doubles are written invariant. `ApiTests/ExcelExportTests.cs` reads the workbook back, including under de-DE/tr-TR/fr-FR.

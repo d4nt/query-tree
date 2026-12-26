@@ -112,6 +112,8 @@ factory/               # Software factory: tasks/, decisions/, scripts/ (see fac
 docs/                  # Guides (index: docs/readme.md): reports, builder (advanced.md), autojoin,
                        #   snowflake, scheduling, sharing, teams, mail, customizing, docker, upgrading, password-manager, security,
                        #   dev, api; screenshots in docs/images/
+THIRD-PARTY-NOTICES.md # Every shipped package, its licence and attribution; published with LICENSE, COPYING and
+                       #   licenses/<package>/ in each build. Update it with the dependencies (docs/dev.md)
 SECURITY.md            # How to report a vulnerability privately (supported versions, scope)
 Dockerfile             # Multi-stage build: node:26-alpine (SPA) -> dotnet/sdk:10.0 -> dotnet/aspnet:10.0;
                        #   runs as non-root uid 1654, data volume /var/lib/querytree, HEALTHCHECK.

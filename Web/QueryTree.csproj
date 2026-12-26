@@ -66,5 +66,22 @@
     <!-- Scheduled report and invitation emails are built from these; they are read at runtime from
          <app root>/EmailTemplates, so they must ship in the build and publish output. -->
     <Content Include="EmailTemplates\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Licence and attribution files every distributed build (release zip, Docker image) must carry. -->
+    <Content Include="..\LICENSE;..\COPYING;..\THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Publish the licence and notice files that the shipped NuGet packages carry as licenses/<package>/,
+       which THIRD-PARTY-NOTICES.md refers to (e.g. MySql.Data's GPL text and FOSS exception).
+       Hangfire's LICENSE_* files are its commercial terms, which QueryTree doesn't use. -->
+  <Target Name="PublishPackageLicences" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_ShippedPackageFile Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+      <_ShippedPackage Include="%(_ShippedPackageFile.NuGetPackageId)" Version="%(_ShippedPackageFile.NuGetPackageVersion)" />
+      <_ShippedPackage Update="@(_ShippedPackage)" Folder="$(NuGetPackageRoot)$([System.String]::Copy('%(Identity)').ToLowerInvariant())/$([System.String]::Copy('%(Version)').ToLowerInvariant())/" />
+    </ItemGroup>
+    <ItemGroup>
+      <_PackageLicence Include="%(_ShippedPackage.Folder)LICENSE*;%(_ShippedPackage.Folder)COPYING*;%(_ShippedPackage.Folder)NOTICE*;%(_ShippedPackage.Folder)THIRD-PARTY-NOTICES*"
+                       Exclude="%(_ShippedPackage.Folder)LICENSE_*" PackageId="%(_ShippedPackage.Identity)" />
+      <ResolvedFileToPublish Include="@(_PackageLicence)" RelativePath="licenses/%(_PackageLicence.PackageId)/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

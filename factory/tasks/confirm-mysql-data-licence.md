@@ -1,26 +1,41 @@
 ---
-title: "Confirm MySql.Data licence is compatible with LGPLv3 distribution"
+title: "Decide whether MySql.Data can ship in the same build as Microsoft's proprietary SNI DLLs"
 status: todo
 priority: p3
 initiative: release
+tags: [legal]
 created: 2026-12-25
+updated: 2026-12-26
 ---
 
 ## Context
 
-MySql.Data 26.10 (Oracle) is `GPL-2.0-only WITH Universal-FOSS-exception-1.0`. GPL-2.0-only is
-not compatible with LGPL-3.0 on its own; the FOSS exception permits combining with software under
-the licences it lists. The exception's list of licences couldn't be fetched in the audit run (spdx.org
-blocked), so whether LGPL-3.0 is on it is unconfirmed. If it isn't, the options are the MIT-licensed
-MySqlConnector (see `factory/decisions/keep-mysql-data.md`) or a decision to accept the risk. Found by
-`license-compliance`.
+Found by `license-compliance`, which settled the first question: Oracle's Universal FOSS Exception
+covers QueryTree itself. LGPL-3.0 is OSI-approved and FSF-free, the complete source is public, and
+only the driver's interfaces are used (`THIRD-PARTY-NOTICES.md`, *Packages with special terms*).
+
+What is left: the exception grants nothing "for use or distribution of the Software in conjunction
+with software other than Other FOSS". Every build also contains
+`Microsoft.Data.SqlClient.SNI.runtime`, three native Windows DLLs under the proprietary Microsoft
+Software License Terms. MySql.Data and those DLLs never call each other, so shipping both may be
+"mere aggregation" under GPL v2 section 2, but both are loaded by the same application on Windows.
+This is a legal judgement for the maintainer, not something the code can settle.
+
+Options:
+
+- Accept it as aggregation and record why.
+- Leave the SNI DLLs out of builds. Linux and macOS don't use them, so the Docker image loses nothing.
+  On Windows, SqlClient would need its managed networking switch
+  (`Switch.Microsoft.Data.SqlClient.UseManagedNetworkingOnWindows`), to be tested with Windows authentication.
+- Replace MySql.Data with the MIT-licensed MySqlConnector (supersedes `keep-mysql-data`).
 
 ## Acceptance criteria
 
-- [ ] Read the Universal FOSS Exception text and record whether LGPL-3.0 is covered
-- [ ] If not covered: open a decision on switching to MySqlConnector (supersedes `keep-mysql-data`)
-- [ ] `THIRD-PARTY-NOTICES.md` (Open point) updated with the outcome
+- [ ] The maintainer's choice is recorded as a decision in `factory/decisions/` (superseding `keep-mysql-data` if the driver changes)
+- [ ] `THIRD-PARTY-NOTICES.md` and `docs/dev.md` (*Dependency licences*) state the outcome
+- [ ] If the choice needs a code or build change: a task for it exists
 
 ## Notes
 
-- 2026-12-25: created.
+- 2026-12-25: created, to find out whether the FOSS exception covers LGPL-3.0.
+- 2026-12-26: that is answered (it does; done in `license-compliance`, PR #97). Rewritten to the remaining question.

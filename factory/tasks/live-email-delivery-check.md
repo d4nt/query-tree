@@ -7,6 +7,7 @@ phase: 5
 use_case: Schedule a report
 tags: [email]
 branch: task/live-email-delivery-check
+pr: 100
 created: 2026-11-30
 updated: 2026-12-26
 ---

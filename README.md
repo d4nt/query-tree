@@ -154,6 +154,6 @@ QueryTree is distributed in the hope that it will be useful, but WITHOUT ANY WAR
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
 Lesser General Public License for more details.
 
-Third-party packages keep their own licenses. The Snowflake driver,
+Third-party packages keep their own licenses (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). The Snowflake driver,
 [Snowflake.Data](https://github.com/snowflakedb/snowflake-connector-net), is licensed under
 Apache-2.0, which allows it to be distributed with QueryTree.

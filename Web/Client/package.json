@@ -1,6 +1,7 @@
 {
   "name": "querytree-client",
   "private": true,
+  "license": "LGPL-3.0-or-later",
   "version": "4.0.0",
   "type": "module",
   "scripts": {

@@ -331,6 +331,39 @@ GitHub Actions (`.github/workflows/ci.yml`):
 
 Tag releases: see *Releasing* below.
 
+## Dependency licences
+
+QueryTree is LGPL-3.0-or-later. [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) lists every
+third-party package it ships, with copyright lines and licence texts. `dotnet publish` puts it,
+`LICENSE` and `COPYING` in the root of the output (so also in the release zip and the Docker image)
+and copies the licence and notice files that the shipped NuGet packages carry to
+`licenses/<package>/` (`PublishPackageLicences` in `Web/QueryTree.csproj`).
+
+When you add, remove or upgrade a package, check the whole resolved graph, not only the direct references:
+
+- **NuGet:** publish the app; every `package` in `dist/QueryTree.deps.json` with a `runtime`, `native`,
+  `runtimeTargets` or `resources` entry is shipped. Read `<license>` in its nuspec
+  (`https://api.nuget.org/v3-flatcontainer/<id>/<version>/<id>.nuspec`). If that names a file or a URL,
+  read the file: the package may not be open source.
+- **npm:** every entry in `Web/Client/package-lock.json` without `dev` or `devOptional`; its `license` is there too.
+
+Then update the tables, and the notices and licence texts if a new licence or `NOTICE` file comes in
+(packages without a licence file have it in their repository).
+
+GPL-only, AGPL, SSPL and proprietary licences are not acceptable. There are two reasoned exceptions:
+
+- **Microsoft.Data.SqlClient.SNI.runtime** (Microsoft Software License Terms, proprietary) comes with
+  `Microsoft.Data.SqlClient`, Microsoft's SQL Server driver, which uses it by default on
+  Windows. Its terms allow the unmodified DLLs to be distributed as part of an application. They are
+  separate files, called only by Microsoft's driver, and QueryTree's LGPL doesn't apply to them. Ship
+  them unmodified, together with their licence.
+- **MySql.Data** (GPL-2.0-only with the Universal FOSS Exception) may be used and distributed with
+  software under any OSI-approved or FSF-free licence with complete source, as long as only
+  interfaces are copied between the two. So call its public API only, and never copy its code into QueryTree.
+
+Whether the MySql.Data exception still holds in a build that also contains the SNI DLLs, which aren't
+FOSS, is open: `factory/tasks/confirm-mysql-data-licence.md`.
+
 ## Releasing
 
 `.github/workflows/release.yml` runs when a `v*` tag is pushed (`git tag v1.2.3 && git push origin v1.2.3`; a

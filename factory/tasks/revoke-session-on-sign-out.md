@@ -4,7 +4,9 @@ status: todo
 priority: p3
 initiative: release
 phase: 5
+decisions: [sign-out-session-revocation]
 created: 2026-12-04
+updated: 2026-12-27
 ---
 
 ## Context
@@ -27,3 +29,4 @@ add a "sign out everywhere" action on the account page, or keep server-side sess
 ## Notes
 
 - 2026-12-04: created from the `security-identity-and-secrets` review.
+- 2026-12-27: behaviour isn't obvious, so recorded `sign-out-session-revocation` (options and recommendation); the task waits for it.

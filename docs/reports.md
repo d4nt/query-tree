@@ -72,7 +72,9 @@ From the report page you can:
 
 - **Edit report**: opens the wizard or the builder, whichever the report was made with.
 - **Schedule & email**: see [Scheduling reports](scheduling.md).
-- **Export Excel**: downloads all the results as an `.xlsx` file.
+- **Export Excel**: downloads all the results as an `.xlsx` file. Numbers, dates and times are real
+  Excel values you can sort and sum. Exceptions, kept as text: numbers with more than 15 digits before the
+  decimal point, and dates before 1 March 1900. Date-times that carry a time zone offset are shown in UTC.
 - **Run now**: runs the report again.
 - **⋯ → Delete report**: deletes the report and its email schedule, for everyone.
 

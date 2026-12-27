@@ -370,8 +370,9 @@ namespace QueryTree.Managers
       /// <param name="worksheet">Worksheet to use</param>
       /// <param name="columnIndex">Index of the column</param>
       /// <param name="width">Width to set</param>
+      /// <param name="save">Save the worksheet</param>
       /// <returns>True if succesful</returns>
-      public static bool SetColumnWidth(DocumentFormat.OpenXml.Spreadsheet.Worksheet worksheet, int columnIndex, int width) {
+      public static bool SetColumnWidth(DocumentFormat.OpenXml.Spreadsheet.Worksheet worksheet, int columnIndex, int width, bool save = true) {
          DocumentFormat.OpenXml.Spreadsheet.Columns columns;
          DocumentFormat.OpenXml.Spreadsheet.Column column;
 
@@ -382,13 +383,15 @@ namespace QueryTree.Managers
          }
          // Get the column
          column = columns.Elements<DocumentFormat.OpenXml.Spreadsheet.Column>().Where(item => item.Min == columnIndex).FirstOrDefault();
-         if (columns == null) {
+         if (column == null) {
             return false;
          }
          column.Width = width;
          column.CustomWidth = true;
 
-         worksheet.Save();
+         if (save) {
+            worksheet.Save();
+         }
 
          return true;
       }

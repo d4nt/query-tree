@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -41,6 +42,8 @@ namespace QueryTree.Managers
 
             row++;
 
+            var widths = new SortedDictionary<uint, int>();
+
             foreach (var rowData in data.Rows)
             {
                 col = 1;
@@ -49,6 +52,9 @@ namespace QueryTree.Managers
                     if (cellData != null)
                     {
                         WriteCell(spreadsheet, worksheet, col, row, cellData);
+
+                        var width = MinimumWidth(cellData);
+                        if (width > widths.GetValueOrDefault(col)) widths[col] = width;
                     }
 
                     col++;
@@ -57,71 +63,98 @@ namespace QueryTree.Managers
                 row++;
             }
 
+            foreach (var (column, width) in widths)
+            {
+                Excel.SetColumnWidth(worksheet, (int)column, width, false);
+            }
+
+            // The only save: saving after each cell would write the whole sheet out every time.
             worksheet.Save();
         }
 
-        // Excel keeps 15 significant digits; a number with more would silently lose its tail.
-        private const int MaxExactDigits = 15;
+        // Excel keeps 15 significant digits: a longer whole number (an id, say) would silently change.
+        private const int MaxIntegerDigits = 15;
+
+        // Excel's first reliable date. Its calendar has a 29 February 1900 that never was, so the serials
+        // before this are a day out, and it can't show dates before 1900 at all.
+        private static readonly DateTime FirstExcelDate = new(1900, 3, 1);
 
         // Style indexes from Excel.AddBasicStyles
         private const uint DateTimeStyle = 1, DateStyle = 4, TimeStyle = 5;
+
+        // Column widths in characters. Excel shows ##### for a date that doesn't fit its column.
+        private const int DateTimeWidth = 20, DateWidth = 12;
+
+        private static int MinimumWidth(object value) => value switch
+        {
+            DateTime or DateTimeOffset => DateTimeWidth,
+            DateOnly => DateWidth,
+            _ => 0
+        };
 
         private static void WriteCell(SpreadsheetDocument spreadsheet, Worksheet worksheet, uint col, uint row, object value)
         {
             switch (value)
             {
                 case DateTime dt:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, dt, DateTimeStyle, true);
+                    WriteDate(dt, DateTimeStyle, "yyyy-MM-ddTHH:mm:ss.FFFFFFF");
                     break;
                 case DateTimeOffset dto:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, dto.DateTime, DateTimeStyle, true);
+                    // A cell has no offset, so every row is written in UTC: the same moment is the same
+                    // value and the column sorts by time.
+                    WriteDate(dto.UtcDateTime, DateTimeStyle, "yyyy-MM-ddTHH:mm:ss.FFFFFFFZ");
                     break;
                 case DateOnly d:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, d.ToDateTime(TimeOnly.MinValue), DateStyle, true);
+                    WriteDate(d.ToDateTime(TimeOnly.MinValue), DateStyle, "yyyy-MM-dd");
                     break;
                 case TimeOnly t:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, t.ToTimeSpan().TotalDays, TimeStyle, true);
+                    WriteNumber(t.ToTimeSpan().TotalDays, TimeStyle);
                     break;
                 case TimeSpan ts when ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1):
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, ts.TotalDays, TimeStyle, true);
+                    WriteNumber(ts.TotalDays, TimeStyle);
                     break;
                 case bool b:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, b, null, true);
+                    Excel.SetCellValue(spreadsheet, worksheet, col, row, b, null, false);
                     break;
-                case sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
-                    var text = Convert.ToString(value, CultureInfo.InvariantCulture);
-                    if (value is float or double && !double.IsFinite(Convert.ToDouble(value)))
-                    {
-                        Excel.SetCellValue(spreadsheet, worksheet, col, row, text, false, false);
-                    }
-                    else if (value is double or float || SignificantDigits(text) <= MaxExactDigits)
-                    {
-                        Excel.SetCellValue(spreadsheet, worksheet, col, row, Convert.ToDouble(value, CultureInfo.InvariantCulture), null, true);
-                    }
-                    else
-                    {
-                        // A big integer or high-precision decimal stays exact, as text.
-                        Excel.SetCellValue(spreadsheet, worksheet, col, row, text, false, false);
-                    }
+                case double d when double.IsFinite(d):
+                    WriteNumber(d, null);
+                    break;
+                case float f when float.IsFinite(f):
+                    // Through its shortest text: widening 1.1f directly gives 1.100000023841858.
+                    WriteNumber(double.Parse(Text(f), CultureInfo.InvariantCulture), null);
+                    break;
+                case sbyte or byte or short or ushort or int or uint or long or ulong or decimal
+                    when IntegerDigits(Text(value)) <= MaxIntegerDigits:
+                    // Decimals past 15 digits (an average, say) are rounded, so the column stays numeric.
+                    WriteNumber(double.Parse(Text(value), CultureInfo.InvariantCulture), null);
                     break;
                 default:
-                    Excel.SetCellValue(spreadsheet, worksheet, col, row, Convert.ToString(value, CultureInfo.InvariantCulture), false, false);
+                    WriteText(Text(value));
                     break;
+            }
+
+            void WriteNumber(double number, uint? style) =>
+                Excel.SetCellValue(spreadsheet, worksheet, col, row, number, style, false);
+
+            void WriteText(string text) =>
+                Excel.SetCellValue(spreadsheet, worksheet, col, row, text, false, false);
+
+            void WriteDate(DateTime date, uint style, string isoFormat)
+            {
+                if (date >= FirstExcelDate)
+                {
+                    Excel.SetCellValue(spreadsheet, worksheet, col, row, date, style, false);
+                }
+                else
+                {
+                    WriteText(date.ToString(isoFormat, CultureInfo.InvariantCulture));
+                }
             }
         }
 
-        private static int SignificantDigits(string text)
-        {
-            var digits = text.Where(char.IsDigit).ToArray();
-            var start = 0;
-            while (start < digits.Length - 1 && digits[start] == '0') start++;
-            var end = digits.Length;
-            if (text.Contains('.'))
-            {
-                while (end > start + 1 && digits[end - 1] == '0') end--;
-            }
-            return end - start;
-        }
+        private static string Text(object value) => Convert.ToString(value, CultureInfo.InvariantCulture);
+
+        private static int IntegerDigits(string number) => number.TrimStart('-').Split('.')[0].Length;
 
         public byte[] ToExcel(QueryResponse data)
         {

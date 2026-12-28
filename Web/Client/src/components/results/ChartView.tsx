@@ -14,7 +14,7 @@ import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } f
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsCoreOption } from 'echarts/core';
 import type { ChartSpec } from '../../lib/graph';
-import { scatterSeries, toNumber } from '../../lib/chartData';
+import { pieTooltipHtml, scatterSeries, toNumber } from '../../lib/chartData';
 import type { GridData } from './ResultsGrid';
 import { formatCell, formatNumber } from '../../lib/util';
 
@@ -157,8 +157,7 @@ function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridD
           ...tooltipBase,
           trigger: 'item',
           valueFormatter: (v: unknown) => formatNumber(Number(v)),
-          formatter: (p: { name: string; value: number; percent: number; marker: string }) =>
-            `${p.marker}${p.name}<br/><b>${formatNumber(p.value)}</b> · ${p.percent}%`,
+          formatter: (p: { name: string; value: number; percent: number; marker: string }) => pieTooltipHtml(p, formatNumber),
         },
         // Legend sits beside the ring (not pinned to the far edge of a wide card).
         legend: { type: 'scroll', orient: 'vertical', left: '58%', top: 'middle', icon: 'circle', itemWidth: 9, itemHeight: 9, textStyle: { color: INK.text2, fontSize: 12 } },

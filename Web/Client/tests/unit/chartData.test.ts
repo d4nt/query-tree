@@ -1,7 +1,7 @@
 // Unit tests for turning results into scatter series (src/lib/chartData.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scatterSeries } from '../../src/lib/chartData.ts';
+import { escapeHtml, pieTooltipHtml, scatterSeries } from '../../src/lib/chartData.ts';
 import type { CellValue } from '../../src/lib/types.ts';
 
 const data = (columns: string[], rows: CellValue[][]) => ({ columns, columnTypes: columns.map((c) => (c === 'region' ? 'varchar' : 'int')), rows });
@@ -30,4 +30,13 @@ test('categories beyond the palette share "Other", keeping the most common ones'
   const { series, points } = scatterSeries(data(['x', 'y', 'region'], rows), 2, 4);
   assert.deepEqual(series.map((s) => [s.name, s.other, s.points.length]), [['b', false, 2], ['c', false, 2], ['d', false, 2], ['Other', true, 2]]);
   assert.equal(points, rows.length);
+});
+
+test('pie tooltip escapes the slice name from the database', () => {
+  const html = pieTooltipHtml({ name: '<img src=x onerror=alert(1)>', value: 1234, percent: 12.5, marker: '<span>•</span>' }, String);
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(html.startsWith('<span>•</span>'));
+  assert.ok(html.includes('<b>1234</b> · 12.5%'));
+  assert.equal(escapeHtml(`a&b"c'd`), 'a&amp;b&quot;c&#39;d');
 });

@@ -9,6 +9,16 @@ export function toNumber(v: unknown): number | null {
   return null;
 }
 
+/** Escapes text from a database before it goes into tooltip HTML (ECharts renders formatter output as HTML). */
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** Tooltip HTML for a pie slice; `marker` is ECharts' own (trusted) colour dot, `name` comes from the database. */
+export function pieTooltipHtml(p: { name: string; value: number; percent: number; marker: string }, formatValue: (n: number) => string): string {
+  return `${p.marker}${escapeHtml(String(p.name))}<br/><b>${formatValue(p.value)}</b> · ${p.percent}%`;
+}
+
 export interface ScatterSeries {
   /** Legend text. */
   name: string;

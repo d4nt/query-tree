@@ -1,6 +1,7 @@
 ---
 title: "Escape the pie chart tooltip text in ChartView"
-status: todo
+status: in-progress
+branch: task/escape-the-pie-chart-tooltip-text-in-chartview
 priority: p2
 initiative: release
 phase: 6

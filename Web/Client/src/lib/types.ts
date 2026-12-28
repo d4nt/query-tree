@@ -265,7 +265,9 @@ export type NodeType =
   | 'Append'
   | 'Bar Chart'
   | 'Line Chart'
-  | 'Pie Chart';
+  | 'Pie Chart'
+  | 'Area Chart'
+  | 'Scatter Chart';
 
 export interface NodeDef {
   Id: string;
@@ -314,6 +316,10 @@ export interface NodeDef {
   HorizontalAxis?: string;
   Values1?: string;
   DataSeriesColumnIndexes?: number[];
+  /** Area chart: stack the series on each other (else they overlap). Drawing only: ignored by the Engine. */
+  Stacked?: boolean;
+  /** Scatter chart: the input column whose values colour the points (null = none); returned last. */
+  ColorColumnIndex?: number | null;
 }
 
 export interface QueryDefinition {

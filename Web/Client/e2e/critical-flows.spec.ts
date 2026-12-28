@@ -180,6 +180,67 @@ test('build a chart report in the visual node builder', async ({ page }) => {
   await expect(page.locator('.chart-wrap canvas')).toBeVisible();
 });
 
+test('area and scatter charts in the visual node builder', async ({ page }) => {
+  await signIn(page);
+  const settings = page.getByRole('complementary', { name: 'Node settings' });
+  const preview = page.getByRole('region', { name: 'Preview results' });
+  const saveAs = async (name: string) => {
+    await page.getByRole('button', { name: 'Save report' }).click();
+    const save = page.getByRole('dialog', { name: 'Save report' });
+    await save.getByLabel('Report name').fill(name);
+    await save.getByRole('button', { name: 'Save & view report' }).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(page.locator('.chart-wrap canvas')).toBeVisible();
+  };
+
+  // Area: two calculations per month, stacked by default, then overlapping.
+  await page.goto(connectionUrl);
+  await page.getByRole('link', { name: /Visual node builder/ }).click();
+  await page.getByLabel('Start from table').selectOption('orders');
+  await page.getByRole('button', { name: 'Summarise', exact: true }).click();
+  await page.getByRole('button', { name: 'Add grouping' }).click();
+  await page.getByLabel('Group column 1', { exact: true }).selectOption({ label: 'order_date' });
+  await page.getByLabel('Group by 1 as', { exact: true }).selectOption({ label: 'month' });
+  await page.getByLabel('Calculation 1', { exact: true }).selectOption({ label: 'Average' });
+  await page.getByLabel('Column for calculation 1', { exact: true }).selectOption({ label: 'total_amount' });
+  await page.getByRole('button', { name: 'Add calculation' }).click();
+  await page.getByLabel('Calculation 2', { exact: true }).selectOption({ label: 'Maximum' });
+  await page.getByLabel('Column for calculation 2', { exact: true }).selectOption({ label: 'total_amount' });
+  await page.getByRole('button', { name: 'Area chart', exact: true }).click();
+  await page.getByLabel('Horizontal axis', { exact: true }).selectOption('order_date Month');
+  await page.getByRole('checkbox', { name: 'Average total_amount' }).check();
+  await page.getByRole('checkbox', { name: 'Maximum total_amount' }).check();
+  await settings.getByRole('button', { name: 'Preview' }).click();
+  await expect(preview.getByRole('img', { name: /^Stacked area chart of Average total_amount, Maximum total_amount by order_date Month/ })).toBeVisible();
+  await page.getByLabel('Several values', { exact: true }).selectOption('overlapping');
+  await saveAs('Order sizes');
+  await expect(page.getByRole('img', { name: /^Area chart of Average total_amount, Maximum total_amount by order_date Month \(\d+ points\)$/ })).toBeVisible();
+
+  // Scatter: units sold against price, one point per product, coloured by category.
+  await page.goto(connectionUrl);
+  await page.getByRole('link', { name: /Visual node builder/ }).click();
+  await page.getByLabel('Start from table').selectOption('order_items');
+  await page.getByRole('button', { name: /products · many : 1/ }).click();
+  await page.getByRole('button', { name: 'Summarise', exact: true }).click();
+  for (const [i, column] of ['name', 'category', 'unit_price'].entries()) {
+    await page.getByRole('button', { name: 'Add grouping' }).click();
+    await page.getByLabel(`Group column ${i + 1}`, { exact: true }).selectOption({ label: column });
+  }
+  await page.getByLabel('Calculation 1', { exact: true }).selectOption({ label: 'Total (sum)' });
+  await page.getByLabel('Column for calculation 1', { exact: true }).selectOption({ label: 'quantity' });
+  await page.getByRole('button', { name: 'Scatter chart', exact: true }).click();
+  // Only numeric columns can be the axis.
+  await expect(page.getByLabel('Horizontal axis', { exact: true }).getByRole('option', { name: 'category' })).toHaveCount(0);
+  await page.getByLabel('Horizontal axis', { exact: true }).selectOption('unit_price');
+  await page.getByRole('checkbox', { name: 'Total quantity' }).check();
+  await page.getByLabel('Colour points by', { exact: true }).selectOption({ label: 'category' });
+  const scatter = 'Scatter chart of Total quantity against unit_price, coloured by category (8 points)';
+  await settings.getByRole('button', { name: 'Preview' }).click();
+  await expect(preview.getByRole('img', { name: scatter })).toBeVisible();
+  await saveAs('Price and units sold');
+  await expect(page.getByRole('img', { name: scatter })).toBeVisible();
+});
+
 test('a median in the visual node builder is the middle value of each group', async ({ page }) => {
   await signIn(page);
   await page.goto(connectionUrl);

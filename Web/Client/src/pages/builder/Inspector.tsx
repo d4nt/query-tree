@@ -58,6 +58,8 @@ const HEADINGS: Record<string, { title: string; help: string }> = {
   'Bar Chart': { title: 'Chart', help: 'One bar per row; the axis column labels the bars.' },
   'Line Chart': { title: 'Chart', help: 'Values are plotted in order of the axis column.' },
   'Pie Chart': { title: 'Chart', help: 'Each row is a slice sized by the value column.' },
+  'Area Chart': { title: 'Chart', help: 'Values are plotted in order of the axis column, filled down to the axis.' },
+  'Scatter Chart': { title: 'Chart', help: 'One point per row, placed by its numbers.' },
 };
 
 export function Inspector(props: InspectorProps) {
@@ -608,17 +610,20 @@ function ChartSettings({ node, columns, onChange }: InspectorProps) {
   if (input.length === 0) return <NeedsInput />;
   const series = seriesIndexes(node, input);
   const single = node.Type === 'Pie Chart';
+  const scatter = node.Type === 'Scatter Chart';
   return (
     <>
       <Field label={single ? 'Slice labels' : 'Horizontal axis'}>
         {(id) => (
           <Select id={id} value={node.HorizontalAxis ?? ''} onChange={(e) => onChange({ HorizontalAxis: e.target.value })}>
             <option value="">Choose a column…</option>
-            {input.map((c, i) => (
-              <option key={i} value={c.name}>
-                {c.name}
-              </option>
-            ))}
+            {input.map((c, i) =>
+              !scatter || isNumericType(c.type) || c.name === node.HorizontalAxis ? (
+                <option key={i} value={c.name}>
+                  {c.name}
+                </option>
+              ) : null
+            )}
           </Select>
         )}
       </Field>
@@ -646,6 +651,21 @@ function ChartSettings({ node, columns, onChange }: InspectorProps) {
         </div>
         {!input.some((c) => isNumericType(c.type)) && <span className="hint">No numeric columns reach this chart — add a Summarise node before it.</span>}
       </div>
+      {node.Type === 'Area Chart' && (
+        <Field label="Several values" hint={node.Stacked ? 'Areas add up to a total: use it for parts of a whole.' : 'Each area starts at zero, so they can be compared.'}>
+          {(id) => (
+            <Select id={id} value={node.Stacked ? 'stacked' : 'overlapping'} onChange={(e) => onChange({ Stacked: e.target.value === 'stacked' })}>
+              <option value="stacked">Stacked</option>
+              <option value="overlapping">Overlapping</option>
+            </Select>
+          )}
+        </Field>
+      )}
+      {scatter && (
+        <Field label="Colour points by" hint="Optional: a column of categories, such as a status or region.">
+          {(id) => <ColumnSelect id={id} columns={input} value={node.ColorColumnIndex} placeholder="None" onChange={(v) => onChange({ ColorColumnIndex: v })} />}
+        </Field>
+      )}
     </>
   );
 }

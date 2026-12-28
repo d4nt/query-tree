@@ -78,6 +78,8 @@ Web/                   # The ASP.NET Core web app ("QueryTree" project)
     src/lib/graph.ts   # client model of the Engine node JSON (column flow, validation,
                        #   multi-condition filters <-> engine filter chains, pure graph
                        #   edits: connect/disconnect/removeNode/insertRelated, AGG/GROUP_BY codes)
+    src/lib/chartData.ts # results rows -> scatter chart series (colour categories, "Other"), drawn by
+                       #   components/results/ChartView.tsx
     src/lib/connectionForm.ts # connection form state, validation and request body (all types,
                        #   Snowflake account fields + password / key pair sign-in)
     src/lib/queries.ts # TanStack Query keys (qk), shared query hooks, cache updates after

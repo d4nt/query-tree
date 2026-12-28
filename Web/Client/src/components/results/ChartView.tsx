@@ -1,7 +1,7 @@
-// Renders a chart node's results (Bar / Line / Pie) with Apache ECharts.
+// Renders a chart node's results (Bar / Line / Area / Scatter / Pie) with Apache ECharts.
 //
 // The Engine returns the chart's horizontal axis as the first column and each data series
-// as a following column. The results table is always shown alongside, so the chart never
+// as a following column (a scatter chart's colour column comes last). The results table is always shown alongside, so the chart never
 // carries the data alone (it is also the accessible table view).
 //
 // Styling follows the dataviz guidance used for this app: validated categorical palette in
@@ -9,15 +9,16 @@
 // gaps), recessive grid/axes, a legend only for 2+ series, and hover tooltips everywhere.
 import { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsCoreOption } from 'echarts/core';
-import type { NodeType } from '../../lib/types';
+import type { ChartSpec } from '../../lib/graph';
+import { scatterSeries, toNumber } from '../../lib/chartData';
 import type { GridData } from './ResultsGrid';
 import { formatCell, formatNumber } from '../../lib/util';
 
-echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
 
 // Validated categorical palette (dataviz reference instance, light mode), fixed order.
 const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -27,14 +28,12 @@ const FONT = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans
 
 /** More categories than this get a scrollable window instead of cramming every bar in. */
 const MAX_VISIBLE_CATEGORIES = 24;
+/** More scatter points than this are drawn smaller and see-through, so dense areas show. */
+const MAX_SOLID_POINTS = 300;
+/** A second cue beside colour for telling scatter series apart. */
+const POINT_SHAPES = ['circle', 'triangle', 'diamond', 'rect'];
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-
-function toNumber(v: unknown): number | null {
-  if (typeof v === 'number') return v;
-  if (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))) return Number(v);
-  return null;
-}
 
 function truncate(s: string, n: number) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
@@ -49,7 +48,85 @@ const tooltipBase = {
   extraCssText: 'border-radius:8px;box-shadow:0 4px 12px rgba(16,24,40,.08);',
 };
 
-function buildChartOption(type: NodeType, data: GridData): { option: EChartsCoreOption; label: string } | null {
+const legendBase = { top: 4, left: 0, itemWidth: 12, itemHeight: 8, itemGap: 16, textStyle: { color: INK.text2, fontSize: 12 } };
+
+/** Tick labels for a numeric axis that needn't start at zero: compact only while ticks stay distinct (not years or ids). */
+function tickFormatter(values: number[]): (v: number) => string {
+  const min = values.reduce((a, b) => Math.min(a, b), Infinity);
+  const max = values.reduce((a, b) => Math.max(a, b), -Infinity);
+  const size = Math.max(Math.abs(min), Math.abs(max));
+  if (size < 10_000) return String;
+  return max - min < size / 5 ? formatNumber : (v) => compact.format(v);
+}
+
+function buildScatterOption(data: GridData, colorColumn: number | null): BuiltChart {
+  // A saved colour column that no longer reaches the chart isn't in the results.
+  const color = colorColumn != null && colorColumn === data.columns.length - 1 ? colorColumn : null;
+  const axis = data.columns[0];
+  const names = data.columns.slice(1, color ?? undefined).slice(0, SERIES_COLORS.length);
+  if (!axis || names.length === 0 || data.rows.length === 0) return null;
+
+  const { series, points } = scatterSeries(data, color, SERIES_COLORS.length);
+  if (points === 0) return { empty: `No row has a number in both ${axis} and a value column.` };
+
+  const dense = points > MAX_SOLID_POINTS;
+  const legend = series.length >= 2 || color != null;
+  const yName = names.length === 1 ? names[0] : undefined;
+  const axisStyle = (name: string | undefined, values: number[]) => ({
+    type: 'value',
+    scale: true,
+    name,
+    nameLocation: 'middle',
+    nameTextStyle: { color: INK.text2, fontSize: 12 },
+    splitLine: { lineStyle: { color: INK.grid } },
+    axisLabel: { color: INK.text3, fontSize: 11.5, hideOverlap: true, formatter: tickFormatter(values) },
+  });
+  const all = series.flatMap((s) => s.points);
+
+  return {
+    label: `Scatter chart of ${names.join(', ')} against ${axis}${color != null ? `, coloured by ${data.columns[color]}` : ''} (${points} points)`,
+    option: {
+      textStyle: { fontFamily: FONT },
+      animationDuration: 450,
+      grid: { left: 8, right: 16, top: legend ? 40 : 16, bottom: 8, outerBoundsMode: 'same', outerBoundsContain: 'all' },
+      legend: legend ? { ...legendBase, type: 'scroll', right: 0, itemHeight: 10 } : undefined,
+      tooltip: {
+        ...tooltipBase,
+        trigger: 'item',
+        formatter: (p: { seriesIndex: number; value: [number, number]; marker: string }) => {
+          const s = series[p.seriesIndex];
+          const esc = echarts.format.encodeHTML;
+          const head = color != null ? `${p.marker}${esc(s.category ?? '')}<br/>` : p.marker;
+          return `${head}${esc(names[s.value])}: <b>${formatNumber(p.value[1])}</b><br/>${esc(axis)}: <b>${formatNumber(p.value[0])}</b>`;
+        },
+      },
+      xAxis: { ...axisStyle(axis, all.map((p) => p[0])), nameGap: 26, axisLine: { show: true, onZero: false, lineStyle: { color: INK.axis } }, axisTick: { show: false } },
+      yAxis: { ...axisStyle(yName, all.map((p) => p[1])), nameGap: 44, axisLine: { show: false }, axisTick: { show: false } },
+      series: series.map((s) => ({
+        name: s.name,
+        type: 'scatter',
+        data: s.points,
+        // Colour is the category (or the value column when there is none); the shape tells
+        // value columns apart, or backs up the colour when there is only one.
+        symbol: POINT_SHAPES[(names.length > 1 ? s.value : s.color) % POINT_SHAPES.length],
+        symbolSize: dense ? 7 : 10,
+        itemStyle: {
+          color: s.other ? OTHER_COLOR : SERIES_COLORS[s.color],
+          opacity: dense ? 0.55 : 0.9,
+          borderColor: INK.surface,
+          borderWidth: dense ? 0.5 : 1,
+        },
+        emphasis: { focus: legend ? 'series' : 'none', scale: 1.4 },
+      })),
+    },
+  };
+}
+
+/** Null: nothing to plot until the chart has rows and columns. */
+type BuiltChart = { option: EChartsCoreOption; label: string } | { empty: string } | null;
+
+function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridData): BuiltChart {
+  if (type === 'Scatter Chart') return buildScatterOption(data, colorColumn);
   const [axis, ...allSeries] = data.columns;
   const series = allSeries.slice(0, SERIES_COLORS.length);
   if (!axis || series.length === 0 || data.rows.length === 0) return null;
@@ -111,19 +188,22 @@ function buildChartOption(type: NodeType, data: GridData): { option: EChartsCore
     };
   }
 
-  const isLine = type === 'Line Chart';
+  const isArea = type === 'Area Chart';
+  const isLine = type === 'Line Chart' || isArea;
+  const stack = isArea && stacked && multi;
+  const kind = stack ? 'Stacked area' : isArea ? 'Area' : isLine ? 'Line' : 'Bar';
   const crowded = categories.length > MAX_VISIBLE_CATEGORIES;
   const longLabels = categories.some((c) => c.length > 10);
 
   return {
-    label: `${isLine ? 'Line' : 'Bar'} chart of ${series.join(', ')} by ${axis} (${categories.length} ${isLine ? 'points' : 'categories'})`,
+    label: `${kind} chart of ${series.join(', ')} by ${axis} (${categories.length} ${isLine ? 'points' : 'categories'})`,
     option: {
       color: SERIES_COLORS,
       textStyle: { fontFamily: FONT },
       animationDuration: 450,
       grid: { left: 8, right: 16, top: multi ? 40 : 16, bottom: crowded ? 52 : 8, containLabel: true },
       legend: multi
-        ? { top: 4, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 8, itemGap: 16, textStyle: { color: INK.text2, fontSize: 12 } }
+        ? { ...legendBase, icon: 'roundRect' }
         : undefined,
       tooltip: {
         ...tooltipBase,
@@ -177,7 +257,9 @@ function buildChartOption(type: NodeType, data: GridData): { option: EChartsCore
               name,
               type: 'line',
               data: values[i],
-              smooth: 0.25,
+              stack: stack ? 'total' : undefined,
+              // Smoothed edges of stacked areas would cross where a band is thin.
+              smooth: stack ? 0 : 0.25,
               symbol: 'circle',
               symbolSize: 8,
               showSymbol: categories.length <= 40,
@@ -185,7 +267,10 @@ function buildChartOption(type: NodeType, data: GridData): { option: EChartsCore
               itemStyle: { borderColor: INK.surface, borderWidth: 2 },
               emphasis: { focus: multi ? 'series' : 'none', scale: 1.4 },
               // A soft area under a single series; several series stay as lines (no stacking implied).
-              areaStyle: multi
+              // An area chart fills every series: see-through when they overlap, stronger when stacked.
+              areaStyle: isArea
+                ? { opacity: stack ? 0.5 : multi ? 0.18 : 0.3 }
+                : multi
                 ? undefined
                 : {
                     color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -211,10 +296,11 @@ function buildChartOption(type: NodeType, data: GridData): { option: EChartsCore
   };
 }
 
-export default function ChartView({ type, data }: { type: NodeType; data: GridData }) {
+export default function ChartView({ type, stacked, colorColumn, data }: ChartSpec & { data: GridData }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
-  const built = useMemo(() => buildChartOption(type, data), [type, data]);
+  const result = useMemo(() => buildChartOption({ type, stacked, colorColumn }, data), [type, stacked, colorColumn, data]);
+  const built = result && 'option' in result ? result : null;
 
   useEffect(() => {
     const el = ref.current;
@@ -242,7 +328,7 @@ export default function ChartView({ type, data }: { type: NodeType; data: GridDa
     <>
       {!built && (
         <p className="muted" style={{ padding: '24px 0' }}>
-          {data.rows.length === 0 ? 'No rows to chart.' : 'Choose a horizontal axis and at least one value to plot.'}
+          {result && 'empty' in result ? result.empty : data.rows.length === 0 ? 'No rows to chart.' : 'Choose a horizontal axis and at least one value to plot.'}
         </p>
       )}
       <div ref={ref} className="chart-wrap" role="img" aria-label={built?.label} hidden={!built} />

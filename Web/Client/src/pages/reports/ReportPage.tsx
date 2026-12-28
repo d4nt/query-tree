@@ -5,13 +5,13 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints } from '../../lib/api';
 import { qk, reportDeleted, useConnection, useReport } from '../../lib/queries';
-import type { NodeType, QueryResults } from '../../lib/types';
+import type { QueryResults } from '../../lib/types';
 import { usePageTitle, useSession } from '../../state/session';
 import { Breadcrumbs, Topbar } from '../../layout/Shell';
 import { Badge, Button, ButtonLink, ConfirmDialog, ErrorAlert, Loading, Menu, UpstreamError, useToast } from '../../components/ui';
 import { IconCalendar, IconChart, IconDownload, IconEdit, IconRefresh, IconReport } from '../../components/icons';
 import { ResultsGrid } from '../../components/results/ResultsGrid';
-import { isChart, parseDefinition } from '../../lib/graph';
+import { chartSpec, parseDefinition } from '../../lib/graph';
 import { formatDate, formatNumber, formatTime, shortEmail, slugify, timeAgo } from '../../lib/util';
 import { describeSchedule, ScheduleModal } from './ScheduleModal';
 
@@ -106,7 +106,7 @@ export function ReportPage() {
   const def = parseDefinition(q.queryDefinition);
   const builtWith = def?.Builder === 'wizard' ? 'guided wizard' : 'visual builder';
   const outputNode = def?.Nodes.find((n) => n.Id === def.SelectedNodeId);
-  const chartType: NodeType | null = outputNode && isChart(outputNode.Type) ? outputNode.Type : null;
+  const chart = chartSpec(outputNode);
   const canEdit = !!conn.data?.permissions.canModifyQuery;
   const runError = head.error ?? pageQuery.error;
   const isMe = (email: string | null) => !!email && email.toLowerCase() === user.email.toLowerCase();
@@ -143,7 +143,7 @@ export function ReportPage() {
 
       <div className="page-head">
         <div className="report-hero grow">
-          <div className="icon">{chartType ? <IconChart /> : <IconReport />}</div>
+          <div className="icon">{chart ? <IconChart /> : <IconReport />}</div>
           <div className="grow" style={{ minWidth: 0 }}>
             <div className="row wrap">
               <h1>{q.name}</h1>
@@ -224,10 +224,10 @@ export function ReportPage() {
       ) : (
         gridData && (
           <>
-            {chartType && head.data && (
+            {chart && head.data && (
               <div className="card chart-card mb-16">
                 <Suspense fallback={<Loading label="Loading chart…" />}>
-                  <ChartView type={chartType} data={head.data} />
+                  <ChartView {...chart} data={head.data} />
                 </Suspense>
                 {serverMode && (
                   <p className="faint" style={{ fontSize: 12, marginTop: 6 }}>

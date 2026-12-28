@@ -62,7 +62,7 @@ namespace QueryTree.Engine
                 n = new SummarizeNode();
             else if (nodeSettings["Type"].ToString() == "Append")
                 n = new AppendNode();
-            else if (nodeSettings["Type"].ToString() == "Bar Chart" || nodeSettings["Type"].ToString() == "Line Chart" || nodeSettings["Type"].ToString() == "Pie Chart")
+            else if (GraphNode.IsChartType(nodeSettings["Type"].ToString()))
                 n = new GraphNode();
             else if (nodeSettings["Type"].ToString() == "Extract")
                 n = new ExtractNode();

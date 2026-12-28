@@ -204,6 +204,11 @@ namespace QueryTree.Engine.Tests
 
             Assert.Equal(Asc(0, 2), PageOrder(SS, "p", new[] { t }, e,
                 Node("p", "Pie Chart", "Inputs", new[] { "e" }, "HorizontalAxis", "c2", "DataSeriesColumnIndexes", new[] { 1, 0 })));
+            // a scatter chart's colour column (here c0, then the unorderable c1) follows its series
+            Assert.Equal(Asc(0, 1), PageOrder(SS, "p", new[] { t }, e,
+                Node("p", "Scatter Chart", "Inputs", new[] { "e" }, "HorizontalAxis", "c2", "DataSeriesColumnIndexes", new int[0], "ColorColumnIndex", 0)));
+            Assert.Equal(Asc(0, 1), PageOrder(SS, "p", new[] { t }, e,
+                Node("p", "Scatter Chart", "Inputs", new[] { "e" }, "HorizontalAxis", "c2", "DataSeriesColumnIndexes", new[] { 0 }, "ColorColumnIndex", 1)));
 
             // grouped by c0, c1 and the year of c3; a count without a column (as the old builder saved it)
             Assert.Equal(Asc(0, 2, 3), PageOrder(SS, "m", new[] { t }, e, Node("m", "Summarize", "Inputs", new[] { "e" },

@@ -6,7 +6,7 @@ using static QueryTree.Engine.Tests.EngineTestSupport;
 
 namespace QueryTree.Engine.Tests
 {
-    /// <summary>Chart nodes ("Bar Chart" / "Line Chart" / "Pie Chart"): the axis column then the series.</summary>
+    /// <summary>Chart nodes ("Bar Chart", "Line Chart", "Pie Chart", "Area Chart", "Scatter Chart"): the axis column, the series, then a scatter chart's colour column.</summary>
     public class GraphTests
     {
         private static Dictionary<string, object> Chart(string type, params object[] settings)
@@ -42,6 +42,54 @@ namespace QueryTree.Engine.Tests
 
             Assert.Contains("SELECT Column_3 AS Column_0,Column_2 AS Column_1 FROM ", query.GetSql("g"));
             Assert.Equal(new[] { "Hired", "DeptID" }, Node(query, "g").GetColumns());
+        }
+
+        [Theory]
+        [InlineData(DatabaseType.SQLServer)]
+        [InlineData(DatabaseType.PostgreSQL)]
+        [InlineData(DatabaseType.MySQL)]
+        [InlineData(DatabaseType.Snowflake)]
+        public void AreaChartIsQueriedLikeALineChart(DatabaseType d)
+        {
+            var series = new object[] { "DataSeriesColumnIndexes", new[] { 0, 2 } };
+            var line = Sql(d, "g", Employees, Chart("Line Chart", series));
+
+            Assert.Contains("SELECT Column_3 AS Column_0,Column_0 AS Column_1,Column_2 AS Column_2 FROM ", line);
+            // Stacked only affects drawing.
+            foreach (var stacked in new object[] { true, false, null })
+            {
+                Assert.Equal(line, Sql(d, "g", Employees, Chart("Area Chart", "DataSeriesColumnIndexes", new[] { 0, 2 }, "Stacked", stacked)));
+            }
+        }
+
+        [Theory]
+        [InlineData(DatabaseType.SQLServer)]
+        [InlineData(DatabaseType.PostgreSQL)]
+        [InlineData(DatabaseType.MySQL)]
+        [InlineData(DatabaseType.Snowflake)]
+        public void ScatterChartReturnsTheColourColumnLast(DatabaseType d)
+        {
+            var query = BuildQuery(d, Employees, Chart("Scatter Chart", "HorizontalAxis", "ID", "DataSeriesColumnIndexes", new[] { 2, 0 }, "ColorColumnIndex", 1));
+
+            Assert.Contains("SELECT Column_0 AS Column_0,Column_2 AS Column_1,Column_0 AS Column_2,Column_1 AS Column_3 FROM ", query.GetSql("g"));
+            Assert.True(Node(query, "g").IsConfigured());
+            Assert.Equal(new[] { "ID", "DeptID", "ID", "Name" }, Node(query, "g").GetColumns());
+            Assert.Equal(new[] { "int", "int", "int", "varchar" }, Node(query, "g").GetColumnTypes());
+        }
+
+        [Theory]
+        [InlineData("Scatter Chart", null)]
+        [InlineData("Scatter Chart", -1)]
+        [InlineData("Scatter Chart", 99)] // the input lost columns since the report was saved
+        [InlineData("Bar Chart", 1)] // only scatter charts colour by a column
+        public void NoColourColumn(string type, object color)
+        {
+            var query = BuildQuery(DatabaseType.PostgreSQL, Employees,
+                Chart(type, "HorizontalAxis", "ID", "DataSeriesColumnIndexes", new[] { 2 }, "ColorColumnIndex", color));
+
+            Assert.Equal(new[] { "ID", "DeptID" }, Node(query, "g").GetColumns());
+            Assert.Equal(new[] { "int", "int" }, Node(query, "g").GetColumnTypes());
+            Assert.Contains("SELECT Column_0 AS Column_0,Column_2 AS Column_1 FROM ", query.GetSql("g"));
         }
 
         [Fact]

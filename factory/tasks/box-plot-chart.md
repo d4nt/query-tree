@@ -6,7 +6,9 @@ initiative: release
 use_case: "Build a report"
 phase: 6
 depends_on: [more-chart-types]
+decisions: [how-a-box-plot-computes-its-quartiles-over-the-full-result]
 created: 2026-12-27
+updated: 2026-12-28
 ---
 
 ## Context
@@ -30,3 +32,4 @@ plumbing (Engine node registration, `graph.ts`, inspector, `ChartView.tsx`) adde
 ## Notes
 
 - 2026-12-27: created.
+- 2026-12-28: start-task found a product decision is needed first (quartile computation across dialects); created decision `how-a-box-plot-computes-its-quartiles-over-the-full-result` (recommends one portable window-function SQL). Task stays todo until it is decided.

@@ -7,6 +7,8 @@ import {
   AGG_FUNCTIONS,
   GROUP_BY,
   OPERATORS,
+  PALETTE,
+  chartSpec,
   computeColumns,
   connect,
   createNode,
@@ -15,6 +17,7 @@ import {
   fromEngineNodes,
   initialInputs,
   insertRelated,
+  isChart,
   JOIN_TYPES,
   joinUsesColumns,
   moveColumns,
@@ -511,4 +514,76 @@ test('every engine FilterOperator is offered, so saved filters keep their operat
   assert.equal(next24.label, 'in the next 24 hours');
   assert.equal(next24.needs, 'none');
   assert.equal(next24.dateOnly, true);
+});
+
+// ------------------------------------------------------------------ area and scatter charts
+
+/** Position of a column of orders. */
+const orderCol = (name: string) => tables.find((t) => t.displayName === 'orders')!.columns.findIndex((c) => c.name === name);
+
+function chart(type: 'Area Chart' | 'Scatter Chart', patch: Partial<CanvasNode>): CanvasNode[] {
+  return [table('orders', 'o'), { ...createNode(type, { x: 0, y: 0 }, ['o']), Id: 'chart', ...patch }];
+}
+const chartIssues = (nodes: CanvasNode[]) => validateNodes(nodes, tables).filter((i) => i.nodeId === 'chart').map((i) => i.message);
+
+test('area and scatter charts are offered as charts, with their default settings', () => {
+  const charts = PALETTE.find((g) => g.group === 'Charts')!.types;
+  assert.ok(charts.includes('Area Chart') && charts.includes('Scatter Chart'));
+  assert.ok(charts.every(isChart));
+  assert.equal(createNode('Area Chart', { x: 0, y: 0 }).Stacked, true);
+  assert.equal(createNode('Scatter Chart', { x: 0, y: 0 }).ColorColumnIndex, null);
+});
+
+test('column flow: axis, values, then a scatter chart\'s colour column', () => {
+  const amount = orderCol('total_amount');
+  const names = (nodes: CanvasNode[]) => computeColumns(nodes, tables).get('chart')!.map((c) => c.name);
+
+  assert.deepEqual(names(chart('Area Chart', { HorizontalAxis: 'order_date', DataSeriesColumnIndexes: [amount] })), ['order_date', 'total_amount']);
+  const scatter = { HorizontalAxis: 'customer_id', DataSeriesColumnIndexes: [amount] };
+  assert.deepEqual(names(chart('Scatter Chart', scatter)), ['customer_id', 'total_amount']);
+  assert.deepEqual(names(chart('Scatter Chart', { ...scatter, ColorColumnIndex: orderCol('status') })), ['customer_id', 'total_amount', 'status']);
+  assert.deepEqual(names(chart('Scatter Chart', { ...scatter, ColorColumnIndex: 99 })), ['customer_id', 'total_amount']);
+});
+
+test('area and scatter charts validate their columns', () => {
+  const amount = orderCol('total_amount');
+  const status = orderCol('status');
+
+  assert.deepEqual(chartIssues(chart('Area Chart', { HorizontalAxis: 'order_date', DataSeriesColumnIndexes: [amount] })), []);
+  assert.deepEqual(chartIssues(chart('Area Chart', {})), ['Choose the horizontal axis column.', 'Choose at least one value to plot.']);
+  assert.deepEqual(chartIssues(chart('Area Chart', { HorizontalAxis: 'order_date', DataSeriesColumnIndexes: [status] })), ['The values to plot need to be columns of numbers.']);
+  assert.deepEqual(chartIssues(chart('Area Chart', { HorizontalAxis: 'order_date', DataSeriesColumnIndexes: [99] })), ['A plotted column no longer exists.']);
+
+  const scatter = { HorizontalAxis: 'customer_id', DataSeriesColumnIndexes: [amount] };
+  assert.deepEqual(chartIssues(chart('Scatter Chart', scatter)), []);
+  assert.deepEqual(chartIssues(chart('Scatter Chart', { ...scatter, ColorColumnIndex: status })), []);
+  assert.deepEqual(chartIssues(chart('Scatter Chart', { ...scatter, HorizontalAxis: 'status' })), ['The horizontal axis needs a column of numbers.']);
+  assert.deepEqual(chartIssues(chart('Scatter Chart', { ...scatter, ColorColumnIndex: 99 })), ['The colour column no longer exists.']);
+});
+
+test('a scatter chart\'s colour column follows its column, and is cleared with it', () => {
+  const nodes: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Select', { x: 0, y: 0 }, ['o']), Id: 'sel', IncludedColumnIndexes: [0, 4, 3], ColumnAliases: [null, null, null] },
+    { ...createNode('Scatter Chart', { x: 0, y: 0 }, ['sel']), Id: 'chart', HorizontalAxis: 'customer_id', DataSeriesColumnIndexes: [1], ColorColumnIndex: 2 },
+  ];
+  const moved = byId(edit(nodes, 'sel', { IncludedColumnIndexes: [0, 1, 4, 3], ColumnAliases: [null, null, null, null] }), 'chart');
+  assert.deepEqual([moved.DataSeriesColumnIndexes, moved.ColorColumnIndex], [[2], 3]);
+  const gone = byId(edit(nodes, 'sel', { IncludedColumnIndexes: [0, 4], ColumnAliases: [null, null] }), 'chart');
+  assert.deepEqual([gone.DataSeriesColumnIndexes, gone.ColorColumnIndex], [[1], null]);
+});
+
+test('chart settings survive saving, and tell the chart view how to draw', () => {
+  const saved = (nodes: CanvasNode[]) => fromEngineNodes(parseDefinition(serializeDefinition(nodes, 'chart'))!.Nodes).find((n) => n.Id === 'chart')!;
+
+  const area = saved(chart('Area Chart', { HorizontalAxis: 'order_date', DataSeriesColumnIndexes: [4], Stacked: false }));
+  assert.deepEqual(chartSpec(area), { type: 'Area Chart', stacked: false, colorColumn: null });
+  assert.equal(chartSpec({ ...area, Stacked: true })!.stacked, true);
+
+  const scatter = saved(chart('Scatter Chart', { HorizontalAxis: 'customer_id', DataSeriesColumnIndexes: [4, 0], ColorColumnIndex: 3 }));
+  assert.deepEqual(chartSpec(scatter), { type: 'Scatter Chart', stacked: false, colorColumn: 3 });
+  assert.equal(chartSpec({ ...scatter, ColorColumnIndex: null })!.colorColumn, null);
+
+  assert.equal(chartSpec(table('orders', 'o')), null);
+  assert.equal(chartSpec(undefined), null);
 });

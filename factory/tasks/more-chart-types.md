@@ -1,11 +1,13 @@
 ---
 title: "Add more chart types: area and scatter"
-status: todo
+status: done
+pr: 105
+branch: task/more-chart-types
 priority: p3
 initiative: release
 phase: 6
 created: 2026-11-30
-updated: 2026-12-27
+updated: 2026-12-28
 use_case: Build a report
 tags: [spa, engine, charts]
 ---
@@ -40,13 +42,15 @@ task if it grows past one PR (e.g. area + scatter first, box plot second).
 
 ## Acceptance criteria
 
-- [ ] Area and scatter charts: in the builder palette, with inspector settings, validation, preview and the report page
-- [ ] The Engine accepts the new node types; engine tests cover them; old reports load unchanged
-- [ ] Charts follow the existing ChartView conventions (colours, tooltips, accessible label text, empty and too-many-points states)
-- [ ] graph.ts unit tests for the new types (column flow, validation); an e2e or component check that each chart renders
-- [ ] `docs/advanced.md` lists the new charts, with a screenshot in `docs/images/`
+- [x] Area and scatter charts: in the builder palette, with inspector settings, validation, preview and the report page
+- [x] The Engine accepts the new node types; engine tests cover them; old reports load unchanged
+- [x] Charts follow the existing ChartView conventions (colours, tooltips, accessible label text, empty and too-many-points states)
+- [x] graph.ts unit tests for the new types (column flow, validation); an e2e or component check that each chart renders
+- [x] `docs/advanced.md` lists the new charts, with a screenshot in `docs/images/`
 
 ## Notes
 
 - 2026-11-30: created at the maintainer's request.
 - 2026-12-27: split. Box plot moved to `box-plot-chart` (depends on this task); this task is area + scatter only.
+- 2026-12-28: started on branch task/more-chart-types (scheduled factory run).
+- 2026-12-28: implemented Area Chart and Scatter Chart (engine, SPA, docs, screenshots, e2e); PR 105. Follow-up: `escape-the-pie-chart-tooltip-text-in-chartview`.

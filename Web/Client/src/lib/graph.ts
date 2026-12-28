@@ -68,16 +68,39 @@ export const NODE_META: Record<NodeType, NodeMeta> = {
   'Bar Chart': { label: 'Bar chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as bars.' },
   'Line Chart': { label: 'Line chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as a line over an axis.' },
   'Pie Chart': { label: 'Pie chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show shares of a total.' },
+  'Area Chart': { label: 'Area chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as filled lines, stacked or overlapping.' },
+  'Scatter Chart': { label: 'Scatter chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Plot numbers against each other as points.' },
 };
+
+const CHART_TYPES: NodeType[] = ['Bar Chart', 'Line Chart', 'Area Chart', 'Scatter Chart', 'Pie Chart'];
 
 export const PALETTE: { group: string; types: NodeType[] }[] = [
   { group: 'Starting points', types: ['Data Table', 'Append'] },
   { group: 'Transform', types: ['Join', 'Filter', 'Select', 'Sort', 'Summarize', 'Extract'] },
-  { group: 'Charts', types: ['Bar Chart', 'Line Chart', 'Pie Chart'] },
+  { group: 'Charts', types: CHART_TYPES },
 ];
 
 export function isChart(type: NodeType): boolean {
-  return type === 'Bar Chart' || type === 'Line Chart' || type === 'Pie Chart';
+  return CHART_TYPES.includes(type);
+}
+
+/** What ChartView needs to know about a chart node besides its results. */
+export interface ChartSpec {
+  type: NodeType;
+  /** Area chart: stack the series. */
+  stacked: boolean;
+  /** Scatter chart: position of the colour column in the results (the last one), or null. */
+  colorColumn: number | null;
+}
+
+export function chartSpec(n: NodeDef | undefined): ChartSpec | null {
+  if (!n || !isChart(n.Type)) return null;
+  const colored = n.Type === 'Scatter Chart' && n.ColorColumnIndex != null;
+  return {
+    type: n.Type,
+    stacked: n.Type === 'Area Chart' && !!n.Stacked,
+    colorColumn: colored ? 1 + (n.DataSeriesColumnIndexes ?? []).length : null,
+  };
 }
 
 function maxInputs(type: NodeType): number {
@@ -250,6 +273,10 @@ export function createNode(
       };
     case 'Append':
       return { ...base, IncludeUniqueColumns: false };
+    case 'Area Chart':
+      return { ...base, HorizontalAxis: '', DataSeriesColumnIndexes: [], Stacked: true };
+    case 'Scatter Chart':
+      return { ...base, HorizontalAxis: '', DataSeriesColumnIndexes: [], ColorColumnIndex: null };
     default:
       return { ...base, HorizontalAxis: '', DataSeriesColumnIndexes: [] };
   }
@@ -539,13 +566,15 @@ export function computeColumns(nodes: CanvasNode[], tables: Table[]): Map<string
       case 'Extract':
         return [...input, { name: n.ResultColumnName || 'Extracted', type: 'varchar' }];
       default: {
-        // charts: horizontal axis (by name) + series (by index)
+        // charts: horizontal axis (by name) + series (by index) + a scatter chart's colour column
         const out: ColumnInfo[] = [];
         const axis = input.find((c) => c.name === n.HorizontalAxis);
         if (axis) out.push(axis);
         for (const i of seriesIndexes(n, input)) {
           if (i < input.length) out.push(input[i]);
         }
+        const color = n.Type === 'Scatter Chart' ? input[n.ColorColumnIndex ?? -1] : undefined;
+        if (color) out.push(color);
         return out;
       }
     }
@@ -645,6 +674,19 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
         const from = n.InputColumnIndex ?? 0;
         if (from < 0 || from >= input.length) add(n, 'Choose the column to extract from.');
         break;
+      case 'Area Chart':
+      case 'Scatter Chart': {
+        const axis = input.find((c) => c.name === n.HorizontalAxis);
+        const series = seriesIndexes(n, input);
+        const scatter = n.Type === 'Scatter Chart';
+        if (!axis) add(n, 'Choose the horizontal axis column.');
+        else if (scatter && !isNumericType(axis.type)) add(n, 'The horizontal axis needs a column of numbers.');
+        if (series.length === 0) add(n, 'Choose at least one value to plot.');
+        else if (series.some((i) => i >= input.length)) add(n, 'A plotted column no longer exists.');
+        else if (series.some((i) => !isNumericType(input[i].type))) add(n, 'The values to plot need to be columns of numbers.');
+        if (scatter && n.ColorColumnIndex != null && !input[n.ColorColumnIndex]) add(n, 'The colour column no longer exists.');
+        break;
+      }
       default:
         if (!input.some((c) => c.name === n.HorizontalAxis)) add(n, 'Choose the horizontal axis column.');
         if (seriesIndexes(n, input).length === 0) add(n, 'Choose at least one value to plot.');
@@ -896,6 +938,7 @@ export function moveColumns(nodes: CanvasNode[], sourceId: string, move: ColumnM
             if (isChart(n.Type)) {
               const series = (n.DataSeriesColumnIndexes ?? []).map((i) => pos(i)).filter((p): p is number => p != null);
               next = { ...n, DataSeriesColumnIndexes: series };
+              if (n.ColorColumnIndex != null) next.ColorColumnIndex = pos(n.ColorColumnIndex);
             }
         }
       }
@@ -968,7 +1011,9 @@ export function describeNode(
       return { title: `→ ${n.ResultColumnName || 'Extracted'}`, sub: `from ${col(n.InputColumnIndex)}`, chips: [] };
     default: {
       const series = seriesIndexes(n, input).map((i) => input[i]?.name).filter(Boolean) as string[];
-      return { title: NODE_META[n.Type].label, sub: n.HorizontalAxis ? `by ${n.HorizontalAxis}` : 'Choose axis & values', chips: series };
+      const scatter = n.Type === 'Scatter Chart';
+      if (scatter && n.ColorColumnIndex != null) series.push(`coloured by ${col(n.ColorColumnIndex)}`);
+      return { title: NODE_META[n.Type].label, sub: n.HorizontalAxis ? `${scatter ? 'against' : 'by'} ${n.HorizontalAxis}` : 'Choose axis & values', chips: series };
     }
   }
 }

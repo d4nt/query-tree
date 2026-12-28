@@ -75,6 +75,24 @@ While it's on:
 
 **Charts**
 
-- **Bar chart**, **Line chart** and **Pie chart** show their input as a chart: choose the
-  horizontal-axis (or label) column and the value columns to plot. Make the chart the report
-  output so it appears on the report page above the results table.
+Each chart shows its input: choose the horizontal-axis (or label) column and the value columns to
+plot. Make the chart the report output so it appears on the report page above the results table.
+
+- **Bar chart** draws one bar per row and value.
+- **Line chart** joins the values in order of the horizontal axis.
+- **Area chart** is a line chart filled down to the axis. With several values, choose **Stacked** (the
+  areas add up to a total, for parts of a whole) or **Overlapping** (each starts at zero, to compare
+  them).
+- **Scatter chart** plots numbers against each other, one point per row and value. Its horizontal
+  axis is a column of numbers, and **Colour points by** can colour the points by a column of
+  categories: with more than eight, the seven most common keep a colour and the rest are shown as
+  *Other*. Rows without a number on either axis are left out.
+- **Pie chart** shows each row's share of the total of one value.
+
+A chart is drawn from the first 2,000 rows of the report (200 in the preview), in order of the
+horizontal axis. The report page says when there are more: add a Filter or Summarise before the chart
+to plot everything.
+
+![An area chart of the average and maximum order per month, overlapping](images/chart-area.png)
+
+![A scatter chart of units sold against price, coloured by product category](images/chart-scatter.png)

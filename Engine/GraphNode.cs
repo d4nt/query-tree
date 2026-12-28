@@ -5,13 +5,28 @@ using System.Linq;
 
 namespace QueryTree.Engine
 {
+    /// <summary>
+    /// A chart: the horizontal axis column, then the data series, then (scatter charts only) the
+    /// column that colours the points. Settings that only affect drawing, such as an area chart's
+    /// <c>Stacked</c>, are the client's and are ignored here.
+    /// </summary>
     public class GraphNode : DataProcessorNode
     {
+        private const string LineChart = "Line Chart";
+        private const string AreaChart = "Area Chart";
+        private const string ScatterChart = "Scatter Chart";
+
+        private static readonly HashSet<string> ChartTypes = new HashSet<string> { "Bar Chart", LineChart, "Pie Chart", AreaChart, ScatterChart };
+
         private string HorizontalAxis;
         private string Values1;
         private IList<int> DataSeriesColumnIndexes;
+        private int? ColorColumnIndex;
         private string NodeType;
-        
+
+        /// <summary>Whether a definition's node <c>Type</c> is one of the charts.</summary>
+        internal static bool IsChartType(string type) => ChartTypes.Contains(type);
+
         public override void UpdateSettings(Dictionary<string, object> settings)
         {
             base.UpdateSettings(settings);
@@ -31,10 +46,34 @@ namespace QueryTree.Engine
                 DataSeriesColumnIndexes = EngineJson.Deserialize<List<int>>(settings["DataSeriesColumnIndexes"].ToString());
             }
 
+            if (settings.ContainsKey("ColorColumnIndex") && settings["ColorColumnIndex"] != null)
+            {
+                ColorColumnIndex = Convert.ToInt32(settings["ColorColumnIndex"]);
+            }
+
             if (settings.ContainsKey("Type"))
             {
                 NodeType = (string)settings["Type"];
             }
+        }
+
+        /// <summary>
+        /// Input positions of the output columns after the axis: the series, then a scatter chart's
+        /// colour column. Positions past the end of the input (its columns changed) are left out.
+        /// </summary>
+        private List<int> GetPlottedColumnIndexes(IList<string> inputCols)
+        {
+            if (DataSeriesColumnIndexes.Count == 0 && Values1 != null && inputCols.Contains(Values1))
+            {
+                DataSeriesColumnIndexes = new List<int> { inputCols.IndexOf(Values1) };
+            }
+
+            var indexes = DataSeriesColumnIndexes.Where(i => i < inputCols.Count).ToList();
+            if (NodeType == ScatterChart && ColorColumnIndex >= 0 && ColorColumnIndex < inputCols.Count)
+            {
+                indexes.Add(ColorColumnIndex.Value);
+            }
+            return indexes;
         }
 
         public override IList<string> GetColumns()
@@ -43,28 +82,16 @@ namespace QueryTree.Engine
 
             if (InputDict.Count > 0)
             {
-                var input1 = InputDict[Inputs[0]];
-                var input1Cols = input1.GetColumns();
+                var inputCols = InputDict[Inputs[0]].GetColumns();
 
-                if (HorizontalAxis != null && input1Cols.Contains(HorizontalAxis))
+                if (HorizontalAxis != null && inputCols.Contains(HorizontalAxis))
                 {
                     newCols.Add(HorizontalAxis);
                 }
 
-                if (DataSeriesColumnIndexes.Count == 0 && Values1 != null && input1Cols.Contains(Values1))
-                {
-                    DataSeriesColumnIndexes = new List<int> { input1Cols.IndexOf(Values1) };
-                }
-
-                foreach (var colIndex in DataSeriesColumnIndexes)
-                {
-                    if (colIndex < input1Cols.Count)
-                    {
-                        newCols.Add(input1Cols[colIndex]);
-                    }
-                }
+                newCols.AddRange(GetPlottedColumnIndexes(inputCols).Select(i => inputCols[i]));
             }
-            
+
             return newCols;
         }
 
@@ -75,32 +102,21 @@ namespace QueryTree.Engine
             if (InputDict.Count > 0)
             {
                 var input1 = InputDict[Inputs[0]];
-                var input1Cols = input1.GetColumns();
-                var input1ColTypes = input1.GetColumnTypes();
+                var inputCols = input1.GetColumns();
+                var inputColTypes = input1.GetColumnTypes();
 
-                if (HorizontalAxis != null && input1Cols.Contains(HorizontalAxis))
+                if (HorizontalAxis != null && inputCols.Contains(HorizontalAxis))
                 {
-                    newColTypes.Add(input1ColTypes[input1Cols.IndexOf(HorizontalAxis)]);
+                    newColTypes.Add(inputColTypes[inputCols.IndexOf(HorizontalAxis)]);
                 }
 
-                if (DataSeriesColumnIndexes.Count == 0 && Values1 != null)
-                {
-                    DataSeriesColumnIndexes = new List<int>() { input1Cols.IndexOf(Values1) };
-                }
-
-                foreach (var colIndex in DataSeriesColumnIndexes)
-                {
-                    if (colIndex < input1ColTypes.Count)
-                    {
-                        newColTypes.Add(input1ColTypes[colIndex]);
-                    }
-                }
+                newColTypes.AddRange(GetPlottedColumnIndexes(inputCols).Select(i => inputColTypes[i]));
             }
 
             return newColTypes;
         }
 
-        /// <summary>The axis column, then the data series (as <see cref="GetQuerySql"/> numbers them).</summary>
+        /// <summary>The axis column, then the plotted columns (as <see cref="GetQuerySql"/> numbers them).</summary>
         internal override TieBreak GetTieBreak(int column)
         {
             var inputCols = InputDict[Inputs[0]].GetColumns();
@@ -109,45 +125,25 @@ namespace QueryTree.Engine
                 return GetInputTieBreak(0, inputCols.IndexOf(HorizontalAxis));
             }
 
-            var series = DataSeriesColumnIndexes.Where(i => i < inputCols.Count).ToList();
-            return column <= series.Count ? GetInputTieBreak(0, series[column - 1]) : TieBreak.None;
+            var plotted = GetPlottedColumnIndexes(inputCols);
+            return column <= plotted.Count ? GetInputTieBreak(0, plotted[column - 1]) : TieBreak.None;
         }
 
         public override string GetQuerySql()
         {
-            if (NodeType == "Line Chart")
+            if (NodeType == LineChart || NodeType == AreaChart)
             {
                 SortColumnIndexes = new List<int>() { GetColumns().IndexOf(HorizontalAxis) };
             }
-            
-			var input1 = InputDict[Inputs[0]];
-			var input1Cols = input1.GetColumns();
-            var input1ColTypes = input1.GetColumnTypes();
 
-            var sql = string.Format("SELECT Column_{0:D} AS Column_0", input1Cols.IndexOf(HorizontalAxis));
-            var colCount = 1;
-            var separator = ",";
+            var input1 = InputDict[Inputs[0]];
+            var inputCols = input1.GetColumns();
 
-            if (DataSeriesColumnIndexes.Count == 0 && Values1 != null)
-            {
-                DataSeriesColumnIndexes = new List<int>() { input1Cols.IndexOf(Values1) };
-            }
+            var columns = new[] { inputCols.IndexOf(HorizontalAxis) }
+                .Concat(GetPlottedColumnIndexes(inputCols))
+                .Select((from, to) => string.Format("Column_{0:D} AS Column_{1:D}", from, to));
 
-            foreach (var colIndex in DataSeriesColumnIndexes)
-            {
-                if (colIndex < input1Cols.Count)
-                {
-                    sql += string.Format("{0}Column_{1:D} AS Column_{2:D}", separator, colIndex, colCount);
-
-                    colCount += 1;
-
-                    separator = ",";
-                }
-            }
-
-            sql += string.Format(" FROM {0}", input1.GetDependencySql());
-
-            return sql;
+            return string.Format("SELECT {0} FROM {1}", string.Join(",", columns), input1.GetDependencySql());
         }
 
         public override bool IsConfigured()

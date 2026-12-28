@@ -31,6 +31,7 @@ import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import {
   NODE_META,
   PALETTE,
+  chartSpec,
   computeColumns,
   connect,
   createNode,
@@ -39,7 +40,6 @@ import {
   fromEngineNodes,
   initialInputs,
   insertRelated,
-  isChart,
   parseDefinition,
   removeNode as removeNodeFrom,
   moveColumns,
@@ -50,7 +50,7 @@ import {
   validateNodes,
   wouldCycle,
 } from '../../lib/graph';
-import type { CanvasNode, Relationship } from '../../lib/graph';
+import type { CanvasNode, ChartSpec, Relationship } from '../../lib/graph';
 import { dbType, formatNumber, slugify } from '../../lib/util';
 import { NodeCard } from './NodeCard';
 import type { FlowNode } from './NodeCard';
@@ -86,7 +86,7 @@ function Builder() {
 type PreviewState =
   | { state: 'closed' }
   | { state: 'loading'; nodeId: string }
-  | { state: 'ready'; nodeId: string; result: PreviewResults }
+  | { state: 'ready'; nodeId: string; result: PreviewResults; chart: ChartSpec | null }
   | { state: 'error'; nodeId: string; error: unknown }
   | { state: 'invalid'; nodeId: string; issues: string[] };
 
@@ -321,7 +321,8 @@ function BuilderLoaded({
       try {
         const engineNodes = toEngineNodes(nodes.filter((n) => upstream.has(n.Id)));
         const result = await endpoints.preview(connection.id, engineNodes, nodeId, 0, PREVIEW_ROWS);
-        setPreview({ state: 'ready', nodeId, result });
+        // The chart settings belong to this run: later edits to the node don't fit these results.
+        setPreview({ state: 'ready', nodeId, result, chart: chartSpec(nodes.find((n) => n.Id === nodeId)) });
         setLastRun({ rows: result.rowCount, ms: result.elapsedMs });
       } catch (error) {
         setPreview({ state: 'error', nodeId, error });
@@ -582,7 +583,7 @@ function BuilderLoaded({
                     <ErrorAlert error={preview.error} title="Preview failed" />
                   </div>
                 )}
-                {preview.state === 'ready' && <PreviewResultsView result={preview.result} chartType={previewNode && isChart(previewNode.Type) ? previewNode.Type : null} />}
+                {preview.state === 'ready' && <PreviewResultsView result={preview.result} chart={preview.chart} />}
               </div>
             </section>
           )}
@@ -882,15 +883,15 @@ function SqlDialog({ connectionId, nodes, outputId, dialect, onClose }: { connec
   );
 }
 
-function PreviewResultsView({ result, chartType }: { result: PreviewResults; chartType: NodeType | null }) {
+function PreviewResultsView({ result, chart }: { result: PreviewResults; chart: ChartSpec | null }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   return (
     <>
-      {chartType && (
+      {chart && (
         <div style={{ padding: '12px 16px 0' }}>
           <Suspense fallback={<Loading label="Loading chart…" />}>
-            <ChartView type={chartType} data={result} />
+            <ChartView {...chart} data={result} />
           </Suspense>
         </div>
       )}

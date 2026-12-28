@@ -1,10 +1,11 @@
 ---
-title: "Add more chart types: scatter, area, box plot"
+title: "Add more chart types: area and scatter"
 status: todo
 priority: p3
 initiative: release
 phase: 6
 created: 2026-11-30
+updated: 2026-12-27
 use_case: Build a report
 tags: [spa, engine, charts]
 ---
@@ -32,13 +33,14 @@ Per chart:
   larger results. Compute them in SQL (`PERCENTILE_CONT` exists on PostgreSQL and SQL Server but
   not MySQL) or in the backend over the full result. Decide at start (decision file if needed).
 
+Box plot was split out into `box-plot-chart` (needs a decision on where quartiles are computed).
+
 Other candidates to consider while here: stacked/horizontal bar, histogram, heatmap. Split the
 task if it grows past one PR (e.g. area + scatter first, box plot second).
 
 ## Acceptance criteria
 
 - [ ] Area and scatter charts: in the builder palette, with inspector settings, validation, preview and the report page
-- [ ] Box plot: correct quartiles over the full result (not just the rows loaded in the browser), on all supported databases or with a clear message where unsupported
 - [ ] The Engine accepts the new node types; engine tests cover them; old reports load unchanged
 - [ ] Charts follow the existing ChartView conventions (colours, tooltips, accessible label text, empty and too-many-points states)
 - [ ] graph.ts unit tests for the new types (column flow, validation); an e2e or component check that each chart renders
@@ -47,3 +49,4 @@ task if it grows past one PR (e.g. area + scatter first, box plot second).
 ## Notes
 
 - 2026-11-30: created at the maintainer's request.
+- 2026-12-27: split. Box plot moved to `box-plot-chart` (depends on this task); this task is area + scatter only.

@@ -1,11 +1,12 @@
 ---
 title: "Add more chart types: area and scatter"
-status: todo
+status: in-progress
+branch: task/more-chart-types
 priority: p3
 initiative: release
 phase: 6
 created: 2026-11-30
-updated: 2026-12-27
+updated: 2026-12-28
 use_case: Build a report
 tags: [spa, engine, charts]
 ---
@@ -50,3 +51,4 @@ task if it grows past one PR (e.g. area + scatter first, box plot second).
 
 - 2026-11-30: created at the maintainer's request.
 - 2026-12-27: split. Box plot moved to `box-plot-chart` (depends on this task); this task is area + scatter only.
+- 2026-12-28: started on branch task/more-chart-types (scheduled factory run).

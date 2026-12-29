@@ -1,9 +1,10 @@
 ---
 title: "Whether to refuse mail servers with an untrusted certificate"
-status: open
+status: decided
 initiative: release
 tasks: [verify-smtp-server-certificate]
 created: 2026-12-26
+decided: 2026-12-29
 ---
 
 ## Context
@@ -27,4 +28,11 @@ Option 1.
 
 ## Decision
 
-(open)
+**Option 1: validate by default, with a setting to accept any certificate.** Chosen by the maintainer
+on 2026-12-29, following the recommendation: secure by default, with a one-line way back for installs
+whose mail server has a self-signed, private-CA or mismatched certificate.
+
+## Consequences
+
+Email stops on those installs after upgrading until the administrator trusts the certificate or turns
+the setting on, so `docs/upgrading.md` must say so. `verify-smtp-server-certificate` carries this out.

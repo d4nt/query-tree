@@ -4,8 +4,9 @@ status: todo
 priority: p3
 initiative: release
 tags: [legal]
+decisions: [mysql-data-and-the-proprietary-sni-dlls-in-one-build]
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 ## Context
@@ -39,3 +40,4 @@ Options:
 
 - 2026-12-25: created, to find out whether the FOSS exception covers LGPL-3.0.
 - 2026-12-26: that is answered (it does; done in `license-compliance`, PR #97). Rewritten to the remaining question.
+- 2026-12-29: needs the maintainer's legal call; opened decision `mysql-data-and-the-proprietary-sni-dlls-in-one-build` with a recommendation. Task stays todo.

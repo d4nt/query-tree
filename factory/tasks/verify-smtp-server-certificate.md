@@ -7,6 +7,7 @@ phase: 5
 tags: [email, security]
 decisions: [smtp-certificate-validation]
 created: 2026-12-26
+updated: 2026-12-29
 ---
 
 ## Context
@@ -29,3 +30,5 @@ how to change it is an open decision.
 ## Notes
 
 - 2026-12-26: created.
+- 2026-12-29: `smtp-certificate-validation` decided (option 1: validate by default, with a setting to
+  accept any certificate). Ready to start.

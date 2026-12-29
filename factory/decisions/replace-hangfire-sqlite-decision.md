@@ -1,8 +1,9 @@
 ---
 title: "Whether to replace Hangfire.SQLite storage"
-status: open
+status: decided
 tasks: [replace-hangfire-sqlite-storage]
 created: 2026-12-27
+decided: 2026-12-29
 ---
 
 ## Context
@@ -29,4 +30,15 @@ Then the task becomes `wontfix`/done with a docs note.
 
 ## Decision
 
-(open)
+**Option 1: keep Hangfire.SQLite with one worker and document the limits, with SQL Server as the
+recommended data store for production.** Chosen by the maintainer on 2026-12-29. The docs must
+emphasise that production and enterprise installs should keep QueryTree's own database on SQL Server
+(`Customization:DataStore=MSSqlServer`), which avoids both limits: it uses Hangfire's own SQL Server
+storage, with several workers, and several instances can share it.
+
+## Consequences
+
+SQLite stays the default data store, sending one report at a time from one process per file. Changing
+`DataStore` on an existing install starts with an empty database: there is no documented way to copy
+the data across, so the docs should advise choosing SQL Server from the start.
+`replace-hangfire-sqlite-storage` becomes the docs change that carries this out.

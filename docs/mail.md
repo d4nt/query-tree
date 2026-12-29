@@ -21,6 +21,11 @@ configuration (see [Customizing](customizing.md) for where settings live):
   QueryTree still upgrades to TLS (STARTTLS) when the server offers it (usually port 587).
 - **UseAuthentication**: `true` to sign in with **SmtpUser** and **SmtpPassword**.
 - **SenderAddress**: the From address. Emails are sent from "QueryTree" at this address.
+- **AllowInvalidCertificate**: `false` by default. QueryTree checks the mail server's TLS certificate
+  (a trusted issuer, not expired, matching **SmtpHost**) and refuses to send, or to hand over the
+  user name and password, when it fails. Set `true` only for a server with a self-signed or
+  private-CA certificate, or one issued for another host name, that you can't fix; the connection is
+  then encrypted but the server's identity isn't proven. Better: add your CA to the system trust store.
 
 As environment variables (for example in [Docker](docker.md)), the same settings are
 `Email__SmtpHost`, `Email__SmtpPort` and so on. Keep the password out of `appsettings.json` and
@@ -47,9 +52,10 @@ A scheduled report with the wrong password is retried.
 **Not verified:** a real provider (Gmail, Microsoft 365, Amazon SES, …), delivery over the
 internet, the standard ports themselves, TLS 1.2 or older, and OAuth sign-in, which QueryTree doesn't support.
 
-**The mail server's certificate isn't checked.** QueryTree accepts any certificate, including an
-expired or self-signed one or one for another host name, so the connection is encrypted but the server's
-identity isn't proven. Use a mail server you reach over a network you trust.
+**The mail server's certificate is checked** unless `AllowInvalidCertificate` is `true`. The checks above
+ran before this, with the test server's self-signed certificate accepted. A test with a local TLS server
+presenting a self-signed certificate for another host name covers the refusal (nothing is sent) and the
+opt-out; a server with a certificate from a trusted public CA hasn't been tried.
 
 ## Templates
 

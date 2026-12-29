@@ -197,6 +197,10 @@ behave differently:
   created automatically have a made-up `user@DOMAIN.local` email and a random password, so those
   users can't sign in or reset their password by email. They can register again with their real
   email address, and an admin of each database connection can then give the new account access.
+- **The mail server's TLS certificate is now checked.** Older versions accepted any certificate. If
+  your mail server uses a self-signed, private-CA or mismatched certificate, **email stops** after the
+  upgrade (invitations, password resets, scheduled reports) until you add the CA to the system trust
+  store or set `Email:AllowInvalidCertificate` to `true`. See [Configuring email](mail.md).
 - New settings you may want: `RateLimiting` (sign-in attempt limits, see
   [Security settings](security.md#rate-limits)) and `Customization:AllowAdvancedQuery` (now `true` by
   default) for the [visual node builder](advanced.md).

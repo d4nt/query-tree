@@ -1,8 +1,10 @@
 ---
 title: "MySql.Data and the proprietary SNI DLLs in one build"
-status: open
+status: decided
 tasks: [confirm-mysql-data-licence]
+supersedes: [keep-mysql-data]
 created: 2026-12-29
+decided: 2026-12-29
 ---
 
 ## Context
@@ -32,4 +34,13 @@ adds Windows risk to avoid a question option 3 removes more cleanly.
 
 ## Decision
 
-(open)
+**Option 3: replace MySql.Data with the MIT-licensed MySqlConnector.** Chosen by the maintainer on
+2026-12-29, following the recommendation: it removes the GPL and FOSS exception question from future
+builds instead of relying on a legal judgement.
+
+## Consequences
+
+Supersedes `keep-mysql-data`. Builds keep shipping MySql.Data until `confirm-mysql-data-licence`, now the
+driver switch, is done. The two drivers can differ in defaults, error messages and the .NET types they
+return, so the MySQL part of the live database matrix must pass, direct and through SSH. Versions already
+released are unchanged.

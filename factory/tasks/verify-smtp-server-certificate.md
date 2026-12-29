@@ -2,7 +2,7 @@
 title: "Check the mail server's TLS certificate"
 status: done
 branch: task/verify-smtp-server-certificate
-pr: PRNUM
+pr: 
 priority: p2
 initiative: release
 phase: 5
@@ -34,4 +34,4 @@ how to change it is an open decision.
 - 2026-12-26: created.
 - 2026-12-29: `smtp-certificate-validation` decided (option 1: validate by default, with a setting to
   accept any certificate). Ready to start.
-- 2026-12-29: done on PR PRNUM (takes effect on merge): validation on unless `Email:AllowInvalidCertificate=true`.
+- 2026-12-29: done on PR  (takes effect on merge): validation on unless `Email:AllowInvalidCertificate=true`.

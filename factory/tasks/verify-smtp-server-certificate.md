@@ -26,7 +26,10 @@ how to change it is an open decision.
 ## Acceptance criteria
 
 - [x] Carries out `smtp-certificate-validation` (`Email:AllowInvalidCertificate`, default false)
-- [x] A test with a local TLS server covers a trusted and an untrusted certificate (`ApiTests/EmailCertificateTests.cs`: untrusted refused with nothing sent, accepted with the setting, default validates. A certificate from a trusted CA can't be installed in the test host, so the trusted path is MailKit's own default validation, not tested here)
+- [x] A test with a local TLS server covers a trusted and an untrusted certificate
+  (`ApiTests/EmailCertificateTests.cs`, with TLS from the start and with STARTTLS: a certificate from a
+  trusted test CA is accepted for the right host name and refused for another one or when expired; a
+  self-signed one is refused before any sign-in or email, and accepted with the setting)
 - [x] `docs/mail.md` (including *Verified settings*) and `docs/upgrading.md` describe the behaviour
 
 ## Notes
@@ -35,3 +38,8 @@ how to change it is an open decision.
 - 2026-12-29: `smtp-certificate-validation` decided (option 1: validate by default, with a setting to
   accept any certificate). Ready to start.
 - 2026-12-29: done on PR #114 (takes effect on merge): validation on unless `Email:AllowInvalidCertificate=true`.
+- 2026-12-29: review of PR #114. MailKit's revocation check refused certificates from a trusted private CA
+  (no revocation list to read), so it is now off. The trusted case had been ticked as impossible to test;
+  that was wrong: the tests now add a CA to the current user's root store and remove it afterwards
+  (Linux only, skipped elsewhere). Added host name, expiry and STARTTLS cases. With `UseSSL=false` a hidden
+  STARTTLS offer still means everything is sent in clear: documented, follow-up `require-starttls-for-email`.

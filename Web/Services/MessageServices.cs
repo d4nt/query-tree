@@ -28,7 +28,10 @@ namespace QueryTree
         {
 			using (var client = new SmtpClient())
 			{
-				// The server's certificate is checked (chain and host name) unless the administrator opts out.
+				// The server's certificate is checked (chain, dates and host name) unless the administrator opts out.
+				// Revocation isn't: MailKit checks it by default and refuses the server when no revocation list can be
+				// read, which is normal for a private CA and for a server without access to the internet.
+				client.CheckCertificateRevocation = false;
 				if (_config.GetValue<bool>("Email:AllowInvalidCertificate"))
 				{
 					client.ServerCertificateValidationCallback = (s, c, h, e) => true;

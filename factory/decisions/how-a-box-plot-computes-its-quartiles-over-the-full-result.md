@@ -1,9 +1,10 @@
 ---
 title: "How a box plot computes its quartiles over the full result"
-status: open
+status: decided
 initiative: release
 tasks: [box-plot-chart]
 created: 2026-12-28
+decided: 2026-12-29
 ---
 
 ## Context
@@ -38,4 +39,21 @@ criterion without a second code path.
 
 ## Decision
 
-(open)
+**Option 2: each platform's own percentile function where it exists, window functions on MySQL.** Chosen
+by the maintainer on 2026-12-29, over the recommendation. The reason is a principle for the Engine as a
+whole: QueryTree translates the intent in the query JSON into SQL for each platform, so where a platform
+has a command for that intent, compile to it. That also lets the platform optimise the execution in ways
+generic SQL might not allow. Median in `SummarizeNode` already works this way.
+
+- PostgreSQL and Snowflake: `PERCENTILE_CONT` as a grouped aggregate.
+- SQL Server: `PERCENTILE_CONT ... OVER`, reduced to one row per group. Compare it with the
+  `ROW_NUMBER()` form on a large table, and use the native one unless it is clearly slower.
+- MySQL 8: `ROW_NUMBER()` and `COUNT(*) OVER`, interpolating linearly as `PERCENTILE_CONT` does.
+- Whiskers run from the minimum to the maximum. The first version has no separate outlier points.
+
+## Consequences
+
+There is more than one code path, so tests must require the same quartiles from the same data on every
+platform, and a middle line equal to Median. MySQL 5.7 is unsupported, as it already is for Median. One
+extreme value can squash the boxes; outlier points could be a follow-up. `box-plot-chart` carries this
+out and adds the principle to `AGENTS.md`.

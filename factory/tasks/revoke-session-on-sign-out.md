@@ -6,7 +6,7 @@ initiative: release
 phase: 5
 decisions: [sign-out-session-revocation]
 created: 2026-12-04
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 
 ## Context
@@ -30,3 +30,5 @@ add a "sign out everywhere" action on the account page, or keep server-side sess
 
 - 2026-12-04: created from the `security-identity-and-secrets` review.
 - 2026-12-27: behaviour isn't obvious, so recorded `sign-out-session-revocation` (options and recommendation); the task waits for it.
+- 2026-12-29: `sign-out-session-revocation` decided (option 3: add "Sign out everywhere", which also signs
+  out the current browser; ordinary sign-out is unchanged). Ready to start.

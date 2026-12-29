@@ -1,9 +1,10 @@
 ---
 title: "How sign-out should revoke a session"
-status: open
+status: decided
 initiative: release
 tasks: [revoke-session-on-sign-out]
 created: 2026-12-27
+decided: 2026-12-29
 ---
 
 ## Context
@@ -31,4 +32,19 @@ session-level control is wanted.
 
 ## Decision
 
-(open)
+**Option 3: keep sign-out as it is and add "Sign out everywhere" on the account page.** Chosen by the
+maintainer on 2026-12-29, following the recommendation: small and explicit, with no new storage.
+How it should work:
+
+- It updates the account's security stamp and signs out the current browser too. Keeping this browser
+  signed in would let someone with a stolen cookie sign the owner out and stay in themselves.
+- It asks for confirmation but not for the password: the worst a stolen cookie can do with it is sign
+  everyone out, itself included.
+- Other devices are signed out at their next security stamp check (the existing 5-minute interval).
+
+## Consequences
+
+A copied cookie still survives an ordinary sign-out; `docs/security.md` must keep saying so. Changing
+the stamp should also cancel unused password-reset and email-confirmation links for the account: to be
+confirmed by a test and documented. Server-side sessions (option 1) stay possible later.
+`revoke-session-on-sign-out` carries this out.

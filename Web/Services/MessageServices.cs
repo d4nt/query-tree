@@ -28,9 +28,16 @@ namespace QueryTree
         {
 			using (var client = new SmtpClient())
 			{
-				// For demo-purposes, accept all SSL certificates (in case the server supports STARTTLS)
-				client.ServerCertificateValidationCallback = (s, c, h, e) => true;
-				
+				// The server's certificate is checked (chain, dates and host name) unless the administrator opts out.
+				// Revocation isn't: MailKit checks it by default and refuses the server when no revocation list can be
+				// read, which is normal for a private CA and for a server without access to the internet.
+				client.CheckCertificateRevocation = false;
+				if (_config.GetValue<bool>("Email:AllowInvalidCertificate"))
+				{
+					client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+				}
+
+
                 client.Connect(_config.GetValue<string>("Email:SmtpHost"), _config.GetValue<int>("Email:SmtpPort"), _config.GetValue<bool>("Email:UseSSL"));
 
 				// Note: only needed if the SMTP server requires authentication

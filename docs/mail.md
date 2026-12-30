@@ -18,9 +18,19 @@ configuration (see [Customizing](customizing.md) for where settings live):
 
 - **SmtpHost** / **SmtpPort**: your mail server.
 - **UseSSL**: `true` for an SSL connection from the start (usually port 465). With `false`,
-  QueryTree still upgrades to TLS (STARTTLS) when the server offers it (usually port 587).
+  QueryTree still upgrades to TLS (STARTTLS) when the server offers it (usually port 587). It can't
+  tell a server without TLS from someone on the network hiding the offer: in both cases the user name,
+  password and emails are sent in clear, and there is no certificate to check. **Use `true` and
+  port 465 if your mail server supports it**, unless you trust the network between the two.
 - **UseAuthentication**: `true` to sign in with **SmtpUser** and **SmtpPassword**.
 - **SenderAddress**: the From address. Emails are sent from "QueryTree" at this address.
+- **AllowInvalidCertificate**: `false` by default. QueryTree checks the mail server's TLS certificate
+  (a trusted issuer, not expired, matching **SmtpHost**) and refuses to send, or to hand over the
+  user name and password, when it fails. It doesn't check whether the certificate has been revoked,
+  so it needs no access to the issuer's revocation list. If the certificate comes from a private CA,
+  add that CA to the system trust store. Set `true` only for a certificate you can't fix (self-signed,
+  expired, or issued for another host name); the connection is then encrypted but the server's
+  identity isn't proven.
 
 As environment variables (for example in [Docker](docker.md)), the same settings are
 `Email__SmtpHost`, `Email__SmtpPort` and so on. Keep the password out of `appsettings.json` and
@@ -47,9 +57,21 @@ A scheduled report with the wrong password is retried.
 **Not verified:** a real provider (Gmail, Microsoft 365, Amazon SES, …), delivery over the
 internet, the standard ports themselves, TLS 1.2 or older, and OAuth sign-in, which QueryTree doesn't support.
 
-**The mail server's certificate isn't checked.** QueryTree accepts any certificate, including an
-expired or self-signed one or one for another host name, so the connection is encrypted but the server's
-identity isn't proven. Use a mail server you reach over a network you trust.
+**The mail server's certificate is checked** unless `AllowInvalidCertificate` is `true`. The checks above
+ran before this, with the test server's self-signed certificate accepted. Automated tests
+(`ApiTests/EmailCertificateTests.cs`) now cover the check on Linux against a local test server, signed in,
+each case both with TLS from the start and with STARTTLS:
+
+| Certificate | `AllowInvalidCertificate` | Result |
+|---|---|---|
+| From a private CA in the user's trust store, for the right host name | `false` | delivered |
+| From the same CA, for another host name | `false` | refused |
+| From the same CA, expired | `false` | refused |
+| Self-signed | `false` or not set | refused |
+| Self-signed, for another host name | `true` | delivered |
+
+When refused, neither the sign-in nor any part of the email reached the server. A server with a
+certificate from a public CA hasn't been tried, and revocation isn't checked.
 
 ## Templates
 

@@ -6,6 +6,7 @@ initiative: release
 phase: 5
 decisions: [sign-out-session-revocation]
 branch: task/revoke-session-on-sign-out
+pr: 117
 created: 2026-12-04
 updated: 2026-12-30
 ---

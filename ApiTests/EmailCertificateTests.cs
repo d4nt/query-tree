@@ -18,7 +18,8 @@ namespace QueryTree.ApiTests
     /// EmailSender checks the mail server's TLS certificate (issuer, dates, host name) unless
     /// Email:AllowInvalidCertificate is set. A local SMTP server presents the certificates, with TLS from
     /// the start (Email:UseSSL) or after STARTTLS. It offers AUTH in clear too, so a client that carried on
-    /// without a valid certificate would be seen signing in.
+    /// without a valid certificate would be seen signing in. It can also leave STARTTLS out of its offer, for
+    /// Email:RequireStartTls.
     /// </summary>
     public class EmailCertificateTests
     {
@@ -101,15 +102,17 @@ namespace QueryTree.ApiTests
             private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
             private readonly X509Certificate2 _cert;
             private readonly bool _tlsFromStart;
+            private readonly bool _offerStartTls;
             private readonly Task _session;
             private readonly List<string> _received = new List<string>();
 
             public int Port { get; }
 
-            public FakeSmtpServer(X509Certificate2 cert, bool tlsFromStart)
+            public FakeSmtpServer(X509Certificate2 cert, bool tlsFromStart, bool offerStartTls = true)
             {
                 _cert = cert;
                 _tlsFromStart = tlsFromStart;
+                _offerStartTls = offerStartTls;
                 _listener.Start();
                 Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
                 _session = Task.Run(Serve);
@@ -128,7 +131,7 @@ namespace QueryTree.ApiTests
                 {
                     using var tcp = await _listener.AcceptTcpClientAsync();
                     if (_tlsFromStart) await TalkTls(tcp.GetStream(), greet: true);
-                    else if (await Talk(tcp.GetStream(), greet: true, offerStartTls: true)) await TalkTls(tcp.GetStream(), greet: false);
+                    else if (await Talk(tcp.GetStream(), greet: true, _offerStartTls)) await TalkTls(tcp.GetStream(), greet: false);
                 }
                 catch (Exception e) when (e is IOException || e is AuthenticationException
                     || e is System.Security.Authentication.AuthenticationException || e is SocketException || e is ObjectDisposedException)
@@ -175,8 +178,8 @@ namespace QueryTree.ApiTests
             public void Dispose() { _listener.Stop(); _cert.Dispose(); }
         }
 
-        /// <summary>Sends an email with sign-in on. A null allowInvalid leaves the setting out.</summary>
-        private static void Send(FakeSmtpServer server, bool useSsl, bool? allowInvalid)
+        /// <summary>Sends an email with sign-in on. A null allowInvalid or requireStartTls leaves the setting out.</summary>
+        private static void Send(FakeSmtpServer server, bool useSsl, bool? allowInvalid, bool? requireStartTls = null)
         {
             var settings = new Dictionary<string, string>
             {
@@ -189,6 +192,7 @@ namespace QueryTree.ApiTests
                 ["Email:SenderAddress"] = "from@example.com",
             };
             if (allowInvalid != null) settings["Email:AllowInvalidCertificate"] = allowInvalid.ToString();
+            if (requireStartTls != null) settings["Email:RequireStartTls"] = requireStartTls.ToString();
             var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             new EmailSender(config).SendMail("to@example.com", "Hi", "<p>hello</p>");
         }
@@ -196,16 +200,16 @@ namespace QueryTree.ApiTests
         private static string[] Verbs(FakeSmtpServer server) =>
             server.Commands().Select(c => c.Split(' ')[0].ToUpperInvariant()).ToArray();
 
-        private static void AssertDelivered(FakeSmtpServer server, bool useSsl)
+        private static void AssertDelivered(FakeSmtpServer server, bool useSsl, bool startTls = true)
         {
             var delivery = new[] { "EHLO", "AUTH", "MAIL", "RCPT", "DATA", "QUIT" };
-            Assert.Equal(useSsl ? delivery : new[] { "EHLO", "STARTTLS" }.Concat(delivery), Verbs(server));
+            Assert.Equal(useSsl || !startTls ? delivery : new[] { "EHLO", "STARTTLS" }.Concat(delivery), Verbs(server));
         }
 
         /// <summary>Refused at the TLS handshake: no AUTH, no MAIL, nothing after STARTTLS.</summary>
-        private static void AssertRefused(FakeSmtpServer server, bool useSsl, bool? allowInvalid = false)
+        private static void AssertRefused(FakeSmtpServer server, bool useSsl, bool? allowInvalid = false, bool? requireStartTls = null)
         {
-            Assert.Throws<SslHandshakeException>(() => Send(server, useSsl, allowInvalid));
+            Assert.Throws<SslHandshakeException>(() => Send(server, useSsl, allowInvalid, requireStartTls));
             Assert.Equal(useSsl ? Array.Empty<string>() : new[] { "EHLO", "STARTTLS" }, Verbs(server));
         }
 
@@ -260,6 +264,48 @@ namespace QueryTree.ApiTests
             using var server = new FakeSmtpServer(SelfSigned("mail.other.example"), useSsl);
             Send(server, useSsl, allowInvalid: true);
             AssertDelivered(server, useSsl);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)] // accepting any certificate doesn't make a connection without one acceptable
+        public void NoStartTlsOffer_IsRefused_BeforeSigningInOrSending_WhenRequired(bool allowInvalid)
+        {
+            using var server = new FakeSmtpServer(SelfSigned(Host), tlsFromStart: false, offerStartTls: false);
+            Assert.Throws<NotSupportedException>(() => Send(server, useSsl: false, allowInvalid, requireStartTls: true));
+            var verbs = Verbs(server);
+            Assert.Contains("EHLO", verbs);
+            Assert.DoesNotContain("AUTH", verbs);
+            Assert.DoesNotContain("MAIL", verbs);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(null)] // the setting left out: off by default
+        public void NoStartTlsOffer_IsDeliveredInClear_WhenNotRequired(bool? requireStartTls)
+        {
+            using var server = new FakeSmtpServer(SelfSigned(Host), tlsFromStart: false, offerStartTls: false);
+            Send(server, useSsl: false, allowInvalid: false, requireStartTls);
+            AssertDelivered(server, useSsl: false, startTls: false);
+        }
+
+        [Theory]
+        [InlineData(true)] // UseSSL wins: TLS from the start, and STARTTLS isn't asked for
+        [InlineData(false)]
+        public void RequiringStartTls_StillDelivers_OverTls(bool useSsl)
+        {
+            using var server = new FakeSmtpServer(SelfSigned(Host), useSsl);
+            Send(server, useSsl, allowInvalid: true, requireStartTls: true);
+            AssertDelivered(server, useSsl);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RequiringStartTls_StillChecksTheCertificate(bool useSsl)
+        {
+            using var server = new FakeSmtpServer(SelfSigned(Host), useSsl);
+            AssertRefused(server, useSsl, allowInvalid: false, requireStartTls: true);
         }
     }
 }

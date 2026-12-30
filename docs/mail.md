@@ -12,16 +12,20 @@ configuration (see [Customizing](customizing.md) for where settings live):
   "SmtpPassword": "…",
   "SenderAddress": "reports@example.com",
   "UseSSL": false,
+  "RequireStartTls": true,
   "UseAuthentication": true
 }
 ```
 
 - **SmtpHost** / **SmtpPort**: your mail server.
 - **UseSSL**: `true` for an SSL connection from the start (usually port 465). With `false`,
-  QueryTree still upgrades to TLS (STARTTLS) when the server offers it (usually port 587). It can't
-  tell a server without TLS from someone on the network hiding the offer: in both cases the user name,
-  password and emails are sent in clear, and there is no certificate to check. **Use `true` and
-  port 465 if your mail server supports it**, unless you trust the network between the two.
+  QueryTree still upgrades to TLS (STARTTLS) when the server offers it (usually port 587).
+- **RequireStartTls**: `false` by default. With `UseSSL` `false`, QueryTree can't tell a server without
+  TLS from someone on the network hiding the STARTTLS offer: in both cases the user name, password and
+  emails are sent in clear, and there is no certificate to check. Set `true` to refuse instead: without
+  the offer, QueryTree reports an error before signing in or sending anything. **Use this, or `UseSSL`
+  with port 465, unless you trust the network between the two.** Leave it `false` for a server without
+  TLS, such as MailHog or a local relay. It has no effect when `UseSSL` is `true`.
 - **UseAuthentication**: `true` to sign in with **SmtpUser** and **SmtpPassword**.
 - **SenderAddress**: the From address. Emails are sent from "QueryTree" at this address.
 - **AllowInvalidCertificate**: `false` by default. QueryTree checks the mail server's TLS certificate
@@ -30,7 +34,19 @@ configuration (see [Customizing](customizing.md) for where settings live):
   so it needs no access to the issuer's revocation list. If the certificate comes from a private CA,
   add that CA to the system trust store. Set `true` only for a certificate you can't fix (self-signed,
   expired, or issued for another host name); the connection is then encrypted but the server's
-  identity isn't proven.
+  identity isn't proven. It only concerns the certificate: it doesn't turn encryption on or off.
+
+How the three settings combine:
+
+| `UseSSL` | `RequireStartTls` | Connection | Server without TLS |
+|---|---|---|---|
+| `false` | `false` | STARTTLS if offered, otherwise in clear | delivered in clear |
+| `false` | `true` | STARTTLS | refused |
+| `true` | either | TLS from the start | refused |
+
+Whenever TLS is used, the certificate is checked unless `AllowInvalidCertificate` is `true`. With
+`RequireStartTls` and `AllowInvalidCertificate` both `true`, the connection is always encrypted, but someone
+able to intercept it can still present their own certificate.
 
 As environment variables (for example in [Docker](docker.md)), the same settings are
 `Email__SmtpHost`, `Email__SmtpPort` and so on. Keep the password out of `appsettings.json` and
@@ -72,6 +88,10 @@ each case both with TLS from the start and with STARTTLS:
 
 When refused, neither the sign-in nor any part of the email reached the server. A server with a
 certificate from a public CA hasn't been tried, and revocation isn't checked.
+
+The same tests cover a server that doesn't offer STARTTLS, with `UseSSL` `false`: with `RequireStartTls` the
+email is refused before signing in or sending, whatever `AllowInvalidCertificate` says; without it, it is
+delivered in clear.
 
 ## Templates
 

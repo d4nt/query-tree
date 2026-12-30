@@ -49,6 +49,10 @@ Then open <http://localhost:8080>.
   (`querytree.key`) that encrypts stored passwords and SSH keys, and the `dataprotection-keys`
   folder that protects sign-in cookies and password-reset links. Mount a volume there, as above, so
   they survive when the container is recreated. Back them up together.
+- SQLite suits trying QueryTree out. For production, keep QueryTree's own data on **SQL Server**
+  (`Customization__DataStore=MSSqlServer`, see [Customizing](customizing.md)) from the start: with
+  SQLite, reports are sent one at a time and only one container may use the file, and changing the
+  data store later doesn't bring existing data across.
 
 Stop and start it with `docker stop querytree` and `docker start querytree`.
 

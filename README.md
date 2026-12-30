@@ -27,7 +27,9 @@ and have those reports emailed to a distribution list on a schedule.
 - **Encrypted credentials.** Database and SSH passwords are stored AES-GCM encrypted in
   QueryTree's own database, with a key file you can supply yourself (for load-balanced setups).
 - **Your own branding.** Change the system name and logo, and add your own CSS.
-- **SQLite or SQL Server** for QueryTree's own data (users, connections, reports).
+- **SQLite or SQL Server** for QueryTree's own data (users, connections, reports). Use SQL Server
+  for production and enterprise installs, and choose it from the start; see
+  [Customizing](docs/customizing.md#the-customization-section).
 
 ## Quick start
 

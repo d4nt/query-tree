@@ -1,12 +1,14 @@
 ---
 title: "Document SQLite's job limits and recommend SQL Server for production"
-status: todo
+status: done
 priority: p3
 decisions: [replace-hangfire-sqlite-decision]
 initiative: release
 phase: 5
 created: 2026-12-10
-updated: 2026-12-29
+updated: 2026-12-30
+branch: task/replace-hangfire-sqlite-storage
+pr: 115
 ---
 
 ## Context
@@ -19,13 +21,13 @@ documentation. No code change is needed.
 ## Acceptance criteria
 
 - [x] A recurring job runs once per fire on SQLite (`HangfireServer_OnSqlite_RunsAJobOnce_AndRecordsItsFailure`)
-- [ ] `docs/customizing.md` (*DataStore*) says prominently that production and enterprise installs should
+- [x] `docs/customizing.md` (*DataStore*) says prominently that production and enterprise installs should
       use SQL Server for QueryTree's own database, and that this avoids the SQLite limits
-- [ ] The SQLite limits are documented: reports are sent one at a time, and only one QueryTree process
+- [x] The SQLite limits are documented: reports are sent one at a time, and only one QueryTree process
       may use each SQLite file
-- [ ] The docs say that changing `DataStore` doesn't bring existing data across, so choose SQL Server from
+- [x] The docs say that changing `DataStore` doesn't bring existing data across, so choose SQL Server from
       the start
-- [ ] `README.md`, `docs/docker.md` and `docs/scheduling.md` point to that recommendation
+- [x] `README.md`, `docs/docker.md` and `docs/scheduling.md` point to that recommendation
 
 ## Notes
 
@@ -39,3 +41,6 @@ documentation. No code change is needed.
 - 2026-12-29: `replace-hangfire-sqlite-decision` decided (option 1: keep Hangfire.SQLite, recommend SQL
   Server for production and enterprise installs). Rewritten as a docs task; the storage isn't replaced,
   so the criterion about keeping stored jobs working no longer applies. Ready to start.
+- 2026-12-30: factory run: docs written (customizing, README, docker, scheduling); done on the PR, takes effect on merge.
+- 2026-12-30: answered the Defence's D1: the SQLite trailing `;` sentence is its own paragraph again, outside
+  the callout in `docs/customizing.md`.

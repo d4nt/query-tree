@@ -55,7 +55,10 @@ instance, but it won't send them. The test email doesn't need the job server, be
 straight away.
 
 Schedules are stored as [Hangfire](https://www.hangfire.io/) recurring jobs in QueryTree's own
-database (SQLite or SQL Server). If several instances share a SQL Server data store, you can leave
+database (SQLite or SQL Server). On SQLite, reports are sent one at a time and only one QueryTree
+process may use the file; for production and enterprise installs use SQL Server from the start (see
+[Customizing](customizing.md); changing the data store later doesn't bring existing data across).
+If several instances share a SQL Server data store, you can leave
 the job server on for all of them or turn it off on all but one: Hangfire runs each job only once.
 
 QueryTree doesn't include Hangfire's `/hangfire` dashboard: it shows and controls the jobs of

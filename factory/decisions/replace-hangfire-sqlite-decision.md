@@ -1,6 +1,6 @@
 ---
 title: "Whether to replace Hangfire.SQLite storage"
-status: decided
+status: implemented
 tasks: [replace-hangfire-sqlite-storage]
 created: 2026-12-27
 decided: 2026-12-29

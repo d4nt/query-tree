@@ -53,8 +53,19 @@ Settings are read when QueryTree starts: restart it after a change.
   which stays the recommended way in. With `false`, everyone builds reports with the wizard.
 - **DataStore**: where QueryTree keeps its own data (users, connections, reports, schedules):
   `Sqlite` (the default) or `MSSqlServer`. Set `ConnectionStrings:DefaultConnection` to a
-  matching connection string. For SQLite, keep the trailing `;`, because the job scheduler needs
-  it:
+  matching connection string.
+
+  > **Use SQL Server for production and enterprise installs.** SQLite is fine for trying
+  > QueryTree and for small single-process installs, but it has two limits that SQL Server
+  > avoids: scheduled reports are sent **one at a time** (the job scheduler's SQLite storage runs
+  > a single worker, because it would otherwise give each job to every worker), and **only one
+  > QueryTree process may use each SQLite file**. With SQL Server the scheduler uses Hangfire's
+  > own SQL Server storage with several workers, and several instances can share the database.
+  >
+  > **Choose it from the start.** Changing `DataStore` on an existing install starts with an
+  > empty database: QueryTree doesn't copy users, connections, reports or schedules across.
+
+  For SQLite, keep the trailing `;`, because the job scheduler needs it:
 
   ```json
   "ConnectionStrings": { "DefaultConnection": "Filename=querytree.db;" }

@@ -42,3 +42,5 @@ documentation. No code change is needed.
   Server for production and enterprise installs). Rewritten as a docs task; the storage isn't replaced,
   so the criterion about keeping stored jobs working no longer applies. Ready to start.
 - 2026-12-30: factory run: docs written (customizing, README, docker, scheduling); done on the PR, takes effect on merge.
+- 2026-12-30: answered the Defence's D1: the SQLite trailing `;` sentence is its own paragraph again, outside
+  the callout in `docs/customizing.md`.

@@ -63,8 +63,9 @@ Settings are read when QueryTree starts: restart it after a change.
   > own SQL Server storage with several workers, and several instances can share the database.
   >
   > **Choose it from the start.** Changing `DataStore` on an existing install starts with an
-  > empty database: QueryTree doesn't copy users, connections, reports or schedules across. For SQLite, keep the trailing `;`, because the job scheduler needs
-  it:
+  > empty database: QueryTree doesn't copy users, connections, reports or schedules across.
+
+  For SQLite, keep the trailing `;`, because the job scheduler needs it:
 
   ```json
   "ConnectionStrings": { "DefaultConnection": "Filename=querytree.db;" }

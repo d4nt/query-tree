@@ -46,7 +46,7 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   Snowflake connection fields, password/key pair sign-in (the driver signs its
                        #   login JWT offline), driver plumbing and introspection without an
                        #   account (SnowflakeConnectionApiTests), implied keys and the
-                       #   schema cache key (DbModelIntrospectionTests), email templates (EmailTemplateTests), the mail server's certificate check (EmailCertificateTests), the OpenAPI document against the mapped
+                       #   schema cache key (DbModelIntrospectionTests), email templates (EmailTemplateTests), the mail server's certificate check and required STARTTLS (EmailCertificateTests), the OpenAPI document against the mapped
                        #   routes and the matrix's statuses (OpenApiDocumentApiTests)
 Web/                   # The ASP.NET Core web app ("QueryTree" project)
   Program.cs           # App entry point / DI setup (Identity, Hangfire, DbContext)

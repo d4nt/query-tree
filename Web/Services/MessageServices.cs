@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using MailKit.Net.Smtp;
 using MailKit;
+using MailKit.Security;
 using MimeKit;
 using System.Text;
 using QueryTree.Models;
@@ -37,8 +38,7 @@ namespace QueryTree
 					client.ServerCertificateValidationCallback = (s, c, h, e) => true;
 				}
 
-
-                client.Connect(_config.GetValue<string>("Email:SmtpHost"), _config.GetValue<int>("Email:SmtpPort"), _config.GetValue<bool>("Email:UseSSL"));
+				client.Connect(_config.GetValue<string>("Email:SmtpHost"), _config.GetValue<int>("Email:SmtpPort"), GetSocketOptions());
 
 				// Note: only needed if the SMTP server requires authentication
                 if(_config.GetValue<bool>("Email:UseAuthentication")){
@@ -50,6 +50,18 @@ namespace QueryTree
 			}
         }
         
+		/// <summary>
+		/// UseSSL is TLS from the start, so RequireStartTls adds nothing to it. Without either, an offer of STARTTLS
+		/// is taken up, but a server that makes none is sent everything in clear.
+		/// </summary>
+		private SecureSocketOptions GetSocketOptions()
+		{
+			if (_config.GetValue<bool>("Email:UseSSL")) return SecureSocketOptions.SslOnConnect;
+			return _config.GetValue<bool>("Email:RequireStartTls")
+				? SecureSocketOptions.StartTls
+				: SecureSocketOptions.StartTlsWhenAvailable;
+		}
+
 		public void SendMail(string to, string subject, string body)
 		{
 			var email = new MimeMessage();

@@ -1,12 +1,15 @@
 ---
 title: "Add a setting to require STARTTLS for email"
-status: todo
+status: done
+branch: task/require-starttls-for-email
+pr: 116
 priority: p3
 initiative: release
 phase: 5
 tags: [email, security]
 depends_on: [verify-smtp-server-certificate]
 created: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## Context
@@ -22,12 +25,15 @@ Servers without TLS (MailHog, a local relay) must keep working when the setting 
 
 ## Acceptance criteria
 
-- [ ] A setting makes QueryTree refuse to sign in or send when the server doesn't offer STARTTLS (MailKit's
+- [x] A setting makes QueryTree refuse to sign in or send when the server doesn't offer STARTTLS (MailKit's
   `SecureSocketOptions.StartTls`); off by default, so existing installs keep sending
-- [ ] Tests with a server that doesn't offer STARTTLS: with the setting, an error and no `AUTH` or `MAIL`;
+- [x] Tests with a server that doesn't offer STARTTLS: with the setting, an error and no `AUTH` or `MAIL`;
   without it, delivered as now
-- [ ] `docs/mail.md` describes the setting, and how it combines with `UseSSL` and `AllowInvalidCertificate`
+- [x] `docs/mail.md` describes the setting, and how it combines with `UseSSL` and `AllowInvalidCertificate`
 
 ## Notes
 
 - 2026-12-29: created. Follow-up from the review of PR #114.
+- 2026-12-30: done (takes effect on merge): `Email:RequireStartTls`, default false. `UseSSL=true` wins (TLS from
+  the start, so there is no STARTTLS to require); `AllowInvalidCertificate` only affects the certificate check.
+  Tests are in `ApiTests/EmailCertificateTests.cs`, whose SMTP server can now leave out the STARTTLS offer.

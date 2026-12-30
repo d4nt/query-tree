@@ -1,6 +1,6 @@
 ---
 title: "How sign-out should revoke a session"
-status: decided
+status: implemented
 initiative: release
 tasks: [revoke-session-on-sign-out]
 created: 2026-12-27
@@ -44,7 +44,11 @@ How it should work:
 
 ## Consequences
 
-A copied cookie still survives an ordinary sign-out; `docs/security.md` must keep saying so. Changing
-the stamp should also cancel unused password-reset and email-confirmation links for the account: to be
-confirmed by a test and documented. Server-side sessions (option 1) stay possible later.
-`revoke-session-on-sign-out` carries this out.
+Carried out by `revoke-session-on-sign-out` (`POST /api/v1/account/sign-out-everywhere` and a button on the
+account page).
+
+- A copied cookie still survives an ordinary sign-out; `docs/security.md` must keep saying so.
+- After "Sign out everywhere", a copied cookie can still be used until its next stamp check, up to 5 minutes later.
+- Changing the stamp also cancels the account's unused password-reset and email-confirmation links. Confirmed
+  by `ApiTests/SignOutApiTests.cs` and documented.
+- Server-side sessions (option 1) stay possible later.

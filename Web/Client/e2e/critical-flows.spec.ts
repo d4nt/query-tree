@@ -277,6 +277,24 @@ test('reports are listed on the database and the session survives a fresh login'
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
 });
 
+test('sign out everywhere asks first, then signs this browser out', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Profile & security' }).click();
+  const open = page.getByRole('button', { name: 'Sign out everywhere' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Sign out everywhere?' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+
+  await open.click();
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.goto('/account');
+  await expect(page).toHaveURL(/\/login\?returnUrl=/);
+
+  await signIn(page); // the password still works
+});
+
 // Snowflake: no account is needed for the form itself. Nothing here signs in to Snowflake (a
 // wrong passphrase is refused before any connection is tried); the live checks belong to
 // snowflake-real-account-verification-and-docs.

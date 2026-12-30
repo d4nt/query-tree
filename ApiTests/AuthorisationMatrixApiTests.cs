@@ -106,6 +106,8 @@ namespace QueryTree.ApiTests
                 _ => Json(new { currentPassword = "wrong", newPassword = "N3w-passw0rd!" }), E(401, 400, 400, 400, 400, 400, 400)),
             // Already confirmed: authorised callers reach the action and are told so.
             new("POST", "/api/v1/account/confirmation-email", _ => "/api/v1/account/confirmation-email", NoBody, E(401, 400, 400, 400, 400, 400, 400)),
+            // The harness keeps the personas' cookies working afterwards (see SecurityHarness).
+            new("POST", "/api/v1/account/sign-out-everywhere", _ => "/api/v1/account/sign-out-everywhere", NoBody, E(401, 204, 204, 204, 204, 204, 204)),
             new("GET", "/api/v1/ssh-keys", _ => "/api/v1/ssh-keys", NoBody, E(401, 200, 200, 200, 200, 200, 200)),
             // Not a key file: authorised callers reach the action and get its validation error.
             new("POST", "/api/v1/ssh-keys", _ => "/api/v1/ssh-keys", _ => SshKeyUpload(), E(401, 400, 400, 400, 400, 400, 400)),

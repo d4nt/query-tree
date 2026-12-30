@@ -3,7 +3,7 @@
 // Auth model: same-origin cookie session (ASP.NET Identity). Every mutating request
 // carries the anti-forgery token in the X-XSRF-TOKEN header. Tokens are bound to the
 // signed-in identity, so the cached token is dropped whenever that identity changes
-// (login, logout, register).
+// (login, logout, sign out everywhere, register).
 import { appUrl } from './basePath';
 import { SCHEMA_VERSION } from './graph';
 import type {
@@ -158,6 +158,11 @@ export const endpoints = {
   sendConfirmationEmail: () => api<void>('/api/v1/account/confirmation-email', json('POST')),
   changePassword: (currentPassword: string, newPassword: string) =>
     api<void>('/api/v1/account/password', json('POST', { currentPassword, newPassword })),
+  /** Ends every session of this account, this browser's included (an identity change, like logout). */
+  signOutEverywhere: async () => {
+    await api<void>('/api/v1/account/sign-out-everywhere', json('POST'));
+    resetCsrfToken();
+  },
 
   // connections
   listConnections: () => api<ConnectionSummary[]>('/api/v1/connections'),

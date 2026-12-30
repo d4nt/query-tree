@@ -79,7 +79,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 // How often a signed-in cookie is re-checked against the account's security stamp: a password
-// change or reset signs the account's other sessions out within this time.
+// change or reset, or "Sign out everywhere", signs the account's other sessions out within this time.
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
 {
     options.ValidationInterval = TimeSpan.FromMinutes(5);

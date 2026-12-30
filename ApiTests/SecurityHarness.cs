@@ -81,6 +81,9 @@ namespace QueryTree.ApiTests
         {
             Factory = new QueryTreeFactory(b => b.ConfigureTestServices(services =>
             {
+                // Tests call every route with the same cookies, "sign out everywhere" included: don't
+                // re-check them, or a run longer than the app's 5 minutes would lose its sessions.
+                services.PostConfigure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromDays(1));
                 services.RemoveAll<DbManager>();
                 services.AddTransient<DbManager>(sp => new SqliteBackedDbManager(
                     _target,

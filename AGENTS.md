@@ -34,7 +34,8 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   anti-forgery on every mutating route (AntiforgeryApiTests) and the
                        #   endpoint x persona authorisation matrix (AuthorisationMatrixApiTests;
                        #   personas + route discovery in SecurityHarness.cs), no stored secret in any
-                       #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests),
+                       #   response or log (SecretsApiTests), auth rate limits (RateLimitApiTests), what log out and
+                       #   "sign out everywhere" end (SignOutApiTests),
                        #   live MSSQL/PostgreSQL/MySQL matrix, direct and PostgreSQL/MySQL through the
                        #   SSH bastion with password + uploaded key (RealDatabaseMatrixApiTests; skipped
                        #   unless QUERYTREE_LIVE_DB_TESTS is set, see docs/dev.md; every node type in .Nodes.cs;

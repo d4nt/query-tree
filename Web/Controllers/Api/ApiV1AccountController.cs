@@ -80,6 +80,23 @@ namespace QueryTree.Api
             return NoContent();
         }
 
+        /// <summary>
+        /// Ends every session of the signed-in user, this one included. This browser's cookie is
+        /// deleted now; other copies are refused at their next security stamp check (within 5 minutes).
+        /// Also cancels the account's unused password-reset and email-confirmation links.
+        /// </summary>
+        [HttpPost("/api/v1/account/sign-out-everywhere")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        public async Task<IActionResult> SignOutEverywhere()
+        {
+            var result = await Users.UpdateSecurityStampAsync(Me);
+            if (!result.Succeeded)
+                return ServerError("Your other sessions could not be signed out. Try again.");
+
+            await _signInManager.SignOutAsync();
+            return NoContent();
+        }
+
         /// <summary>(Re)sends the email-confirmation link to the signed-in user.</summary>
         [HttpPost("/api/v1/account/confirmation-email")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]

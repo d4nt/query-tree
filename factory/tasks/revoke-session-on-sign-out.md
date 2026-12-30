@@ -1,12 +1,13 @@
 ---
 title: "Revoke the session server-side on sign-out"
-status: todo
+status: done
 priority: p3
 initiative: release
 phase: 5
 decisions: [sign-out-session-revocation]
+branch: task/revoke-session-on-sign-out
 created: 2026-12-04
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## Context
@@ -22,9 +23,9 @@ add a "sign out everywhere" action on the account page, or keep server-side sess
 
 ## Acceptance criteria
 
-- [ ] Choose the behaviour (a decision file if it isn't obvious) and implement it
-- [ ] ApiTests: a cookie captured before sign-out (or "sign out everywhere") is rejected afterwards (allowing for the stamp-validation interval, or with it shortened in the test)
-- [ ] `docs/security.md` updated
+- [x] Choose the behaviour (a decision file if it isn't obvious) and implement it
+- [x] ApiTests: a cookie captured before sign-out (or "sign out everywhere") is rejected afterwards (allowing for the stamp-validation interval, or with it shortened in the test)
+- [x] `docs/security.md` updated
 
 ## Notes
 
@@ -32,3 +33,8 @@ add a "sign out everywhere" action on the account page, or keep server-side sess
 - 2026-12-27: behaviour isn't obvious, so recorded `sign-out-session-revocation` (options and recommendation); the task waits for it.
 - 2026-12-29: `sign-out-session-revocation` decided (option 3: add "Sign out everywhere", which also signs
   out the current browser; ordinary sign-out is unchanged). Ready to start.
+- 2026-12-30: done. `POST /api/v1/account/sign-out-everywhere` updates the security stamp and deletes this
+  browser's cookie; the account page has a "Sign out everywhere" button that asks first. `ApiTests/SignOutApiTests.cs`
+  (stamp checked on every request) covers this and another session's captured cookies being refused, ordinary
+  sign-out leaving copies valid, and unused password-reset and email-confirmation links being cancelled only by the
+  new action. `docs/security.md` and `docs/api.md` describe both kinds of sign-out and the 5-minute delay.

@@ -88,8 +88,22 @@ Changing or resetting a password updates the account's security stamp. Every 5 m
 cookie is checked against that stamp, so the account's other sessions are signed out within 5
 minutes of a password change.
 
-Signing out deletes the cookie in that browser. It doesn't invalidate a copy of the cookie held
-elsewhere; that copy keeps working until it expires or the password changes.
+### Signing out
+
+**Log out** deletes the cookie in that browser. It doesn't invalidate a copy of the cookie held
+elsewhere; that copy keeps working until it expires, the password changes or the account is signed
+out everywhere.
+
+**Sign out everywhere**, on the **Profile & security** page, ends every session of the account. Use
+it after losing a device, or if someone may have copied the cookie. It updates the security stamp, so:
+
+- this browser is signed out straight away
+- every other session, copied cookies included, stops working at its next check, within 5 minutes
+- unused password-reset and email-confirmation links sent earlier stop working (a password change or
+  reset cancels them too). Ask for a new one if you still need it.
+
+It asks for confirmation but not for the password, and the password stays the same. If someone else
+may know the password, change it instead: that also signs out the other sessions.
 
 ### Anti-forgery
 

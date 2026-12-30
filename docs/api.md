@@ -119,7 +119,7 @@ All are `POST`, take JSON, need the anti-forgery token, and return `204` on succ
 | Path | Body | Notes |
 | ---- | ---- | ----- |
 | `/auth/login` | `email, password, rememberMe` | Sets the session cookie |
-| `/auth/logout` | — | Clears it |
+| `/auth/logout` | — | Clears it in this browser only; see also `/account/sign-out-everywhere` |
 | `/auth/register` | `firstName, lastName, organisationName, email, password` | Creates the user and a new organisation, claims pending database invitations for that email, signs in, and sends an email-confirmation link (best effort). `details` names each invalid field |
 | `/auth/forgot-password` | `email` | Always `204` (never reveals whether the account exists); emails a link to the SPA's `/reset-password` |
 | `/auth/reset-password` | `email, code, password` | `code` from the emailed link |
@@ -138,6 +138,7 @@ a `Retry-After` header in seconds. The limits are configurable: see
 | GET    | `/account` | Profile: names, email, `emailConfirmed`, `createdOn`, organisation, `otherDatabases` (databases shared from other organisations, with `accessType`) |
 | PUT    | `/account` | `{ firstName, lastName }` |
 | POST   | `/account/password` | `{ currentPassword, newPassword }`; keeps this session signed in. A wrong current password is a `400` with `details.currentPassword` |
+| POST   | `/account/sign-out-everywhere` | No body. Ends every session of the account: clears this browser's cookie (fetch a new anti-forgery token) and refuses other copies within 5 minutes. Also cancels unused password-reset and email-confirmation links. See [Security settings](security.md#signing-out) |
 | POST   | `/account/confirmation-email` | (Re)send the email-confirmation link |
 
 `GET /session` →

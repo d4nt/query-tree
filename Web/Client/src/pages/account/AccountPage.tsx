@@ -1,13 +1,13 @@
 // Profile & security (design: account.html).
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, endpoints, errorMessage } from '../../lib/api';
 import { qk } from '../../lib/queries';
-import { usePageTitle, useSession } from '../../state/session';
-import { Alert, Avatar, Badge, Button, ErrorAlert, Field, Input, KV, Loading, RoleTag, useToast } from '../../components/ui';
-import { IconKey } from '../../components/icons';
+import { useApp, usePageTitle, useSession } from '../../state/session';
+import { Alert, Avatar, Badge, Button, ConfirmDialog, ErrorAlert, Field, Input, KV, Loading, RoleTag, useToast } from '../../components/ui';
+import { IconKey, IconLogout } from '../../components/icons';
 import { formatDate, fullName, PASSWORD_HINT } from '../../lib/util';
 
 export function AccountPage() {
@@ -147,7 +147,56 @@ export function AccountPage() {
           </div>
         </div>
       </div>
+
+      <SignOutEverywhereCard />
     </main>
+  );
+}
+
+function SignOutEverywhereCard() {
+  const { sessionChanged } = useApp();
+  const navigate = useNavigate();
+  const [confirming, setConfirming] = useState(false);
+
+  const signOut = useMutation({
+    mutationFn: endpoints.signOutEverywhere,
+    onSuccess: async () => {
+      await sessionChanged();
+      navigate('/login', { replace: true });
+    },
+  });
+
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-body" style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+        <div className="empty-icon" style={{ width: 40, height: 40, margin: 0, borderRadius: 10, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+          <IconLogout />
+        </div>
+        <div className="grow">
+          <h3>Sign out everywhere</h3>
+          <p className="muted" style={{ fontSize: 13, margin: '4px 0 10px' }}>
+            Lost a device, or left yourself signed in somewhere? End every session on your account, including this one.
+          </p>
+          <Button size="sm" onClick={() => setConfirming(true)}>
+            Sign out everywhere
+          </Button>
+        </div>
+      </div>
+      {confirming && (
+        <ConfirmDialog
+          title="Sign out everywhere?"
+          message="You'll be signed out here now, and on your other devices within 5 minutes. Any unused password-reset or email-confirmation links stop working. Your password stays the same."
+          confirmLabel="Sign out everywhere"
+          loading={signOut.isPending}
+          error={signOut.error}
+          onConfirm={() => signOut.mutate()}
+          onClose={() => {
+            setConfirming(false);
+            signOut.reset();
+          }}
+        />
+      )}
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
-// Unit tests for turning results into scatter series (src/lib/chartData.ts).
+// Unit tests for turning results into scatter series, boxes and tooltips (src/lib/chartData.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, pieTooltipHtml, scatterSeries } from '../../src/lib/chartData.ts';
+import { boxStats, boxTooltipHtml, escapeHtml, pieTooltipHtml, scatterSeries } from '../../src/lib/chartData.ts';
 import type { CellValue } from '../../src/lib/types.ts';
 
 const data = (columns: string[], rows: CellValue[][]) => ({ columns, columnTypes: columns.map((c) => (c === 'region' ? 'varchar' : 'int')), rows });
@@ -39,4 +39,16 @@ test('pie tooltip escapes the slice name from the database', () => {
   assert.ok(html.startsWith('<span>•</span>'));
   assert.ok(html.includes('<b>1234</b> · 12.5%'));
   assert.equal(escapeHtml(`a&b"c'd`), 'a&amp;b&quot;c&#39;d');
+});
+
+test('a box per row: five numbers after the axis, or none for a group without values', () => {
+  assert.deepEqual(boxStats([['North', 1, '2.5', 3, 4, 5], ['South', null, null, null, null, null], [null, 0, 0, 0, 0, 0]]), [[1, 2.5, 3, 4, 5], null, [0, 0, 0, 0, 0]]);
+});
+
+test('box tooltip lists the numbers from the top down and escapes the group name', () => {
+  assert.equal(
+    boxTooltipHtml('<b>x</b>', [1, 2, 3, 4, 5], String),
+    '&lt;b&gt;x&lt;/b&gt;<br/>Maximum: <b>5</b><br/>Upper quartile: <b>4</b><br/>Median: <b>3</b><br/>Lower quartile: <b>2</b><br/>Minimum: <b>1</b>'
+  );
+  assert.ok(boxTooltipHtml('', [1, 2, 3, 4, 5], String).startsWith('(empty)<br/>'));
 });

@@ -80,3 +80,21 @@ export function scatterSeries(
   const plotted = series.filter((s) => s.points.length > 0);
   return { series: plotted, points: plotted.reduce((n, s) => n + s.points.length, 0) };
 }
+
+/** Minimum, lower quartile, median, upper quartile, maximum: the order both the Engine and ECharts use. */
+export type BoxStats = [number, number, number, number, number];
+
+/** The box of each box plot row (axis, then the five numbers), or null for a group without values. */
+export function boxStats(rows: CellValue[][]): (BoxStats | null)[] {
+  return rows.map((r) => {
+    const stats = [1, 2, 3, 4, 5].map((i) => toNumber(r[i]));
+    return stats.some((v) => v == null) ? null : (stats as BoxStats);
+  });
+}
+
+/** Tooltip HTML for one box: largest number first, as they are drawn. */
+export function boxTooltipHtml(category: string, stats: BoxStats, formatValue: (n: number) => string): string {
+  const [min, q1, median, q3, max] = stats.map(formatValue);
+  const lines = [['Maximum', max], ['Upper quartile', q3], ['Median', median], ['Lower quartile', q1], ['Minimum', min]];
+  return [escapeHtml(category || '(empty)'), ...lines.map(([label, v]) => `${label}: <b>${v}</b>`)].join('<br/>');
+}

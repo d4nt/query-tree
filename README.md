@@ -14,7 +14,7 @@ and have those reports emailed to a distribution list on a schedule.
 - **Two ways to build a report.** A step-by-step **guided wizard** (table → columns → filter,
   summarise and sort → review) with live row counts at every step, and a **visual node builder**
   for joins, appends, multi-step filters and charts.
-- **Charts.** Bar, line, area, scatter and pie charts, shown on the report page and in the builder preview.
+- **Charts.** Bar, line, area, scatter and pie charts and box plots, shown on the report page and in the builder preview.
 - **Scheduled emails.** Daily, weekly or monthly, with the full results attached as an Excel file.
 - **Excel export** of any report's results.
 - **Teams and per-database access.** Each organisation has its members and databases. Every

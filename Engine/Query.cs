@@ -64,6 +64,8 @@ namespace QueryTree.Engine
                 n = new AppendNode();
             else if (GraphNode.IsChartType(nodeSettings["Type"].ToString()))
                 n = new GraphNode();
+            else if (nodeSettings["Type"].ToString() == BoxPlotNode.TypeName)
+                n = new BoxPlotNode();
             else if (nodeSettings["Type"].ToString() == "Extract")
                 n = new ExtractNode();
 

@@ -278,49 +278,6 @@ namespace QueryTree.Engine
             return tieBreak == TieBreak.None && column < types.Count ? TieBreakForType(types[column]) : tieBreak;
         }
 
-        /// <summary>
-        /// Median is a number-only calculation. A column whose type is known not to hold numbers
-        /// (text, dates, booleans) is refused with a clear message instead of a database error
-        /// (PostgreSQL has no percentile_cont over text; MySQL would silently average converted
-        /// strings). Unknown types are left to the database.
-        /// </summary>
-        private void EnsureMedianColumnIsNumeric(string columnName, string columnType)
-        {
-            if (columnType == null || IsNumberType(columnType)) return;
-
-            if (IsTextType(columnType) || IsDateType(columnType) || IsBoolType(columnType))
-            {
-                throw new QueryDefinitionException(string.Format(
-                    "Median needs a column of numbers, but '{0}' is {1}. Choose a number column, or use Count, Minimum or Maximum.",
-                    columnName, columnType));
-            }
-        }
-
-        /// <summary>
-        /// The value a median is taken over, as a floating-point number so an even count averages
-        /// the two middle values without integer truncation or overflow (PostgreSQL's
-        /// percentile_cont works in double precision; the other dialects match it).
-        /// </summary>
-        private string GetMedianValueSql(int columnIndex, string columnType)
-        {
-            var column = string.Format("Column_{0:D}", columnIndex);
-            switch (DatabaseType)
-            {
-                case DatabaseType.PostgreSQL:
-                    // money has no direct cast to double precision
-                    return string.Equals(columnType, "money", StringComparison.OrdinalIgnoreCase)
-                        ? string.Format("CAST(CAST({0} AS NUMERIC) AS DOUBLE PRECISION)", column)
-                        : string.Format("CAST({0} AS DOUBLE PRECISION)", column);
-                case DatabaseType.SQLServer:
-                case DatabaseType.Snowflake:
-                    return string.Format("CAST({0} AS FLOAT)", column);
-                default:
-                    // MySQL's AVG never truncates (integers and decimals average to an exact
-                    // DECIMAL, floats to DOUBLE), and CAST(... AS DOUBLE) needs 8.0.17.
-                    return column;
-            }
-        }
-
         public override string GetQuerySql()
         {
             var input1 = InputDict[Inputs[0]];
@@ -365,9 +322,9 @@ namespace QueryTree.Engine
                 {
                     var columnType = columnIndex >= 0 && columnIndex < inputColumnTypes.Count ? inputColumnTypes[columnIndex] : null;
                     var columnName = columnIndex >= 0 && columnIndex < inputColumns.Count ? inputColumns[columnIndex] : null;
-                    EnsureMedianColumnIsNumeric(columnName, columnType);
+                    EnsureColumnIsNumeric("Median", columnName, columnType, ", or use Count, Minimum or Maximum");
 
-                    var value = GetMedianValueSql(columnIndex, columnType);
+                    var value = GetNumberValueSql(columnIndex, columnType);
 
                     if (DatabaseType == DatabaseType.PostgreSQL)
                     {

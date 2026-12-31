@@ -53,6 +53,51 @@ namespace QueryTree.Engine
                 : TieBreak.None;
         }
 
+        /// <summary>
+        /// Medians and quartiles are calculated over numbers only. A column whose type is known not to hold them
+        /// (text, dates, booleans) is refused with a clear message instead of a database error
+        /// (PostgreSQL has no percentile_cont over text; MySQL would silently average converted
+        /// strings). Unknown types are left to the database.
+        /// </summary>
+        /// <param name="calculation">What needs the numbers, to start the message with.</param>
+        /// <param name="alternative">What else the message suggests, after "Choose a number column".</param>
+        private protected void EnsureColumnIsNumeric(string calculation, string columnName, string columnType, string alternative = "")
+        {
+            if (columnType == null || IsNumberType(columnType)) return;
+
+            if (IsTextType(columnType) || IsDateType(columnType) || IsBoolType(columnType))
+            {
+                throw new QueryDefinitionException(string.Format(
+                    "{0} needs a column of numbers, but '{1}' is {2}. Choose a number column{3}.",
+                    calculation, columnName, columnType, alternative));
+            }
+        }
+
+        /// <summary>
+        /// The value a median or quartile is taken over, as a floating-point number so that a value between
+        /// two others has no integer truncation or overflow (PostgreSQL's
+        /// percentile_cont works in double precision; the other dialects match it).
+        /// </summary>
+        private protected string GetNumberValueSql(int columnIndex, string columnType)
+        {
+            var column = string.Format("Column_{0:D}", columnIndex);
+            switch (DatabaseType)
+            {
+                case DatabaseType.PostgreSQL:
+                    // money has no direct cast to double precision
+                    return string.Equals(columnType, "money", StringComparison.OrdinalIgnoreCase)
+                        ? string.Format("CAST(CAST({0} AS NUMERIC) AS DOUBLE PRECISION)", column)
+                        : string.Format("CAST({0} AS DOUBLE PRECISION)", column);
+                case DatabaseType.SQLServer:
+                case DatabaseType.Snowflake:
+                    return string.Format("CAST({0} AS FLOAT)", column);
+                default:
+                    // MySQL's own arithmetic on integers and decimals is exact (AVG, and a value times a
+                    // DECIMAL weight), on floats DOUBLE, and CAST(... AS DOUBLE) needs 8.0.17.
+                    return column;
+            }
+        }
+
 		/// <summary>
 		/// Based on this node's inputs and settings, what columns will it 
         /// return, default implementation returns all the columns from its 

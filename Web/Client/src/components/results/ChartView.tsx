@@ -1,7 +1,8 @@
-// Renders a chart node's results (Bar / Line / Area / Scatter / Pie) with Apache ECharts.
+// Renders a chart node's results (Bar / Line / Area / Scatter / Box / Pie) with Apache ECharts.
 //
 // The Engine returns the chart's horizontal axis as the first column and each data series
-// as a following column (a scatter chart's colour column comes last). The results table is always shown alongside, so the chart never
+// as a following column (a scatter chart's colour column comes last; a box plot has its minimum,
+// quartiles and maximum instead). The results table is always shown alongside, so the chart never
 // carries the data alone (it is also the accessible table view).
 //
 // Styling follows the dataviz guidance used for this app: validated categorical palette in
@@ -9,16 +10,16 @@
 // gaps), recessive grid/axes, a legend only for 2+ series, and hover tooltips everywhere.
 import { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
+import { BarChart, BoxplotChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsCoreOption } from 'echarts/core';
 import type { ChartSpec } from '../../lib/graph';
-import { pieTooltipHtml, scatterSeries, toNumber } from '../../lib/chartData';
+import { boxStats, boxTooltipHtml, pieTooltipHtml, scatterSeries, toNumber } from '../../lib/chartData';
 import type { GridData } from './ResultsGrid';
 import { formatCell, formatNumber } from '../../lib/util';
 
-echarts.use([BarChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
+echarts.use([BarChart, BoxplotChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
 
 // Validated categorical palette (dataviz reference instance, light mode), fixed order.
 const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -57,6 +58,48 @@ function tickFormatter(values: number[]): (v: number) => string {
   const size = Math.max(Math.abs(min), Math.abs(max));
   if (size < 10_000) return String;
   return max - min < size / 5 ? formatNumber : (v) => compact.format(v);
+}
+
+const isCrowded = (categories: string[]) => categories.length > MAX_VISIBLE_CATEGORIES;
+
+function categoryAxis(categories: string[], boundaryGap: boolean) {
+  const longLabels = categories.some((c) => c.length > 10);
+  return {
+    type: 'category',
+    data: categories,
+    boundaryGap,
+    axisLine: { lineStyle: { color: INK.axis } },
+    axisTick: { show: false },
+    axisLabel: {
+      color: INK.text2,
+      fontSize: 11.5,
+      hideOverlap: true,
+      rotate: longLabels && !isCrowded(categories) ? 30 : 0,
+      formatter: (v: string) => truncate(v, 16),
+    },
+  };
+}
+
+/** Scrolls through the categories when there are too many to show at once. */
+function categoryZoom(categories: string[]) {
+  if (!isCrowded(categories)) return undefined;
+  return [
+    { type: 'inside', startValue: 0, endValue: MAX_VISIBLE_CATEGORIES - 1, zoomOnMouseWheel: false, moveOnMouseWheel: true },
+    {
+      type: 'slider',
+      height: 18,
+      bottom: 8,
+      startValue: 0,
+      endValue: MAX_VISIBLE_CATEGORIES - 1,
+      borderColor: 'transparent',
+      backgroundColor: '#f2f4f8',
+      fillerColor: 'rgba(79,70,229,.12)',
+      handleStyle: { color: '#fff', borderColor: INK.axis },
+      moveHandleSize: 0,
+      showDetail: false,
+      brushSelect: false,
+    },
+  ];
 }
 
 function buildScatterOption(data: GridData, colorColumn: number | null): BuiltChart {
@@ -122,11 +165,67 @@ function buildScatterOption(data: GridData, colorColumn: number | null): BuiltCh
   };
 }
 
+function buildBoxOption(data: GridData): BuiltChart {
+  const [axis, first] = data.columns;
+  if (!axis || data.columns.length < 6 || data.rows.length === 0) return null;
+
+  // "Minimum total_amount" -> "total_amount"
+  const value = first.replace(/^Minimum /, '');
+  const categories = data.rows.map((r) => formatCell(r[0], data.columnTypes[0]));
+  const boxes = boxStats(data.rows);
+  const drawn = boxes.flatMap((b) => b ?? []);
+  if (drawn.length === 0) return { empty: `No group has a number in ${value}.` };
+
+  return {
+    label: `Box plot of ${value} by ${axis} (${categories.length} ${categories.length === 1 ? 'group' : 'groups'})`,
+    option: {
+      textStyle: { fontFamily: FONT },
+      animationDuration: 450,
+      grid: { left: 8, right: 16, top: 16, bottom: isCrowded(categories) ? 52 : 8, outerBoundsMode: 'same', outerBoundsContain: 'all' },
+      tooltip: {
+        ...tooltipBase,
+        // Anywhere above a group, not just on its thin box.
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(79,70,229,.06)' } },
+        formatter: (p: { dataIndex: number }[]) => {
+          const box = p.length > 0 ? boxes[p[0].dataIndex] : null;
+          return box ? boxTooltipHtml(categories[p[0].dataIndex], box, formatNumber) : '';
+        },
+      },
+      xAxis: categoryAxis(categories, true),
+      yAxis: {
+        type: 'value',
+        // Boxes show a spread, not a size: they needn't start at zero.
+        scale: true,
+        name: value,
+        nameLocation: 'middle',
+        nameGap: 44,
+        nameTextStyle: { color: INK.text2, fontSize: 12 },
+        splitLine: { lineStyle: { color: INK.grid } },
+        axisLabel: { color: INK.text3, fontSize: 11.5, formatter: tickFormatter(drawn) },
+      },
+      dataZoom: categoryZoom(categories),
+      series: [
+        {
+          name: value,
+          type: 'boxplot',
+          // A group without values keeps its place on the axis, with no box ('-' is ECharts' missing value).
+          data: boxes.map((b) => b ?? ['-', '-', '-', '-', '-']),
+          boxWidth: [8, 48],
+          itemStyle: { color: 'rgba(37,125,224,.18)', borderColor: SERIES_COLORS[0], borderWidth: 2 },
+          emphasis: { itemStyle: { color: 'rgba(37,125,224,.32)', borderColor: SERIES_COLORS[0], borderWidth: 2, shadowColor: 'transparent' } },
+        },
+      ],
+    },
+  };
+}
+
 /** Null: nothing to plot until the chart has rows and columns. */
 type BuiltChart = { option: EChartsCoreOption; label: string } | { empty: string } | null;
 
 function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridData): BuiltChart {
   if (type === 'Scatter Chart') return buildScatterOption(data, colorColumn);
+  if (type === 'Box Plot') return buildBoxOption(data);
   const [axis, ...allSeries] = data.columns;
   const series = allSeries.slice(0, SERIES_COLORS.length);
   if (!axis || series.length === 0 || data.rows.length === 0) return null;
@@ -191,8 +290,6 @@ function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridD
   const isLine = type === 'Line Chart' || isArea;
   const stack = isArea && stacked && multi;
   const kind = stack ? 'Stacked area' : isArea ? 'Area' : isLine ? 'Line' : 'Bar';
-  const crowded = categories.length > MAX_VISIBLE_CATEGORIES;
-  const longLabels = categories.some((c) => c.length > 10);
 
   return {
     label: `${kind} chart of ${series.join(', ')} by ${axis} (${categories.length} ${isLine ? 'points' : 'categories'})`,
@@ -200,7 +297,7 @@ function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridD
       color: SERIES_COLORS,
       textStyle: { fontFamily: FONT },
       animationDuration: 450,
-      grid: { left: 8, right: 16, top: multi ? 40 : 16, bottom: crowded ? 52 : 8, containLabel: true },
+      grid: { left: 8, right: 16, top: multi ? 40 : 16, bottom: isCrowded(categories) ? 52 : 8, containLabel: true },
       legend: multi
         ? { ...legendBase, icon: 'roundRect' }
         : undefined,
@@ -212,44 +309,13 @@ function buildChartOption({ type, stacked, colorColumn }: ChartSpec, data: GridD
           : { type: 'shadow', shadowStyle: { color: 'rgba(79,70,229,.06)' } },
         valueFormatter: (v: unknown) => (v == null ? '—' : formatNumber(Number(v))),
       },
-      xAxis: {
-        type: 'category',
-        data: categories,
-        boundaryGap: !isLine,
-        axisLine: { lineStyle: { color: INK.axis } },
-        axisTick: { show: false },
-        axisLabel: {
-          color: INK.text2,
-          fontSize: 11.5,
-          hideOverlap: true,
-          rotate: longLabels && !crowded ? 30 : 0,
-          formatter: (v: string) => truncate(v, 16),
-        },
-      },
+      xAxis: categoryAxis(categories, !isLine),
       yAxis: {
         type: 'value',
         splitLine: { lineStyle: { color: INK.grid } },
         axisLabel: { color: INK.text3, fontSize: 11.5, formatter: (v: number) => compact.format(v) },
       },
-      dataZoom: crowded
-        ? [
-            { type: 'inside', startValue: 0, endValue: MAX_VISIBLE_CATEGORIES - 1, zoomOnMouseWheel: false, moveOnMouseWheel: true },
-            {
-              type: 'slider',
-              height: 18,
-              bottom: 8,
-              startValue: 0,
-              endValue: MAX_VISIBLE_CATEGORIES - 1,
-              borderColor: 'transparent',
-              backgroundColor: '#f2f4f8',
-              fillerColor: 'rgba(79,70,229,.12)',
-              handleStyle: { color: '#fff', borderColor: INK.axis },
-              moveHandleSize: 0,
-              showDetail: false,
-              brushSelect: false,
-            },
-          ]
-        : undefined,
+      dataZoom: categoryZoom(categories),
       series: series.map((name, i) =>
         isLine
           ? {

@@ -60,6 +60,7 @@ const HEADINGS: Record<string, { title: string; help: string }> = {
   'Pie Chart': { title: 'Chart', help: 'Each row is a slice sized by the value column.' },
   'Area Chart': { title: 'Chart', help: 'Values are plotted in order of the axis column, filled down to the axis.' },
   'Scatter Chart': { title: 'Chart', help: 'One point per row, placed by its numbers.' },
+  'Box Plot': { title: 'Chart', help: 'One box per group, calculated from all the rows that reach it.' },
 };
 
 export function Inspector(props: InspectorProps) {
@@ -609,11 +610,13 @@ function ChartSettings({ node, columns, onChange }: InspectorProps) {
   const input = inputColumns(node, columns);
   if (input.length === 0) return <NeedsInput />;
   const series = seriesIndexes(node, input);
-  const single = node.Type === 'Pie Chart';
+  const pie = node.Type === 'Pie Chart';
+  const box = node.Type === 'Box Plot';
+  const single = pie || box;
   const scatter = node.Type === 'Scatter Chart';
   return (
     <>
-      <Field label={single ? 'Slice labels' : 'Horizontal axis'}>
+      <Field label={pie ? 'Slice labels' : box ? 'Group by' : 'Horizontal axis'} hint={box ? 'Each different value gets a box, such as a status or region.' : undefined}>
         {(id) => (
           <Select id={id} value={node.HorizontalAxis ?? ''} onChange={(e) => onChange({ HorizontalAxis: e.target.value })}>
             <option value="">Choose a column…</option>
@@ -628,7 +631,7 @@ function ChartSettings({ node, columns, onChange }: InspectorProps) {
         )}
       </Field>
       <div className="field">
-        <label>{single ? 'Slice size' : 'Values to plot'}</label>
+        <label>{pie ? 'Slice size' : box ? 'Values to summarise' : 'Values to plot'}</label>
         <div className="check-list">
           {input.map((c, i) =>
             isNumericType(c.type) || series.includes(i) ? (
@@ -649,7 +652,8 @@ function ChartSettings({ node, columns, onChange }: InspectorProps) {
             ) : null
           )}
         </div>
-        {!input.some((c) => isNumericType(c.type)) && <span className="hint">No numeric columns reach this chart — add a Summarise node before it.</span>}
+        {!input.some((c) => isNumericType(c.type)) && <span className="hint">{box ? 'No numeric columns reach this chart.' : 'No numeric columns reach this chart — add a Summarise node before it.'}</span>}
+        {box && <span className="hint">The box holds the middle half of the values, with a line at the median. The whiskers reach the minimum and maximum.</span>}
       </div>
       {node.Type === 'Area Chart' && (
         <Field label="Several values" hint={node.Stacked ? 'Areas add up to a total: use it for parts of a whole.' : 'Each area starts at zero, so they can be compared.'}>

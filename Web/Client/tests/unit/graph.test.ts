@@ -521,7 +521,7 @@ test('every engine FilterOperator is offered, so saved filters keep their operat
 /** Position of a column of orders. */
 const orderCol = (name: string) => tables.find((t) => t.displayName === 'orders')!.columns.findIndex((c) => c.name === name);
 
-function chart(type: 'Area Chart' | 'Scatter Chart', patch: Partial<CanvasNode>): CanvasNode[] {
+function chart(type: 'Area Chart' | 'Scatter Chart' | 'Box Plot', patch: Partial<CanvasNode>): CanvasNode[] {
   return [table('orders', 'o'), { ...createNode(type, { x: 0, y: 0 }, ['o']), Id: 'chart', ...patch }];
 }
 const chartIssues = (nodes: CanvasNode[]) => validateNodes(nodes, tables).filter((i) => i.nodeId === 'chart').map((i) => i.message);
@@ -586,4 +586,39 @@ test('chart settings survive saving, and tell the chart view how to draw', () =>
 
   assert.equal(chartSpec(table('orders', 'o')), null);
   assert.equal(chartSpec(undefined), null);
+});
+
+test('a box plot returns its group and the five numbers, named as the Engine names them', () => {
+  assert.ok(PALETTE.find((g) => g.group === 'Charts')!.types.includes('Box Plot') && isChart('Box Plot'));
+  const flow = (patch: Partial<CanvasNode>) => computeColumns(chart('Box Plot', patch), tables).get('chart')!;
+
+  const box = flow({ HorizontalAxis: 'status', DataSeriesColumnIndexes: [orderCol('total_amount')] });
+  assert.deepEqual(box.map((c) => c.name), ['status', 'Minimum total_amount', 'Lower quartile total_amount', 'Median total_amount', 'Upper quartile total_amount', 'Maximum total_amount']);
+  assert.equal(box[0].type, tables.find((t) => t.displayName === 'orders')!.columns[orderCol('status')].dataType);
+  assert.ok(box.slice(1).every((c) => c.type === 'double'));
+  assert.deepEqual(flow({ HorizontalAxis: 'gone', DataSeriesColumnIndexes: [99] }), []);
+});
+
+test('a box plot validates its group and values', () => {
+  const box = { HorizontalAxis: 'status', DataSeriesColumnIndexes: [orderCol('total_amount')] };
+  assert.deepEqual(chartIssues(chart('Box Plot', box)), []);
+  assert.deepEqual(chartIssues(chart('Box Plot', {})), ['Choose the column to group by.', 'Choose the values to summarise.']);
+  assert.deepEqual(chartIssues(chart('Box Plot', { ...box, HorizontalAxis: 'gone' })), ['Choose the column to group by.']);
+  assert.deepEqual(chartIssues(chart('Box Plot', { ...box, DataSeriesColumnIndexes: [99] })), ['The column of values no longer exists.']);
+  assert.deepEqual(chartIssues(chart('Box Plot', { ...box, DataSeriesColumnIndexes: [orderCol('status')] })), ['A box plot needs a column of numbers.']);
+});
+
+test('a box plot survives saving, and its values follow their column', () => {
+  const nodes = chart('Box Plot', { HorizontalAxis: 'status', DataSeriesColumnIndexes: [4] });
+  const saved = fromEngineNodes(parseDefinition(serializeDefinition(nodes, 'chart'))!.Nodes).find((n) => n.Id === 'chart')!;
+  assert.deepEqual([saved.Type, saved.HorizontalAxis, saved.DataSeriesColumnIndexes], ['Box Plot', 'status', [4]]);
+  assert.deepEqual(chartSpec(saved), { type: 'Box Plot', stacked: false, colorColumn: null });
+
+  const viaSelect: CanvasNode[] = [
+    table('orders', 'o'),
+    { ...createNode('Select', { x: 0, y: 0 }, ['o']), Id: 'sel', IncludedColumnIndexes: [3, 4], ColumnAliases: [null, null] },
+    { ...createNode('Box Plot', { x: 0, y: 0 }, ['sel']), Id: 'chart', HorizontalAxis: 'status', DataSeriesColumnIndexes: [1] },
+  ];
+  const moved = byId(edit(viaSelect, 'sel', { IncludedColumnIndexes: [3, 0, 4], ColumnAliases: [null, null, null] }), 'chart');
+  assert.deepEqual(moved.DataSeriesColumnIndexes, [2]);
 });

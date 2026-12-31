@@ -267,7 +267,8 @@ export type NodeType =
   | 'Line Chart'
   | 'Pie Chart'
   | 'Area Chart'
-  | 'Scatter Chart';
+  | 'Scatter Chart'
+  | 'Box Plot';
 
 export interface NodeDef {
   Id: string;

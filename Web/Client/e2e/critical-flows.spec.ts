@@ -241,6 +241,35 @@ test('area and scatter charts in the visual node builder', async ({ page }) => {
   await expect(page.getByRole('img', { name: scatter })).toBeVisible();
 });
 
+test('a box plot in the visual node builder', async ({ page }) => {
+  await signIn(page);
+  await page.goto(connectionUrl);
+  await page.getByRole('link', { name: /Visual node builder/ }).click();
+  await page.getByLabel('Start from table').selectOption('orders');
+  await page.getByRole('button', { name: 'Box plot', exact: true }).click();
+  await expect(page.getByText('Choose the column to group by.').first()).toBeVisible();
+  await page.getByLabel('Group by', { exact: true }).selectOption('status');
+  await page.getByRole('radio', { name: 'total_amount' }).check();
+
+  await page.getByRole('complementary', { name: 'Node settings' }).getByRole('button', { name: 'Preview' }).click();
+  const preview = page.getByRole('region', { name: 'Preview results' });
+  const box = 'Box plot of total_amount by status (3 groups)';
+  await expect(preview.getByRole('img', { name: box })).toBeVisible();
+  // Minimum, percentile_cont(0.25 / 0.5 / 0.75) and maximum of the seeded orders.
+  await expect(preview.getByRole('row', { name: /Cancelled\s+46\s+164\s+259\.75\s+351\.25\s+473\.5/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save report' }).click();
+  const save = page.getByRole('dialog', { name: 'Save report' });
+  await save.getByLabel('Report name').fill('Order size spread');
+  await save.getByRole('button', { name: 'Save & view report' }).click();
+  await expect(page.getByRole('heading', { name: 'Order size spread' })).toBeVisible();
+  await expect(page.getByRole('img', { name: box })).toBeVisible();
+  await expect(page.locator('.chart-wrap canvas')).toBeVisible();
+  // Hovering anywhere over a group shows its numbers.
+  await page.getByRole('img', { name: box }).hover();
+  await expect(page.locator('.chart-wrap')).toContainText(/Pending.*Upper quartile: /);
+});
+
 test('a median in the visual node builder is the middle value of each group', async ({ page }) => {
   await signIn(page);
   await page.goto(connectionUrl);

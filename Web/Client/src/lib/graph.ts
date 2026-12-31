@@ -70,9 +70,13 @@ export const NODE_META: Record<NodeType, NodeMeta> = {
   'Pie Chart': { label: 'Pie chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show shares of a total.' },
   'Area Chart': { label: 'Area chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show the results as filled lines, stacked or overlapping.' },
   'Scatter Chart': { label: 'Scatter chart', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Plot numbers against each other as points.' },
+  'Box Plot': { label: 'Box plot', chip: 'nt-chart', dot: '#db2777', inputs: 1, hint: 'Show how the numbers in each group are spread out.' },
 };
 
-const CHART_TYPES: NodeType[] = ['Bar Chart', 'Line Chart', 'Area Chart', 'Scatter Chart', 'Pie Chart'];
+const CHART_TYPES: NodeType[] = ['Bar Chart', 'Line Chart', 'Area Chart', 'Scatter Chart', 'Box Plot', 'Pie Chart'];
+
+/** The columns a box plot calculates after its axis, as the Engine names them (Engine/BoxPlotNode.cs). */
+const BOX_PLOT_CALCULATIONS = ['Minimum', 'Lower quartile', 'Median', 'Upper quartile', 'Maximum'];
 
 export const PALETTE: { group: string; types: NodeType[] }[] = [
   { group: 'Starting points', types: ['Data Table', 'Append'] },
@@ -565,8 +569,13 @@ export function computeColumns(nodes: CanvasNode[], tables: Table[]): Map<string
       }
       case 'Extract':
         return [...input, { name: n.ResultColumnName || 'Extracted', type: 'varchar' }];
+      case 'Box Plot': {
+        const axis = input.find((c) => c.name === n.HorizontalAxis);
+        const value = input[n.DataSeriesColumnIndexes?.[0] ?? -1];
+        return [...(axis ? [axis] : []), ...(value ? BOX_PLOT_CALCULATIONS.map((c) => ({ name: `${c} ${value.name}`, type: 'double' })) : [])];
+      }
       default: {
-        // charts: horizontal axis (by name) + series (by index) + a scatter chart's colour column
+        // other charts: horizontal axis (by name) + series (by index) + a scatter chart's colour column
         const out: ColumnInfo[] = [];
         const axis = input.find((c) => c.name === n.HorizontalAxis);
         if (axis) out.push(axis);
@@ -685,6 +694,15 @@ export function validateNodes(nodes: CanvasNode[], tables: Table[], columns = co
         else if (series.some((i) => i >= input.length)) add(n, 'A plotted column no longer exists.');
         else if (series.some((i) => !isNumericType(input[i].type))) add(n, 'The values to plot need to be columns of numbers.');
         if (scatter && n.ColorColumnIndex != null && !input[n.ColorColumnIndex]) add(n, 'The colour column no longer exists.');
+        break;
+      }
+      case 'Box Plot': {
+        // The Engine refuses each of these too.
+        const series = seriesIndexes(n, input);
+        if (!input.some((c) => c.name === n.HorizontalAxis)) add(n, 'Choose the column to group by.');
+        if (series.length === 0) add(n, 'Choose the values to summarise.');
+        else if (!input[series[0]]) add(n, 'The column of values no longer exists.');
+        else if (!isNumericType(input[series[0]].type)) add(n, 'A box plot needs a column of numbers.');
         break;
       }
       default:
@@ -1013,7 +1031,7 @@ export function describeNode(
       const series = seriesIndexes(n, input).map((i) => input[i]?.name).filter(Boolean) as string[];
       const scatter = n.Type === 'Scatter Chart';
       if (scatter && n.ColorColumnIndex != null) series.push(`coloured by ${col(n.ColorColumnIndex)}`);
-      return { title: NODE_META[n.Type].label, sub: n.HorizontalAxis ? `${scatter ? 'against' : 'by'} ${n.HorizontalAxis}` : 'Choose axis & values', chips: series };
+      return { title: NODE_META[n.Type].label, sub: n.HorizontalAxis ? `${scatter ? 'against' : 'by'} ${n.HorizontalAxis}` : n.Type === 'Box Plot' ? 'Choose groups & values' : 'Choose axis & values', chips: series };
     }
   }
 }

@@ -5,6 +5,7 @@ priority: p3
 initiative: engine-review
 tags: [engine, spa, bug]
 branch: task/date-operators-offered-on-time-of-day-columns-fail
+pr: 120
 created: 2026-11-30
 updated: 2026-12-31
 ---

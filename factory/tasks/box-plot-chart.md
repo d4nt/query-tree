@@ -27,7 +27,7 @@ plumbing (Engine node registration, `graph.ts`, inspector, `ChartView.tsx`) adde
 ## Acceptance criteria
 
 - [x] Box plot node in the builder palette with inspector settings, validation, preview and the report page
-- [x] Correct quartiles over the full result (not just the rows loaded in the browser), on all supported databases or with a clear message where unsupported
+- [x] Correct quartiles over the full result (not just the rows loaded in the browser), on all supported databases or with a clear message where unsupported. Run live: PostgreSQL 16, MySQL 8.0 and SQL Server (live-db-matrix run 52915960503, all targets, no BoxPlot failure). Not run live: Snowflake (no account; follow-up `verify-box-plot-on-sql-server-and-snowflake`)
 - [x] Engine accepts the node type; engine tests cover it; old reports load unchanged
 - [x] graph.ts unit tests; a check that it renders; `docs/advanced.md` lists it with a screenshot
 - [x] Carries out `how-a-box-plot-computes-its-quartiles-over-the-full-result`: native percentile functions
@@ -52,8 +52,11 @@ plumbing (Engine node registration, `graph.ts`, inspector, `ChartView.tsx`) adde
   platform as decided: the `PERCENTILE_CONT` aggregate on PostgreSQL and Snowflake, `PERCENTILE_CONT ...
   OVER` reduced to one row per group on SQL Server, `ROW_NUMBER()` / `COUNT() OVER` on MySQL.
 - 2026-12-31: the live matrix's box plot test passed on PostgreSQL 16 and MySQL 8.0 (local servers with the
-  compose seed). It has **not** run on SQL Server or Snowflake: neither was available (no Docker, and the
-  SQL Server download was blocked). Run `docker/live-db-tests.sh direct`, or the *live-db-matrix* workflow.
+  compose seed); at that point SQL Server and Snowflake were not available. (Superseded by the 2026-12-31 round 1 note below: SQL Server has since run.)
 - 2026-12-31: **the SQL Server comparison was not measured**, for the same reason, so its criterion stays
   open. The native `PERCENTILE_CONT ... OVER` is used, as the decision says to unless it is clearly slower.
 - 2026-12-31: PR 118. Unmeasured SQL Server comparison and SQL Server/Snowflake runs moved to `verify-box-plot-on-sql-server-and-snowflake`.
+- 2026-12-31: round 1 of the Defence (D1): dispatched the *Real-database matrix* workflow on this branch
+  (run 52915960503, targets `all`). `Preview_BoxPlot_ReturnsTheSameQuartilesOnEveryDatabase` did not fail on
+  any target, SQL Server direct included. Snowflake stays unverified (tracked by the follow-up). The run's
+  6 failures are in other tests (SSH host-key trust, a legacy SQL Server upgrade count).

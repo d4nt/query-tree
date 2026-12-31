@@ -193,6 +193,37 @@ namespace QueryTree.Engine.Tests
             Assert.StartsWith(dialect == MY ? "SELECT COUNT(*) FROM (" : "WITH node_e AS (", sql);
         }
 
+        // ------------------------------------------------------------------ plain date columns
+
+        /// <summary>
+        /// On a column with no time the 24-hour operators keep the literal window (the date counts
+        /// as midnight), not whole days: "next 24 hours" finds tomorrow's rows and not today's.
+        /// The day operators are the ones that include today.
+        /// </summary>
+        [Theory]
+        [InlineData(SS, "date", FilterOperator.Last24Hours, "node_c.Column_0  BETWEEN DATEADD(hour, -24, GETDATE()) AND GETDATE()")]
+        [InlineData(SS, "date", FilterOperator.Next24Hours, "node_c.Column_0  BETWEEN GETDATE() AND DATEADD(hour, 24, GETDATE())")]
+        [InlineData(PG, "date", FilterOperator.Last24Hours, "node_c.Column_0  BETWEEN NOW() - INTERVAL '24 hours' AND NOW()")]
+        [InlineData(PG, "date", FilterOperator.Next24Hours, "node_c.Column_0  BETWEEN NOW() AND NOW() + INTERVAL '24 hours'")]
+        [InlineData(MY, "date", FilterOperator.Last24Hours, "node_c.Column_0  BETWEEN NOW() - INTERVAL 24 HOUR AND NOW()")]
+        [InlineData(MY, "date", FilterOperator.Next24Hours, "node_c.Column_0  BETWEEN NOW() AND NOW() + INTERVAL 24 HOUR")]
+        [InlineData(DatabaseType.Snowflake, "DATE", FilterOperator.Last24Hours, "node_c.Column_0  BETWEEN DATEADD(hour, -24, CURRENT_TIMESTAMP()) AND CURRENT_TIMESTAMP()")]
+        [InlineData(DatabaseType.Snowflake, "DATE", FilterOperator.Next24Hours, "node_c.Column_0  BETWEEN CURRENT_TIMESTAMP() AND DATEADD(hour, 24, CURRENT_TIMESTAMP())")]
+        public void TwentyFourHoursOnADateColumnIsTheLiteralWindow(DatabaseType dialect, string dateType, FilterOperator op, string where)
+        {
+            var tables = new List<ITableInfo>
+            {
+                new MockTableInfo
+                {
+                    DisplayName = "calendar",
+                    Columns = new List<IColumnInfo> { new MockColumnInfo { Name = "Day", DataType = dateType } },
+                },
+            };
+            var query = new Query(dialect, Json(Table("c", "calendar"), Filter("f", "c", 0, op.ToString(), "")), tables);
+
+            Assert.Contains("WHERE " + where + ")", query.GetSql("f"));
+        }
+
         // ------------------------------------------------------------------ case sensitivity
 
         [Theory]

@@ -37,7 +37,11 @@ Choose the columns to include, from the starting table and from each related tab
 
 - **Filters**: only rows that meet *all* the conditions are kept. The operators depend on the
   column type: equals, greater/less than, empty / not empty, and for dates relative ranges such as
-  *in the last 7 days*, *this month* or *in the next N days*.
+  *in the last 7 days*, *this month* or *in the next N days*. Columns that hold only a time of day
+  have no relative ranges; compare them with a time such as `09:30`. *In the last / next 24 hours*
+  is counted from this moment, and a date without a time counts as midnight: on such a column
+  *in the next 24 hours* finds tomorrow's rows but not today's. Use *in the next N days* with 1 for
+  today's.
 - **Summarise (group by)**: turns many rows into one row per group. Add a grouping and one or
   more calculations: count, total, average, median, minimum or maximum. Total, average and median
   need a number column. The median is the middle value of each group, ignoring empty values; with

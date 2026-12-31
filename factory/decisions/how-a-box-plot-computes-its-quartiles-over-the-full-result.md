@@ -2,7 +2,7 @@
 title: "How a box plot computes its quartiles over the full result"
 status: decided
 initiative: release
-tasks: [box-plot-chart]
+tasks: [box-plot-chart, verify-box-plot-on-sql-server-and-snowflake]
 created: 2026-12-28
 decided: 2026-12-29
 ---

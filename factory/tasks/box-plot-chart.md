@@ -1,7 +1,8 @@
 ---
 title: "Add a box plot chart"
-status: in-progress
+status: done
 branch: task/box-plot-chart
+pr: 118
 priority: p3
 initiative: release
 use_case: "Build a report"
@@ -55,3 +56,4 @@ plumbing (Engine node registration, `graph.ts`, inspector, `ChartView.tsx`) adde
   SQL Server download was blocked). Run `docker/live-db-tests.sh direct`, or the *live-db-matrix* workflow.
 - 2026-12-31: **the SQL Server comparison was not measured**, for the same reason, so its criterion stays
   open. The native `PERCENTILE_CONT ... OVER` is used, as the decision says to unless it is clearly slower.
+- 2026-12-31: PR 118. Unmeasured SQL Server comparison and SQL Server/Snowflake runs moved to `verify-box-plot-on-sql-server-and-snowflake`.

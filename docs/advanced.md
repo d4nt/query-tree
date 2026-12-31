@@ -87,12 +87,22 @@ plot. Make the chart the report output so it appears on the report page above th
   axis is a column of numbers, and **Colour points by** can colour the points by a column of
   categories: with more than eight, the seven most common keep a colour and the rest are shown as
   *Other*. Rows without a number on either axis are left out.
+- **Box plot** compares how the numbers in each group are spread out, such as order values per
+  status. Connect it to the rows themselves (no Summarise needed), and choose the column to **group
+  by** and the **values to summarise**. Each group gets a box from its lower to its upper quartile (the
+  middle half of its values) with a line at the median, and whiskers that reach its minimum and
+  maximum; outliers are not drawn separately. The database calculates these over every row that
+  reaches the chart, and the results table lists them. Empty values are ignored, and a quartile that
+  falls between two values is interpolated, as PostgreSQL's `percentile_cont` does. MySQL needs 8.0
+  or later.
 - **Pie chart** shows each row's share of the total of one value.
 
 A chart is drawn from the first 2,000 rows of the report (200 in the preview), in order of the
 horizontal axis. The report page says when there are more: add a Filter or Summarise before the chart
-to plot everything.
+to plot everything. For a box plot those rows are the groups, each calculated from all of its values.
 
 ![An area chart of the average and maximum order per month, overlapping](images/chart-area.png)
 
 ![A scatter chart of units sold against price, coloured by product category](images/chart-scatter.png)
+
+![A box plot of order values by order status](images/chart-box-plot.png)

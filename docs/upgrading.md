@@ -205,6 +205,23 @@ behave differently:
   [Security settings](security.md#rate-limits)) and `Customization:AllowAdvancedQuery` (now `true` by
   default) for the [visual node builder](advanced.md).
 
+## MySQL connections
+
+QueryTree now reaches MySQL with the MySqlConnector driver instead of Oracle's MySql.Data. Existing
+connections need no changes: TLS is still used when the server offers it, and the timeouts are the
+same (15 seconds to connect, 30 seconds for a query). A few results look different:
+
+- `TIMESTAMP` values no longer end in `Z` or `+00:00`. The date and time are the same; the suffix
+  wasn't reliable, as MySQL returns them in the server's time zone.
+- `CHAR(36)` values are shown exactly as stored. A GUID stored in capitals used to be shown in lower
+  case, and an empty value made the whole report fail.
+- `YEAR` columns, and dates grouped by year, are aligned left in the results table instead of right.
+- **Test connection** with a database the user can't open now says so, with MySQL's own message,
+  instead of asking you to check the username and password.
+
+Excel exports and scheduled emails contain the same values as before, apart from capitals in
+`CHAR(36)` columns. Dates that aren't real dates (`0000-00-00`, `2024-00-00`) are still shown as `0001-01-01`.
+
 ## Scheduled reports
 
 - Schedules, their recipients and times are kept, and so are the background jobs the old version

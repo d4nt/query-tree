@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using Xunit;
 
 namespace QueryTree.ApiTests
@@ -326,7 +330,7 @@ namespace QueryTree.ApiTests
             string Columns(Func<int, string> column) => string.Join(", ", Enumerable.Range(0, texts).Select(column));
 
             var body = ConnectionBody(type);
-            await using var db = new MySql.Data.MySqlClient.MySqlConnection(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder
+            await using var db = new MySqlConnector.MySqlConnection(new MySqlConnector.MySqlConnectionStringBuilder
             {
                 Server = body.GetValue<string>("server"), Port = (uint)body.GetValue<int>("port"), Database = body.GetValue<string>("databaseName"),
                 UserID = body.GetValue<string>("username"), Password = body.GetValue<string>("password")
@@ -334,7 +338,7 @@ namespace QueryTree.ApiTests
             await db.OpenAsync();
             async Task Execute(string sql)
             {
-                await using var command = new MySql.Data.MySqlClient.MySqlCommand(sql, db);
+                await using var command = new MySqlConnector.MySqlCommand(sql, db);
                 await command.ExecuteNonQueryAsync();
             }
 
@@ -357,6 +361,89 @@ namespace QueryTree.ApiTests
                     rows.AddRange(result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r));
                 }
                 Assert.Equal(Enumerable.Range(1, rowCount), Ids(rows, key));
+            }
+            finally
+            {
+                await Execute($"DROP TABLE IF EXISTS {table}");
+            }
+        }
+
+        /// <summary>
+        /// MySQL's own types, in a preview and in the Excel file (the one scheduled emails attach): one odd
+        /// value (a date that isn't one, a CHAR(36) that isn't a GUID) must not fail the report.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_AndExport_OfMySqlTypes(string type, string transport)
+        {
+            if (type != "mysql" || transport != Direct) return; // the table is made over a direct connection
+
+            string table = "types_" + Guid.NewGuid().ToString("N")[..8];
+            var body = ConnectionBody(type);
+            await using var db = new MySqlConnector.MySqlConnection(new MySqlConnector.MySqlConnectionStringBuilder
+            {
+                Server = body.GetValue<string>("server"), Port = (uint)body.GetValue<int>("port"), Database = body.GetValue<string>("databaseName"),
+                UserID = body.GetValue<string>("username"), Password = body.GetValue<string>("password")
+            }.ConnectionString);
+            await db.OpenAsync();
+            async Task Execute(string sql)
+            {
+                await using var command = new MySqlConnector.MySqlCommand(sql, db);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            try
+            {
+                await Execute("SET SESSION sql_mode = ''"); // let zero dates in
+                await Execute($"CREATE TABLE {table} (id INT PRIMARY KEY, flag TINYINT(1), big BIGINT UNSIGNED, amount DECIMAL(30,10), bits BIT(8), "
+                    + "day DATE, moment DATETIME(6), stamp TIMESTAMP NULL, clock TIME, yr YEAR, guid CHAR(36), note VARCHAR(20))");
+                await Execute($"INSERT INTO {table} VALUES "
+                    + "(1, 1, 18446744073709551615, 1234567890.5, 5, '2024-02-03', '2024-02-03 04:05:06.123456', '2024-02-03 04:05:06', '13:14:15', 2024, "
+                    + "'6F9619FF-8B86-D011-B42D-00C04FC964FF', CONCAT('a', CHAR(92), 'b')), "
+                    + "(2, 0, 0, 0, 0, '0000-00-00', '2024-05-00', NULL, '200:00:00', 0, 'not a guid', 'x'), "
+                    + "(3, NULL, NULL, NULL, NULL, '2024-00-00', NULL, NULL, NULL, NULL, '', NULL)");
+
+                await PrepareAsync(transport);
+                int id = await CreateConnectionAsync(type, transport);
+                var tables = await TablesAsync(id);
+                var columns = ColumnNames(tables, table);
+                var nodes = Nodes(DataTable(tables, "typ", table), SortNode("srt", "typ", ("id", true)),
+                    FilterNode("bsl", "typ", Index(columns, "note"), "EqualTo", "a\\b", caseSensitive: true));
+
+                var result = await PreviewAsync(id, nodes, "srt");
+                var rows = result.GetValue<JsonArray>("rows").Select(r => (JsonArray)r).ToList();
+                Assert.Equal(3, rows.Count);
+                string Json(int row, string column) => rows[row][Index(columns, column)]?.ToJsonString() ?? "null";
+                string[] Row(int row) => new[] { "flag", "big", "amount", "bits", "day", "moment", "stamp", "clock", "yr", "guid" }.Select(c => Json(row, c)).ToArray();
+                const string NoDate = "\"0001-01-01T00:00:00\"";
+                Assert.Equal(new[] { "true", "18446744073709551615", "1234567890.5000000000", "5", "\"2024-02-03T00:00:00\"",
+                    "\"2024-02-03T04:05:06.123456\"", "\"2024-02-03T04:05:06\"", "\"13:14:15\"", "2024", "\"6F9619FF-8B86-D011-B42D-00C04FC964FF\"" }, Row(0));
+                Assert.Equal(new[] { "false", "0", "0.0000000000", "0", NoDate, NoDate, "null", "\"8.08:00:00\"", "0", "\"not a guid\"" }, Row(1));
+                Assert.Equal(new[] { "null", "null", "null", "null", NoDate, "null", "null", "null", "null", "\"\"" }, Row(2));
+
+                var types = result.GetValue<JsonArray>("columnTypes").Select(Text).ToList();
+                Assert.Equal(new[] { "TINYINT", "DATE", "TIMESTAMP", "YEAR", "CHAR" },
+                    new[] { "flag", "day", "stamp", "yr", "guid" }.Select(c => types[Index(columns, c)]).ToArray());
+
+                // The bound value reaches the server whole, whatever its sql_mode says about backslashes.
+                Assert.Equal(new[] { 1 }, Ids(await RowsAsync(id, nodes, "bsl"), Index(columns, "id")));
+
+                using var create = await Send(HttpMethod.Post, "/api/v1/queries", new JsonObject
+                {
+                    ["name"] = "Types", ["connectionId"] = id, ["queryDefinition"] = new JsonObject { ["Nodes"] = nodes.DeepClone(), ["SelectedNodeId"] = "srt" }.ToJsonString()
+                });
+                int queryId = (await Ok(create, HttpStatusCode.Created)).GetValue<int>("id");
+                using var export = await _client.GetAsync($"/api/v1/queries/{queryId}/export");
+                Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+                using var workbook = SpreadsheetDocument.Open(await export.Content.ReadAsStreamAsync(), false);
+                var cells = workbook.WorkbookPart.WorksheetParts.Single().Worksheet.Descendants<Row>().ElementAt(1).Elements<Cell>().ToList();
+                foreach (var (column, value) in new[] { ("flag", "1"), ("bits", "5"), ("yr", "2024") })
+                    Assert.Equal(value, cells[Index(columns, column)].CellValue.Text);
+                // Excel's serial numbers: dates are date cells, not text
+                double Serial(string column) => double.Parse(cells[Index(columns, column)].CellValue.Text, CultureInfo.InvariantCulture);
+                Assert.Equal(new DateTime(2024, 2, 3).ToOADate(), Serial("day"));
+                Assert.Equal(new DateTime(2024, 2, 3, 4, 5, 6).ToOADate(), Serial("stamp"), 8);
+                Assert.Equal(new TimeSpan(13, 14, 15).TotalDays, Serial("clock"), 8);
             }
             finally
             {

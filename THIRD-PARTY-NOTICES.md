@@ -12,26 +12,13 @@ not shipped and not listed. To repeat the audit, see *Dependency licences* in `d
 
 ## Packages with special terms
 
-**MySql.Data** (Oracle's MySQL driver) is GPL-2.0-only with Oracle's Universal FOSS Exception 1.0.
-The full text of both is in `licenses/MySql.Data/LICENSE`, with the licences of the components it
-bundles (MIT Kerberos and others) and Oracle's written offer of source code. The source is at
-<https://github.com/mysql/mysql-connector-net>. The exception covers use with "Other FOSS":
-software distributed with complete corresponding source under a licence that is OSI-approved or that
-the FSF categorises as free. It doesn't list particular licences. If only "Interfaces" (function
-signatures, constants, data structures and other invocation methods) are copied between the two,
-using or distributing them together, linking included, doesn't require the other software to take
-the GPL. LGPL-3.0 is OSI-approved and an FSF free licence, QueryTree's complete source is public,
-and QueryTree only calls the driver's public API and copies none of its code. MySql.Data itself
-stays under the GPL v2, and the exception gives no permission for use with software that isn't FOSS.
-
 **Microsoft.Data.SqlClient.SNI.runtime** is **not open source**. It is the native Windows network
 library of Microsoft's SQL Server driver (`Microsoft.Data.SqlClient.SNI.dll`, under
 `runtimes/win-*/native/`), licensed under the Microsoft Software License Terms in
 `licenses/Microsoft.Data.SqlClient.SNI.runtime/LICENSE.txt`. Those terms allow it to be distributed
 in object code as part of an application, not on its own, and require distributors and end users to
 agree to terms that protect it at least as much. QueryTree's LGPL doesn't apply to these files.
-They are only used on Windows. Whether they may ship alongside MySql.Data is being reviewed
-(`factory/tasks/confirm-mysql-data-licence.md` in the source).
+They are only used on Windows.
 
 **Hangfire** is offered under the LGPL v3 or later, or a commercial licence. QueryTree uses it
 under the LGPL (`LICENSE`, `COPYING`). Notices for the code it includes are in
@@ -41,7 +28,6 @@ under the LGPL (`LICENSE`, `COPYING`). Notices for the code it includes are in
 
 | Packages | Licence | Copyright |
 | --- | --- | --- |
-| MySql.Data | GPL-2.0-only WITH Universal-FOSS-exception-1.0 | Copyright (c) 2004, 2026, Oracle and/or its affiliates |
 | Microsoft.Data.SqlClient.SNI.runtime | Microsoft Software License Terms (proprietary, redistributable) | (c) Microsoft Corporation. All rights reserved. |
 | Hangfire.AspNetCore, Hangfire.Core, Hangfire.NetCore, Hangfire.SqlServer | LGPL-3.0-or-later | Copyright (c) 2013-2026 Hangfire OÜ |
 | Hangfire.SQLite | Apache-2.0 | Copyright (c) GreatBillows 2015 |
@@ -52,22 +38,20 @@ under the LGPL (`LICENSE`, `COPYING`). Notices for the code it includes are in
 | Google.Apis, Google.Apis.Auth, Google.Apis.Core | Apache-2.0 | Copyright 2021 Google LLC |
 | Google.Apis.Storage.v1, Google.Cloud.Storage.V1 | Apache-2.0 | Copyright 2026 Google LLC |
 | SQLitePCLRaw.bundle_e_sqlite3, SQLitePCLRaw.core, SQLitePCLRaw.lib.e_sqlite3, SQLitePCLRaw.provider.e_sqlite3 | Apache-2.0 (the SQLite library itself is public domain) | Copyright 2014-2024 SourceGear, LLC |
-| Google.Protobuf | BSD-3-Clause | Copyright 2008 Google Inc. |
 | Google.Api.Gax, Google.Api.Gax.Rest | BSD-3-Clause | Copyright 2016, Google LLC |
 | Tomlyn.Signed | BSD-2-Clause | Copyright (c) 2019-2026, Alexandre Mutel |
 | Npgsql | PostgreSQL | Copyright (c) 2002-2026, Npgsql |
+| MySqlConnector | MIT | Copyright (c) 2016-2026 Bradley Grainger |
 | MailKit | MIT | Copyright (C) 2013-2026 .NET Foundation and Contributors |
 | MimeKit.Core | MIT | Copyright (C) 2012-2026 .NET Foundation and Contributors |
 | SSH.NET | MIT | Copyright (c) Renci, Oleg Kapeljushnik, Gert Driesen and contributors |
 | BouncyCastle.Cryptography | MIT | Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. |
-| K4os.Compression.LZ4, K4os.Compression.LZ4.Streams, K4os.Hash.xxHash | MIT | Copyright (c) 2017 Milosz Krajewski |
-| ZstdSharp.Port | MIT | Copyright (c) 2021 Oleg Stepanischev |
 | Newtonsoft.Json | MIT | Copyright (c) 2007 James Newton-King |
 | TimeZoneConverter | MIT | Copyright (c) 2017 Matt Johnson-Pint |
 | Mono.Unix | MIT | Copyright (c) 2021 Mono Project |
 | Azure.Core, Azure.Storage.Blobs, Azure.Storage.Common, System.ClientModel | MIT | Copyright (c) 2015 Microsoft |
 | Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.IdentityModel.JsonWebTokens, Microsoft.IdentityModel.Logging, Microsoft.IdentityModel.Tokens, Microsoft.OpenApi, System.IdentityModel.Tokens.Jwt | MIT | Copyright (c) Microsoft Corporation |
-| DocumentFormat.OpenXml, DocumentFormat.OpenXml.Framework, Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.AspNetCore.OpenApi, Microsoft.Bcl.AsyncInterfaces, Microsoft.Bcl.Cryptography, Microsoft.Data.SqlClient, Microsoft.Data.SqlClient.Extensions.Abstractions, Microsoft.Data.SqlClient.Internal.Logging, Microsoft.Data.Sqlite.Core, Microsoft.EntityFrameworkCore, Microsoft.EntityFrameworkCore.Abstractions, Microsoft.EntityFrameworkCore.Relational, Microsoft.EntityFrameworkCore.Sqlite.Core, Microsoft.EntityFrameworkCore.SqlServer, Microsoft.Extensions.DependencyInjection.Abstractions, Microsoft.Extensions.DependencyModel, Microsoft.Extensions.Logging.Abstractions, Microsoft.SqlServer.Server, System.CodeDom, System.Configuration.ConfigurationManager, System.Diagnostics.DiagnosticSource, System.IO.Hashing, System.IO.Packaging, System.Management, System.Memory.Data, System.Security.Cryptography.ProtectedData, System.Security.Permissions, System.Windows.Extensions | MIT | Copyright (c) .NET Foundation and Contributors |
+| DocumentFormat.OpenXml, DocumentFormat.OpenXml.Framework, Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.AspNetCore.OpenApi, Microsoft.Bcl.AsyncInterfaces, Microsoft.Bcl.Cryptography, Microsoft.Data.SqlClient, Microsoft.Data.SqlClient.Extensions.Abstractions, Microsoft.Data.SqlClient.Internal.Logging, Microsoft.Data.Sqlite.Core, Microsoft.EntityFrameworkCore, Microsoft.EntityFrameworkCore.Abstractions, Microsoft.EntityFrameworkCore.Relational, Microsoft.EntityFrameworkCore.Sqlite.Core, Microsoft.EntityFrameworkCore.SqlServer, Microsoft.Extensions.DependencyInjection.Abstractions, Microsoft.Extensions.DependencyModel, Microsoft.Extensions.Logging.Abstractions, Microsoft.SqlServer.Server, System.CodeDom, System.Configuration.ConfigurationManager, System.Diagnostics.DiagnosticSource, System.IO.Hashing, System.IO.Packaging, System.Management, System.Memory.Data, System.Security.Cryptography.ProtectedData | MIT | Copyright (c) .NET Foundation and Contributors |
 
 The .NET packages' own third-party notices are in `licenses/<package>/THIRD-PARTY-NOTICES.TXT`.
 
@@ -868,8 +852,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-Google.Api.Gax and Google.Api.Gax.Rest (Google.Protobuf has the same terms, under
-"Copyright 2008 Google Inc."):
+Google.Api.Gax and Google.Api.Gax.Rest:
 
 ```text
 Copyright 2016, Google LLC. All rights reserved.

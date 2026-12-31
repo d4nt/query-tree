@@ -461,7 +461,7 @@ namespace QueryTree.ApiTests
             const string password = "p;AllowLoadLocalInfile=true;Integrated Security=true;Include Error Detail=true";
             const string user = "u;Database=other";
 
-            var mysql = new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(
+            var mysql = new MySqlConnector.MySqlConnectionStringBuilder(
                 factory.ConnectionString(QueryTree.Enums.DatabaseType.MySQL, "db", 3306, user, password, "sales"));
             Assert.Equal(password, mysql.Password);
             Assert.Equal(user, mysql.UserID);

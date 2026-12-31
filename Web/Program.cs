@@ -1,4 +1,3 @@
-using Google.Protobuf.WellKnownTypes;
 using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;

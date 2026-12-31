@@ -9,7 +9,7 @@ using Xunit;
 namespace QueryTree.ApiTests
 {
     /// <summary>
-    /// Every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append) run on
+    /// Every node type (Data Table, Join, Filter, Sort, Select, Summarize, Extract, Append, Box Plot) run on
     /// each selected database, with the rows worked out here from the seed.
     /// </summary>
     public partial class RealDatabaseMatrixApiTests
@@ -59,7 +59,7 @@ namespace QueryTree.ApiTests
             ["AggColumnIndexes"] = new JsonArray(aggregates.Select(a => (JsonNode)a.Column).ToArray())
         };
 
-        private const string Count = "1", Total = "2", Minimum = "3", Maximum = "4";
+        private const string Count = "1", Total = "2", Minimum = "3", Maximum = "4", Median = "6";
         private const string ByValue = "1", ByMonth = "2", ByYear = "3";
 
         /// <summary>An Extract node; start / end types and positions as the Engine's ExtractStartTypes / ExtractEndTypes number them.</summary>
@@ -502,6 +502,117 @@ namespace QueryTree.ApiTests
                     .OrderBy(r => r.Item1, StringComparer.Ordinal),
                 every.GetValue<JsonArray>("rows").Select(r => (Text(r[name]), Text(r[country]), r[price] == null ? null : (decimal?)Dec(r[price])))
                     .OrderBy(r => r.Item1, StringComparer.Ordinal));
+        }
+
+        // ------------------------------------------------------------------ Box Plot
+
+        private static JsonObject BoxPlotNode(string id, string input, string axis, int value) => new JsonObject
+        {
+            ["Id"] = id, ["Type"] = "Box Plot", ["Inputs"] = new JsonArray(input),
+            ["HorizontalAxis"] = axis, ["DataSeriesColumnIndexes"] = new JsonArray(value)
+        };
+
+        /// <summary>One box: the group, then minimum, lower quartile, median, upper quartile and maximum (null: a group without values).</summary>
+        private sealed record Box(string Group, decimal? Minimum, decimal? Lower, decimal? Middle, decimal? Upper, decimal? Maximum)
+        {
+            /// <summary>From the seed's values, interpolating linearly as PERCENTILE_CONT is defined to.</summary>
+            public static Box Of(string group, IEnumerable<decimal?> values)
+            {
+                var sorted = values.Where(v => v != null).Select(v => v.Value).OrderBy(v => v).ToArray();
+                decimal? At(int quarter)
+                {
+                    if (sorted.Length == 0) return null;
+                    decimal position = quarter * (sorted.Length - 1) / 4m;
+                    int below = (int)Math.Floor(position);
+                    return below == position ? sorted[below] : sorted[below] + (sorted[below + 1] - sorted[below]) * (position - below);
+                }
+                return new Box(group, At(0), At(1), At(2), At(3), At(4));
+            }
+
+            /// <summary>From a result row. Doubles are rounded: the exact answers have at most four decimals.</summary>
+            public static Box Of(JsonArray row)
+            {
+                decimal? Cell(int i) => row[i] == null ? null : Math.Round(Dec(row[i]), 6);
+                return new Box(Text(row[0]), Cell(1), Cell(2), Cell(3), Cell(4), Cell(5));
+            }
+        }
+
+        /// <summary>
+        /// Every target must give the same boxes: the ones worked out here from the seed. Each dialect
+        /// has its own SQL for the quartiles (decision how-a-box-plot-computes-its-quartiles-over-the-full-result),
+        /// so this is what keeps them from drifting apart. Minimum, middle line and maximum must also be what
+        /// Summarize gives, without rounding.
+        /// </summary>
+        [LiveDatabaseTheory]
+        [MemberData(nameof(Databases))]
+        public async Task Preview_BoxPlot_ReturnsTheSameQuartilesOnEveryDatabase(string type, string transport)
+        {
+            await PrepareAsync(transport);
+            int id = await CreateConnectionAsync(type, transport);
+            var tables = await TablesAsync(id);
+            var customers = ColumnNames(tables, "customers");
+            var orders = ColumnNames(tables, "orders");
+            var items = ColumnNames(tables, "order_items");
+            int status = Index(orders, "status"), amount = Index(orders, "total_amount"), key = Index(orders, "order_id");
+
+            async Task AssertBoxes(IEnumerable<Box> expected, JsonArray input, string source, string axis, int axisIndex, int value)
+            {
+                JsonArray With(JsonObject node) => Nodes(input.Select(n => (JsonObject)n.DeepClone()).Append(node).ToArray());
+
+                var boxes = await RowsAsync(id, With(BoxPlotNode("box", source, axis, value)), "box");
+                Assert.Equal(expected.OrderBy(b => b.Group, StringComparer.Ordinal), boxes.Select(Box.Of).OrderBy(b => b.Group, StringComparer.Ordinal));
+
+                var summary = await RowsAsync(id, With(SummarizeNode("sum", source, new[] { (axisIndex, ByValue) }, (Minimum, value), (Median, value), (Maximum, value))), "sum");
+                static decimal? Cell(JsonNode v) => v == null ? null : Dec(v);
+                Assert.Equal(
+                    summary.Select(r => (Text(r[0]), Cell(r[1]), Cell(r[2]), Cell(r[3]))).OrderBy(r => r.Item1, StringComparer.Ordinal),
+                    boxes.Select(r => (Text(r[0]), Cell(r[1]), Cell(r[3]), Cell(r[5]))).OrderBy(r => r.Item1, StringComparer.Ordinal));
+            }
+
+            // Decimals: the order amounts per status, in groups of different sizes, and their headers.
+            var plain = Nodes(DataTable(tables, "ord", "orders"));
+            await AssertBoxes(Orders.GroupBy(o => o.Status).Select(g => Box.Of(g.Key, g.Select(o => (decimal?)o.Amount))),
+                plain, "ord", "status", status, amount);
+            var results = await PreviewAsync(id, Nodes(DataTable(tables, "ord", "orders"), BoxPlotNode("box", "ord", "status", amount)), "box");
+            _output.WriteLine(results.ToJsonString());
+            AssertHeaders(type, results, "status", "Minimum total_amount", "Lower quartile total_amount", "Median total_amount", "Upper quartile total_amount", "Maximum total_amount");
+
+            // Every remainder of a quarter of the way: the first 1 to 9 orders, on integers.
+            for (int n = 1; n <= 9; n++)
+            {
+                var few = Nodes(DataTable(tables, "cus", "customers"), DataTable(tables, "ord", "orders"),
+                    FilterNode("flt", "ord", key, "LessThanOrEqualTo", n.ToString(CultureInfo.InvariantCulture)),
+                    new JsonObject
+                    {
+                        ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("cus", "flt"), ["JoinType"] = "LeftOuter",
+                        ["Table1Column"] = customers[Index(customers, "customer_id")], ["Table2Column"] = orders[Index(orders, "customer_id")]
+                    });
+
+                // Customers without one of these orders have NULLs: beside values in their country, or
+                // as the only row of their group (by name), whose box is empty.
+                foreach (var (axis, label) in new (string, Func<int, string>)[] { ("country", c => CustomerCountries[c]), ("name", c => CustomerNames[c]) })
+                {
+                    await AssertBoxes(
+                        Enumerable.Range(0, 12).GroupBy(label).Select(g => Box.Of(g.Key, g.SelectMany(c =>
+                            Orders.Where(o => o.Id <= n && o.CustomerId == c + 1).Select(o => (decimal?)o.Id).DefaultIfEmpty(null)))),
+                        few, "jn", axis, Index(customers, axis), customers.Count + key);
+                }
+
+                // ... and in one group of n (all joined to the same customer)
+                var one = Nodes(DataTable(tables, "cus", "customers"), DataTable(tables, "ord", "orders"),
+                    FilterNode("flt", "ord", key, "LessThanOrEqualTo", n.ToString(CultureInfo.InvariantCulture)),
+                    FilterNode("who", "cus", Index(customers, "customer_id"), "EqualTo", "1"),
+                    new JsonObject { ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("who", "flt"), ["JoinType"] = "Cross" });
+                await AssertBoxes(new[] { Box.Of(CustomerNames[0], Orders.Where(o => o.Id <= n).Select(o => (decimal?)o.Amount)) },
+                    one, "jn", "name", Index(customers, "name"), customers.Count + amount);
+            }
+
+            // 5,760 rows, more than any page loads: quantity ((order_id + k) % 4 + 1, k in {0, 1}) per customer.
+            var many = Nodes(DataTable(tables, "cus", "customers"), DataTable(tables, "itm", "order_items"),
+                new JsonObject { ["Id"] = "jn", ["Type"] = "Join", ["Inputs"] = new JsonArray("cus", "itm"), ["JoinType"] = "Cross" });
+            var quantities = Enumerable.Range(1, 240).SelectMany(o => new decimal?[] { (o % 4) + 1, ((o + 1) % 4) + 1 }).ToList();
+            await AssertBoxes(CustomerCountries.Select((c, i) => (c, i)).GroupBy(c => c.c).Select(g => Box.Of(g.Key, g.SelectMany(_ => quantities))),
+                many, "jn", "country", Index(customers, "country"), customers.Count + Index(items, "quantity"));
         }
     }
 }

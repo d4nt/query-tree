@@ -1,6 +1,6 @@
 ---
 title: "MySql.Data and the proprietary SNI DLLs in one build"
-status: decided
+status: implemented
 tasks: [confirm-mysql-data-licence]
 supersedes: [keep-mysql-data]
 created: 2026-12-29
@@ -44,3 +44,5 @@ Supersedes `keep-mysql-data`. Builds keep shipping MySql.Data until `confirm-mys
 driver switch, is done. The two drivers can differ in defaults, error messages and the .NET types they
 return, so the MySQL part of the live database matrix must pass, direct and through SSH. Versions already
 released are unchanged.
+
+Implemented on 2026-12-31 by `confirm-mysql-data-licence`.

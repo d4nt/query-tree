@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using MySqlConnector;
 using Npgsql;
 using QueryTree.Models;
 using System;
@@ -728,7 +728,9 @@ namespace QueryTree.Managers
             }
             catch (MySqlException e)
             {
-                if (e.InnerException != null && e.InnerException.Message != null && e.InnerException.Message.StartsWith("Access denied"))
+                // Only a refused sign-in (1698 is one without a password): a user without access to the database (1044) gets the
+                // server's own message, which names the database.
+                if (e.Number is 1045 or 1698)
                 {
                     databaseAccessDenied = true;
                 }
@@ -766,8 +768,49 @@ namespace QueryTree.Managers
         private static DbConnection GetDbConnection(DatabaseType type, string server, int port, string username, string password, string databaseName, SnowflakeSettings snowflake)
         {
             var conn = new DbConnectionFactory().Create(type, server, port, username, password, databaseName, snowflake);
-            conn?.Open();
-            return conn;
+            try
+            {
+                conn?.Open();
+                if (conn is MySqlConnection) EnableMySqlBackslashEscapes(conn);
+                return conn;
+            }
+            catch
+            {
+                conn?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// MySqlConnector writes bind parameters into the SQL as literals with backslashes doubled,
+        /// and doesn't notice a server whose sql_mode has NO_BACKSLASH_ESCAPES, where a value with a
+        /// backslash would then match nothing. So QueryTree's own session always has the escapes on.
+        /// </summary>
+        private static void EnableMySqlBackslashEscapes(DbConnection conn)
+        {
+            using var cmd = CreateCommand(DatabaseType.MySQL, conn, "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', '')");
+            cmd.ExecuteNonQuery();
+        }
+
+        /// <summary>
+        /// A result value as QueryTree returns it: null for NULL, and a MySQL date as a DateTime, with
+        /// 0001-01-01 for one that isn't a real date ('0000-00-00', '2024-00-00').
+        /// </summary>
+        internal static object ResultValue(object value) => value switch
+        {
+            DBNull => null,
+            MySqlDateTime date => date.IsValidDateTime ? date.GetDateTime() : DateTime.MinValue,
+            _ => value
+        };
+
+        /// <summary>
+        /// The driver's name for a result column's type, as the database's schema names it: without a
+        /// length, and MySqlConnector's BOOL is the TINYINT(1) it was declared as.
+        /// </summary>
+        internal static string ResultColumnType(DatabaseType type, string driverTypeName)
+        {
+            string name = RemoveLengthSpecifier(driverTypeName);
+            return type == DatabaseType.MySQL && name == "BOOL" ? "TINYINT" : name;
         }
 
         public static DbCommand CreateCommand(DatabaseType type, DbConnection conn, string commandText)
@@ -816,7 +859,7 @@ namespace QueryTree.Managers
 
         // Sometimes DbDataReader.GetDataTypeName returns a length specifier, which isn't useful
         // to QueryTree, is different to the GetDbModel data and breaks things. This removes it
-        private string RemoveLengthSpecifier(string databaseType)
+        private static string RemoveLengthSpecifier(string databaseType)
         {
             var re = new Regex("\\([0-9]*\\)$");
             return re.Replace(databaseType, "");
@@ -863,7 +906,7 @@ namespace QueryTree.Managers
                         for (int i = 0; i < reader.FieldCount; i++)
                         {
                             data.Columns.Add(reader.GetName(i));
-                            data.ColumnTypes.Add(RemoveLengthSpecifier(reader.GetDataTypeName(i)));
+                            data.ColumnTypes.Add(ResultColumnType(connection.Type, reader.GetDataTypeName(i)));
                         }
 
                         while (reader.Read())
@@ -871,15 +914,7 @@ namespace QueryTree.Managers
                             var row = new List<object>();
                             for (int i = 0; i < reader.VisibleFieldCount; i++)
                             {
-                                object val = reader.GetValue(i);
-                                if (val == DBNull.Value)
-                                {
-                                    row.Add(null);
-                                }
-                                else
-                                {
-                                    row.Add(val);
-                                }
+                                row.Add(ResultValue(reader.GetValue(i)));
                             }
                             data.Rows.Add(row);
                         }
@@ -1084,7 +1119,12 @@ namespace QueryTree.Managers
                         UserID = username ?? "",
                         Password = password ?? "",
                         Database = databaseName ?? "",
-                        ConvertZeroDateTime = true,
+                        // Dates arrive as MySqlDateTime (DbManager.ResultValue converts them): as
+                        // DateTime, one '2024-00-00' would fail the whole report.
+                        AllowZeroDateTime = true,
+                        // CHAR(36) as text: by default it is read as a Guid, and one value that
+                        // isn't a GUID would fail the whole report.
+                        GuidFormat = MySqlGuidFormat.None,
                         SslMode = MySqlSslMode.Preferred
                     }.ConnectionString;
                 case DatabaseType.PostgreSQL:

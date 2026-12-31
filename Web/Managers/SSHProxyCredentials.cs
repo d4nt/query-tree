@@ -1,5 +1,4 @@
-﻿using MySql.Data.MySqlClient;
-using QueryTree.Models;
+﻿using QueryTree.Models;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using System;

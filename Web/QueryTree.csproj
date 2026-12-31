@@ -39,7 +39,7 @@
          which depends on vulnerable System.Data.SqlClient 4.1.0. Dapper 2.x is API-compatible and drops that dependency. -->
     <PackageReference Include="Dapper" Version="2.1.100" />
     <PackageReference Include="Npgsql" Version="11.0.0" />
-    <PackageReference Include="MySql.Data" Version="26.10.0" />
+    <PackageReference Include="MySqlConnector" Version="3.1.0" />
     <PackageReference Include="Hangfire" Version="1.8.25" />
     <!-- Snowflake's official ADO.NET driver: Apache-2.0 (recorded in factory/tasks/license-compliance.md). -->
     <PackageReference Include="Snowflake.Data" Version="6.6.0" />
@@ -70,7 +70,7 @@
     <Content Include="..\LICENSE;..\COPYING;..\THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Publish the licence and notice files that the shipped NuGet packages carry as licenses/<package>/,
-       which THIRD-PARTY-NOTICES.md refers to (e.g. MySql.Data's GPL text and FOSS exception).
+       which THIRD-PARTY-NOTICES.md refers to (e.g. the SQL Server driver's SNI library terms).
        Hangfire's LICENSE_* files are its commercial terms, which QueryTree doesn't use. -->
   <Target Name="PublishPackageLicences" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>

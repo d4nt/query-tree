@@ -19,9 +19,9 @@ import { Alert, Badge, Button, ErrorAlert, Field, IconBtn, Input, Loading, Selec
 import { IconCheck, IconCheckCircle, IconPlus, IconSave, IconSearch, IconTrash, IconWand } from '../../components/icons';
 import { ResultsGrid } from '../../components/results/ResultsGrid';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
-import { AGG, AGG_FUNCTIONS, GROUP_BY, OPERATORS, aggNeedsNumber, computeColumns, createNode, operatorMeta, parseDefinition, relationshipsOf, serializeDefinition, toEngineNodes } from '../../lib/graph';
+import { AGG, AGG_FUNCTIONS, GROUP_BY, aggNeedsNumber, computeColumns, createNode, operatorMeta, operatorsFor, parseDefinition, relationshipsOf, serializeDefinition, toEngineNodes } from '../../lib/graph';
 import type { CanvasNode, Relationship } from '../../lib/graph';
-import { formatNumber, isDateType, isNumericType, pluralize } from '../../lib/util';
+import { formatNumber, isDateType, isNumericType, isTimeOfDayType, pluralize } from '../../lib/util';
 
 // ------------------------------------------------------------------ wizard model
 
@@ -576,7 +576,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
       </p>
       {w.filters.map((f, i) => {
         const type = typeOf(f.col);
-        const isDate = isDateType(type);
+        const isTime = isTimeOfDayType(type);
         const isNum = isNumericType(type);
         const op = operatorMeta(f.op);
         const set = (patch: Partial<WizardState['filters'][number]>) => update((s) => ({ ...s, filters: s.filters.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
@@ -591,7 +591,7 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
               ))}
             </Select>
             <Select aria-label={`Filter ${i + 1} operator`} value={f.op} onChange={(e) => set({ op: e.target.value })}>
-              {OPERATORS.filter((o) => ((!o.dateOnly || isDate) && (!o.textOnly || (!isDate && !isNum))) || o.value === f.op).map((o) => (
+              {operatorsFor(type, f.op).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
@@ -602,9 +602,9 @@ function RefineStep({ w, tables, update, built }: { w: WizardState; tables: Tabl
             ) : (
               <Input
                 aria-label={`Filter ${i + 1} value`}
-                type={isDate && op.needs === 'value' ? 'date' : 'text'}
+                type={isDateType(type) && !isTime && op.needs === 'value' ? 'date' : 'text'}
                 inputMode={op.needs === 'days' || isNum ? 'numeric' : undefined}
-                placeholder={op.needs === 'days' ? 'number of days' : 'value'}
+                placeholder={op.needs === 'days' ? 'number of days' : isTime ? 'HH:MM' : 'value'}
                 value={f.value}
                 onChange={(e) => set({ value: op.needs === 'days' ? e.target.value.replace(/[^\d]/g, '') : e.target.value })}
               />

@@ -26,6 +26,7 @@ import {
   removeNode,
   newId,
   operatorMeta,
+  operatorsFor,
   parseDefinition,
   serializeDefinition,
   SCHEMA_VERSION,
@@ -514,6 +515,24 @@ test('every engine FilterOperator is offered, so saved filters keep their operat
   assert.equal(next24.label, 'in the next 24 hours');
   assert.equal(next24.needs, 'none');
   assert.equal(next24.dateOnly, true);
+});
+
+test('time-of-day columns get the comparisons but not the relative dates', () => {
+  const values = (type: string, selected?: string) => operatorsFor(type, selected).map((o) => o.value);
+  const comparisons = ['EqualTo', 'DoesNotEqual', 'GreaterThan', 'GreaterThanOrEqualTo', 'LessThan', 'LessThanOrEqualTo', 'IsEmpty', 'IsNotEmpty'];
+  const relative = OPERATORS.filter((o) => o.dateOnly).map((o) => o.value);
+  assert.equal(relative.length, 11);
+
+  for (const type of ['time', 'TIME', 'time without time zone']) assert.deepEqual(values(type), comparisons, type);
+  for (const type of ['date', 'datetime2', 'timestamp without time zone', 'TIMESTAMP_NTZ']) assert.deepEqual(values(type), [...comparisons, ...relative], type);
+  assert.deepEqual(values('int'), comparisons);
+  assert.ok(values('varchar').includes('Contains') && !values('varchar').includes('Last7Days'));
+});
+
+test('a saved filter keeps showing an operator its column type is no longer offered', () => {
+  const offered = operatorsFor('time', 'Last7Days').filter((o) => o.dateOnly).map((o) => o.value);
+  assert.deepEqual(offered, ['Last7Days']);
+  assert.ok(operatorsFor('int', 'Contains').some((o) => o.value === 'Contains'));
 });
 
 // ------------------------------------------------------------------ area and scatter charts

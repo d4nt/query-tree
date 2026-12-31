@@ -85,6 +85,8 @@ export function pluralize(n: number, singular: string, plural?: string): string 
 
 const NUMERIC_TYPE = /int|numeric|decimal|double|float|real|money|number|serial/i;
 const DATE_TYPE = /date|time/i;
+/** time, time(7), timetz, time(6) without time zone, …: not timestamp or datetime. */
+const TIME_OF_DAY_TYPE = /^\s*time(tz)?\s*(\(\s*\d+\s*\))?(\s+with(out)?\s+time\s+zone)?\s*$/i;
 
 export function isNumericType(type: string | undefined): boolean {
   return !!type && NUMERIC_TYPE.test(type);
@@ -92,6 +94,11 @@ export function isNumericType(type: string | undefined): boolean {
 
 export function isDateType(type: string | undefined): boolean {
   return !!type && DATE_TYPE.test(type) && !/interval/i.test(type);
+}
+
+/** A time with no date (`isDateType` matches these too): relative dates such as "last 7 days" mean nothing on it. */
+export function isTimeOfDayType(type: string | undefined): boolean {
+  return !!type && TIME_OF_DAY_TYPE.test(type);
 }
 
 export function formatCell(value: CellValue, type?: string): string {

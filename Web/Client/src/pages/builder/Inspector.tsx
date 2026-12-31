@@ -11,12 +11,12 @@ import {
   GROUP_FUNCTIONS,
   JOIN_TYPES,
   NODE_META,
-  OPERATORS,
   emptyCondition,
   inputColumns,
   isChart,
   joinUsesColumns,
   operatorMeta,
+  operatorsFor,
   relationshipsOf,
   seriesIndexes,
 } from '../../lib/graph';
@@ -26,7 +26,7 @@ import { Button, Field, IconBtn, Input, Loading, Select } from '../../components
 import { IconAlert, IconPlus, IconTrash, IconX } from '../../components/icons';
 import { SqlBox } from '../../components/SqlBox';
 import { nodeStepSql } from '../../lib/sql';
-import { isDateType, isNumericType } from '../../lib/util';
+import { isDateType, isNumericType, isTimeOfDayType } from '../../lib/util';
 
 type Patch = Partial<CanvasNode> | ((n: CanvasNode) => Partial<CanvasNode>);
 
@@ -297,7 +297,8 @@ function FilterSettings({ node, columns, onChange }: InspectorProps) {
         const isDate = isDateType(col?.type);
         const isNum = isNumericType(col?.type);
         const op = operatorMeta(c.Operator);
-        const ops = OPERATORS.filter((o) => (!o.dateOnly || isDate) && (!o.textOnly || (!isDate && !isNum)) || o.value === c.Operator);
+        const isTime = isTimeOfDayType(col?.type);
+        const ops = operatorsFor(col?.type, c.Operator);
         const comparingColumn = c.FilterCompareColumnIndex != null;
         return (
           <div className="cond-block" key={i}>
@@ -326,8 +327,9 @@ function FilterSettings({ node, columns, onChange }: InspectorProps) {
                   {(id) => (
                     <Input
                       id={id}
-                      type={isDate ? 'date' : 'text'}
+                      type={isDate && !isTime ? 'date' : 'text'}
                       inputMode={isNum ? 'decimal' : undefined}
+                      placeholder={isTime ? 'HH:MM' : undefined}
                       value={c.FilterValue1}
                       onChange={(e) => update(i, { FilterValue1: e.target.value })}
                     />

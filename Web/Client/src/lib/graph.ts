@@ -16,7 +16,7 @@
 
 import type { NodeDef, NodeType, QueryDefinition, Table } from './types';
 // '.ts' so the node:test unit tests (type stripping, no bundler) can load it too.
-import { isNumericType } from './util.ts';
+import { isDateType, isNumericType, isTimeOfDayType } from './util.ts';
 
 // ------------------------------------------------------------------ ids
 
@@ -120,7 +120,7 @@ export interface OperatorMeta {
   symbol: string;
   /** What the value box holds: a literal/column, a number of days, or nothing. */
   needs: 'value' | 'days' | 'none';
-  /** Only offered for date/time columns. */
+  /** Relative to today or now: only offered for columns that hold a date (not a time of day). */
   dateOnly?: boolean;
   textOnly?: boolean;
 }
@@ -153,6 +153,14 @@ export const OPERATORS: OperatorMeta[] = [
 
 export function operatorMeta(op: string | undefined): OperatorMeta {
   return OPERATORS.find((o) => o.value === op) ?? OPERATORS[0];
+}
+
+/** The operators to offer for a column type, plus the selected one even if it doesn't suit the type (saved filters). */
+export function operatorsFor(type: string | undefined, selected?: string): OperatorMeta[] {
+  const isDate = isDateType(type);
+  const hasDate = isDate && !isTimeOfDayType(type);
+  const isText = !isDate && !isNumericType(type);
+  return OPERATORS.filter((o) => ((!o.dateOnly || hasDate) && (!o.textOnly || isText)) || o.value === selected);
 }
 
 /** Engine `AggregationFunction` values (the Engine stores enums as numeric strings). */

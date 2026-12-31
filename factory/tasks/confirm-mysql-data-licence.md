@@ -1,6 +1,7 @@
 ---
 title: "Replace MySql.Data with MySqlConnector"
 status: done
+pr: 119
 priority: p3
 initiative: release
 tags: [legal, database]

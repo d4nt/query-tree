@@ -1,10 +1,12 @@
 ---
 title: "Date operators offered on time-of-day columns fail"
-status: todo
+status: in-progress
 priority: p3
 initiative: engine-review
 tags: [engine, spa, bug]
+branch: task/date-operators-offered-on-time-of-day-columns-fail
 created: 2026-11-30
+updated: 2026-12-31
 ---
 
 ## Context

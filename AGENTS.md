@@ -45,7 +45,7 @@ ApiTests/              # xUnit integration tests for the JSON API
                        #   live like the matrix: LegacySqlServerUpgradeApiTests on Fixtures/legacy-sqlserver.sql),
                        #   a new install on an empty SQL Server data store (SqlServerDataStoreApiTests, live),
                        #   both migration sets in step (DataStoreMigrationsTests),
-                       #   Snowflake connection fields, password/key pair sign-in (the driver signs its
+                       #   what QueryTree asks of the MySQL driver (MySqlDriverTests), Snowflake connection fields, password/key pair sign-in (the driver signs its
                        #   login JWT offline), driver plumbing and introspection without an
                        #   account (SnowflakeConnectionApiTests), implied keys and the
                        #   schema cache key (DbModelIntrospectionTests), email templates (EmailTemplateTests), the mail server's certificate check and required STARTTLS (EmailCertificateTests), the OpenAPI document against the mapped
@@ -144,7 +144,7 @@ docker/live-db-tests.sh # real-database matrix: seeds the 3 compose DBs (+ start
 - **Web stack**: ASP.NET Core 10, ASP.NET Identity (cookie auth, EF stores) and a versioned JSON API (`/api/v1`). No server-rendered pages: the React SPA is the only UI.
 - **Frontend**: React 19 + TypeScript 7, Vite 8, React Router 7 (data router), TanStack Query 5, React Flow 13 (visual builder), Apache ECharts 6 (charts). Plain CSS with design tokens as custom properties (`src/styles/base.css` + `app.css`).
 - **Data access**: Entity Framework Core 10 with interchangeable backends — SQLite (default, `querytree.db`) or Microsoft SQL Server — selected via `Customization:DataStore` in appsettings.
-- **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySql.Data` (MySQL), `Snowflake.Data` (Snowflake: account identifier + warehouse/schema/role instead of host/port, no SSH; sign-in by password, passed as a `SecureString`, or key pair (`DatabaseConnection.AuthMethod`; the RSA private key and passphrase are `IPasswordManager` secrets, `Web/Managers/SnowflakeKeyPair.cs`, handed to the driver's `snowflake_jwt` authenticator in the connection string), and Engine bind names `:N` become driver parameters `N` in `DbManager.CreateCommand`).
+- **Database drivers** (for user-connected databases): `Microsoft.Data.SqlClient` (MSSQL), `Npgsql` (PostgreSQL), `MySqlConnector` (MySQL; dates arrive as `MySqlDateTime` and are converted in `DbManager.ResultValue`, `CHAR(36)` stays text), `Snowflake.Data` (Snowflake: account identifier + warehouse/schema/role instead of host/port, no SSH; sign-in by password, passed as a `SecureString`, or key pair (`DatabaseConnection.AuthMethod`; the RSA private key and passphrase are `IPasswordManager` secrets, `Web/Managers/SnowflakeKeyPair.cs`, handed to the driver's `snowflake_jwt` authenticator in the connection string), and Engine bind names `:N` become driver parameters `N` in `DbManager.CreateCommand`).
 - **SSH tunneling**: `SSH.NET` for connecting to databases over SSH (password or key file).
 - **Job scheduling / emails**: Hangfire 1.8 (with Hangfire.SQLite) + MailKit 5 for scheduled report distribution.
 - **Exports**: DocumentFormat.OpenXml for Excel export (EPPlus was removed).

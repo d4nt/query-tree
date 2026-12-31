@@ -1,12 +1,13 @@
 ---
 title: "Replace MySql.Data with MySqlConnector"
-status: todo
+status: in-progress
 priority: p3
 initiative: release
 tags: [legal, database]
 decisions: [mysql-data-and-the-proprietary-sni-dlls-in-one-build]
+branch: task/confirm-mysql-data-licence
 created: 2026-12-25
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 ## Context
@@ -45,3 +46,4 @@ This task does that. MySql.Data is used in `Web/Managers/DbManager.cs` (connecti
 - 2026-12-29: needs the maintainer's legal call; opened decision `mysql-data-and-the-proprietary-sni-dlls-in-one-build` with a recommendation. Task stays todo.
 - 2026-12-29: `mysql-data-and-the-proprietary-sni-dlls-in-one-build` decided (option 3: switch to
   MySqlConnector; supersedes `keep-mysql-data`). Rewritten as the driver switch. Ready to start.
+- 2026-12-31: started.

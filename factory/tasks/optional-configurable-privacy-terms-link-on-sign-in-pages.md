@@ -2,6 +2,7 @@
 title: "Optional configurable privacy/terms link on sign-in pages"
 status: done
 branch: task/optional-configurable-privacy-terms-link-on-sign-in-pages
+pr: 121
 priority: p3
 initiative: release
 created: 2026-12-06

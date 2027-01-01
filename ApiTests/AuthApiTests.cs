@@ -77,7 +77,7 @@ namespace QueryTree.ApiTests
             var body = await response.Content.ReadFromJsonAsync<JsonObject>();
             Assert.NotNull(body["systemName"]);
             Assert.True(body["allowAdvancedQuery"]!.GetValue<bool>(), "the visual builder is on by default");
-            Assert.Equal(new[] { "allowAdvancedQuery", "extraCss", "systemLogo", "systemName" }, body.Select(kv => kv.Key).OrderBy(k => k));
+            Assert.Equal(new[] { "allowAdvancedQuery", "extraCss", "privacyLinkText", "privacyLinkUrl", "systemLogo", "systemName" }, body.Select(kv => kv.Key).OrderBy(k => k));
         }
 
         // ------------------------------------------------------------------ login / logout

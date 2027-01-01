@@ -18,6 +18,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   systemLogo: null,
   extraCss: null,
   allowAdvancedQuery: true,
+  privacyLinkUrl: null,
+  privacyLinkText: null,
 };
 
 interface AppContextValue {

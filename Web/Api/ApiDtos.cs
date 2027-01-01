@@ -15,7 +15,13 @@ namespace QueryTree.Api
     public sealed record AntiforgeryTokenDto(string Token);
 
     /// <summary>Branding and feature flags (anonymous, so the login page can use them).</summary>
-    public sealed record SettingsDto(string SystemName, string? SystemLogo, string? ExtraCss, bool AllowAdvancedQuery);
+    public sealed record SettingsDto(
+        string SystemName,
+        string? SystemLogo,
+        string? ExtraCss,
+        bool AllowAdvancedQuery,
+        string? PrivacyLinkUrl,
+        string? PrivacyLinkText);
 
     /// <summary>Whether an invitation email went out (false when the mail server failed: the change is still saved).</summary>
     public sealed record EmailSentDto(bool EmailSent);

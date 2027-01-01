@@ -9,7 +9,15 @@ import { Alert, Button, Field, Input, Loading } from '../../components/ui';
 import { IconBrand, IconCheck, IconShield } from '../../components/icons';
 import { EMAIL_RE, PASSWORD_HINT } from '../../lib/util';
 
-function AuthLayout({ children, foot, wide }: { children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+interface AuthLayoutProps {
+  children: ReactNode;
+  foot?: ReactNode;
+  wide?: boolean;
+  /** Show the operator's privacy/terms link, if one is configured. */
+  privacyLink?: boolean;
+}
+
+function AuthLayout({ children, foot, wide, privacyLink }: AuthLayoutProps) {
   const { settings } = useApp();
   return (
     <div className="auth-wrap">
@@ -26,6 +34,12 @@ function AuthLayout({ children, foot, wide }: { children: ReactNode; foot?: Reac
         </div>
         <div className="card auth-card">{children}</div>
         {foot && <p className="auth-foot">{foot}</p>}
+        {privacyLink && settings.privacyLinkUrl && (
+          <p className="auth-foot">
+            {/* A new tab, so a half-filled form isn't lost. */}
+            <a href={appUrl(settings.privacyLinkUrl)} target="_blank" rel="noopener noreferrer">{settings.privacyLinkText}</a>
+          </p>
+        )}
       </main>
     </div>
   );
@@ -70,6 +84,7 @@ export function LoginPage() {
 
   return (
     <AuthLayout
+      privacyLink
       foot={
         <>
           New to QueryTree? <Link to="/register">Create an account</Link> — or ask a teammate to invite you.
@@ -158,7 +173,7 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthLayout wide foot={<>Already have an account? <Link to="/login">Log in</Link></>}>
+    <AuthLayout wide privacyLink foot={<>Already have an account? <Link to="/login">Log in</Link></>}>
       <h1>Create an account</h1>
       <p className="lead">
         {invitedEmail

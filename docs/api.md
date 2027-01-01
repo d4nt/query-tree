@@ -107,7 +107,7 @@ with `error.code = "antiforgery"`. No mutating route is exempt (not even `auth/l
 | ------ | ------------------ | ---------------------------------- |
 | GET    | `/session`         | Current user, org, permissions     |
 | GET    | `/antiforgery`     | Returns a token + sets the cookie (anonymous) |
-| GET    | `/settings`        | Branding + feature flags (anonymous): `systemName`, `systemLogo`, `extraCss`, `allowAdvancedQuery` |
+| GET    | `/settings`        | Branding + feature flags (anonymous): `systemName`, `systemLogo`, `extraCss`, `allowAdvancedQuery`, `privacyLinkUrl`, `privacyLinkText` (both null when no privacy/terms link is configured) |
 | GET    | `/openapi.json`    | The [OpenAPI document](#openapi-document) (anonymous; Development only unless `OpenApi:Enabled`) |
 
 ### Auth (anonymous)

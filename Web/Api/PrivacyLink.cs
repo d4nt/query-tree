@@ -30,6 +30,9 @@ namespace QueryTree.Api
             // all, and read a backslash as a slash.
             if (url.Any(c => char.IsControl(c) || c == '\\')) return null;
 
+            // "//host/path" is protocol-relative: it leaves the site, so it isn't a path in the app.
+            if (url.StartsWith("//", StringComparison.Ordinal)) return null;
+
             // Not Uri.TryCreate alone: on Linux it reads "/privacy" as an absolute file: address.
             if (!Scheme.IsMatch(url)) return url;
             return Uri.TryCreate(url, UriKind.Absolute, out var uri)

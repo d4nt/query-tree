@@ -75,6 +75,7 @@ namespace QueryTree.ApiTests
         [InlineData("mailto:privacy@example.com")]
         [InlineData("https://")]
         [InlineData("/\\example.com")]
+        [InlineData("//example.com/privacy")]
         public void Url_RejectsAnythingElse(string url)
         {
             Assert.Null(PrivacyLink.Url(new CustomizationConfiguration { PrivacyLinkUrl = url }));

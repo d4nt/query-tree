@@ -26,3 +26,4 @@ PR #37 dropped the privacy policy link from the sign-in pages (boilerplate from 
   "Privacy policy"), returned by `GET /api/v1/settings`. Only http(s) and relative addresses are accepted
   (`Web/Api/PrivacyLink.cs`); anything else is ignored with a warning in the log at startup. The link opens in a new
   tab, and isn't shown on the forgot/reset password pages. Tests are in `ApiTests/PrivacyLinkApiTests.cs`.
+- 2027-01-01: fix (Defence D1): protocol-relative `//host/path` addresses are now rejected like other non-app addresses, with a test case.

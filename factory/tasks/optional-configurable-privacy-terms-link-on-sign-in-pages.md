@@ -1,9 +1,11 @@
 ---
 title: "Optional configurable privacy/terms link on sign-in pages"
-status: todo
+status: in-progress
+branch: task/optional-configurable-privacy-terms-link-on-sign-in-pages
 priority: p3
 initiative: release
 created: 2026-12-06
+updated: 2027-01-01
 ---
 
 ## Context
@@ -18,3 +20,4 @@ PR #37 dropped the privacy policy link from the sign-in pages (boilerplate from 
 ## Notes
 
 - 2026-12-06: created.
+- 2027-01-01: started.

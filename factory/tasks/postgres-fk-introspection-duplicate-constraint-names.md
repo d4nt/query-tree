@@ -1,10 +1,11 @@
 ---
 title: "PostgreSQL foreign key introspection mixes up same-named constraints on different tables"
-status: todo
+status: done
 priority: p3
 initiative: engine-review
 use_case: "Connect a database"
 created: 2026-12-08
+updated: 2027-01-01
 ---
 
 ## Context
@@ -18,10 +19,11 @@ the primary-key lookup fixed in that PR.
 
 ## Acceptance criteria
 
-- [ ] Foreign key introspection on PostgreSQL is correct when two tables in one schema have foreign keys with the same constraint name (a fix likely needs `pg_constraint` / `pg_attribute`)
-- [ ] A live-database test (`RealDatabaseMatrixApiTests`) reproduces it and passes after the fix
-- [ ] MSSQL and MySQL are checked for the same pattern
+- [x] Foreign key introspection on PostgreSQL is correct when two tables in one schema have foreign keys with the same constraint name (a fix likely needs `pg_constraint` / `pg_attribute`)
+- [x] A live-database test (`RealDatabaseMatrixApiTests`) reproduces it and passes after the fix
+- [x] MSSQL and MySQL are checked for the same pattern
 
 ## Notes
 
 - 2026-12-08: created from the Defence's review of PR #43 (D2).
+- 2027-01-01: found already delivered by PR #90 (`DbManager.PostgreSqlForeignKeysSql` reads `pg_constraint`/`pg_attribute`; SQL Server reads `sys.foreign_key_columns`; the MySQL query joins on table name too, so same-named keys on different tables don't cross). `RealDatabaseMatrixApiTests.Tables_ForeignKeys_ResolveToTheDeclaredTable` reproduces the same-name case on PostgreSQL and SQL Server. Closed as bookkeeping.

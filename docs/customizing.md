@@ -29,6 +29,8 @@ Settings are read when QueryTree starts: restart it after a change.
   "SystemName": "QueryTree",
   "SystemLogo": "/images/querytree_logo.png",
   "ExtraCSS": "",
+  "PrivacyLinkUrl": "",
+  "PrivacyLinkText": "",
   "AllowAdvancedQuery": true,
   "DataStore": "Sqlite",
   "BaseUri": ""
@@ -49,6 +51,14 @@ Settings are read when QueryTree starts: restart it after a change.
   :root { --primary: #0f766e; }
   ```
 
+- **PrivacyLinkUrl**: the address of your privacy policy or terms page, linked below the form on
+  the sign-in and register pages (it opens in a new tab). Unset (the default), no link is shown.
+  It can be a full `https://` or `http://` URL, or the path of a file you add to the app's
+  `wwwroot` folder, such as `/privacy.html` (`BaseUri` is added for you). Include the `https://`
+  for a page on another site: `example.com/privacy` is taken as a path inside the app. Any other
+  kind of address, such as `mailto:`, is ignored, with a warning in the log at startup.
+- **PrivacyLinkText**: the text of that link, for example `Privacy and terms`. The default is
+  `Privacy policy`.
 - **AllowAdvancedQuery**: `true` (the default) offers the [visual node builder](advanced.md) beside the guided wizard,
   which stays the recommended way in. With `false`, everyone builds reports with the wizard.
 - **DataStore**: where QueryTree keeps its own data (users, connections, reports, schedules):

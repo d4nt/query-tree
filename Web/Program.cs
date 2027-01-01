@@ -167,6 +167,9 @@ var app = builder.Build();
 
 HostConfiguration.WarnIfKeysFolderOpen(dataProtectionKeysFolder,
     app.Services.GetService<ILoggerFactory>()?.CreateLogger("QueryTree.DataProtection"));
+PrivacyLink.WarnIfRejected(
+    app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CustomizationConfiguration>>().Value,
+    app.Services.GetService<ILoggerFactory>()?.CreateLogger("QueryTree.Customization"));
 
 using (var scope = app.Services.CreateScope())
 {

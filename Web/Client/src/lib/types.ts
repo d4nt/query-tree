@@ -22,6 +22,9 @@ export interface AppSettings {
   systemLogo: string | null;
   extraCss: string | null;
   allowAdvancedQuery: boolean;
+  /** Privacy/terms link for the sign-in and register pages; null when none is configured. */
+  privacyLinkUrl: string | null;
+  privacyLinkText: string | null;
 }
 
 export type DbType = 'sqlserver' | 'postgresql' | 'mysql' | 'snowflake';

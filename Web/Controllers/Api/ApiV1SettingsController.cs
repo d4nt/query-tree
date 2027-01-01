@@ -32,7 +32,9 @@ namespace QueryTree.Api
                 _customization?.SystemName ?? "QueryTree",
                 _customization?.SystemLogo,
                 _customization?.ExtraCSS,
-                _customization?.AllowAdvancedQuery ?? true));
+                _customization?.AllowAdvancedQuery ?? true,
+                PrivacyLink.Url(_customization),
+                PrivacyLink.Text(_customization)));
         }
     }
 }

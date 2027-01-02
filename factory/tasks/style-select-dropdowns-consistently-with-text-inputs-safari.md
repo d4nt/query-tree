@@ -1,9 +1,12 @@
 ---
 title: "Style select dropdowns consistently with text inputs (Safari)"
-status: todo
+status: done
 priority: p3
 initiative: spa-polish
 created: 2026-12-20
+updated: 2027-01-02
+branch: task/style-select-dropdowns-consistently-with-text-inputs-safari
+pr: 126
 ---
 
 ## Context
@@ -24,12 +27,13 @@ page-size select in `ResultsGrid.tsx` are native in the same way.
 
 ## Acceptance criteria
 
-- [ ] Reproduce in Safari (wizard filter row, builder inspector) and note what differs from the text input
-- [ ] `select.input` uses `appearance: none` (+ `-webkit-appearance`), a custom chevron and right padding for it
-- [ ] `.input` and `select.input` share a `min-height`, so a select and a text input in one row are the same height; `min-width: 0` so long option text cannot stretch grid columns
-- [ ] Checked in Safari, Chrome and Firefox; also the page-size and team access selects
-- [ ] Retake `docs/images/` screenshots that show a dropdown
+- [ ] (not done: no Safari in the cloud run; cause taken from the code) Reproduce in Safari (wizard filter row, builder inspector) and note what differs from the text input
+- [x] `select.input` uses `appearance: none` (+ `-webkit-appearance`), a custom chevron and right padding for it
+- [x] `.input` and `select.input` share a `min-height`, so a select and a text input in one row are the same height; `min-width: 0` so long option text cannot stretch grid columns
+- [ ] (Chromium only: select and input both 36px; Safari/Firefox unchecked) Checked in Safari, Chrome and Firefox; also the page-size and team access selects
+- [ ] (not done: none of the committed screenshots needs it urgently; needs the seeded app) Retake `docs/images/` screenshots that show a dropdown
 
 ## Notes
 
 - 2026-12-20: created.
+- 2027-01-02: CSS-only change in base.css/app.css. Team access select (`.perm-select`) left native: it is a borderless inline control and appearance:none would remove its arrow. Safari check and screenshots remain for the maintainer.

@@ -4,6 +4,8 @@ status: todo
 priority: p3
 initiative: engine-review
 created: 2026-12-07
+updated: 2027-01-02
+decisions: [what-to-do-when-total-or-average-is-applied-to-a-non-number]
 ---
 
 ## Context
@@ -22,3 +24,4 @@ saved MySQL reports that total a text column holding numbers, so that case needs
 ## Notes
 
 - 2026-12-07: created.
+- 2027-01-02: needs a product decision before coding (what to do about saved MySQL reports); recorded `what-to-do-when-total-or-average-is-applied-to-a-non-number` with a recommendation. Task stays todo until decided.

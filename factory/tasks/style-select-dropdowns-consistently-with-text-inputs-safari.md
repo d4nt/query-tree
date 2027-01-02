@@ -6,7 +6,7 @@ initiative: spa-polish
 created: 2026-12-20
 updated: 2027-01-02
 branch: task/style-select-dropdowns-consistently-with-text-inputs-safari
-pr: PRNUM
+pr: 126
 ---
 
 ## Context
